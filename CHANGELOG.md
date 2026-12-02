@@ -3,6 +3,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 ### Added
+- OCR secrets filter (#109): `OCRRedaction` in `UnrealityCore` removes URL queries, fragments and credentials and redacts Luhn-valid card numbers, one-time codes next to a code keyword, well-known API key and token formats and `password:`-style values; `PrivacyRules.capture` applies it to every line before a capture can be stored. Not wired into the app yet (#108).
 - Documentation skeleton, ADRs 0001–0002, issue/PR templates, agent role configs.
 - SwiftPM package with `UnrealityCore` and `UnrealityPlatform` libraries and Swift Testing targets (Swift 6 language mode) (#10).
 - XcodeGen `project.yml` for a menu-bar-only app shell (macOS 14, `LSUIElement`, bundle ID `com.lemacarl.unreality`) (#10).
