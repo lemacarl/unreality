@@ -122,6 +122,23 @@ printf 'import GRDBSQLite\n' >"$core/ZZProbe.swift"
 expect "fail:(debug) imports modules outside the allow-list: GRDBSQLite" \
     "core imports: GRDB's internal shim module" core_imports
 
+# Compiler backstop for the core's tests (direct imports only).
+fresh
+printf 'import Foundation\nimport /* c */ AppKit\n' >"$tests/ZZProbe.swift"
+expect "fail:UnrealityCoreTests (debug) imports modules outside the allow-list: AppKit" \
+    "core test imports: comment-hidden AppKit import" core_imports
+fresh
+printf 'import GRDB\n' >"$tests/ZZProbe.swift"
+expect "fail:UnrealityCoreTests (debug) imports modules outside the allow-list: GRDB" \
+    "core test imports: GRDB (allowed in the core, not its tests)" core_imports
+fresh
+printf '#if !DEBUG\nimport os\n#endif\n' >"$tests/ZZProbe.swift"
+expect "fail:UnrealityCoreTests (release) imports modules outside the allow-list: os" \
+    "core test imports: release-only import" core_imports
+fresh
+printf '@testable import UnrealityCore\nimport Testing\nimport struct Foundation.Date\n' >"$tests/ZZProbe.swift"
+expect pass "core test imports: allow-listed modules" core_imports
+
 # Escape hatches.
 fresh
 printf 'disabled_rules:\n  - custom_rules\n' >"$core/.swiftlint.yml"

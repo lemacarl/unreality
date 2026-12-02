@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compiler-based backstop for the UnrealityCore import allow-list.
+"""Compiler-based backstop for the UnrealityCore import allow-lists.
 
 The SwiftLint rule `core_no_os_imports` is a regex and can be fooled (for
 example by `import /* c */ AppKit`). This check asks the Swift compiler
@@ -18,13 +18,21 @@ Both run for the debug (-DDEBUG -Onone) and release (-O) compilation
 conditions SwiftPM uses. The allow-list is read from the
 `core_no_os_imports` rule in .swiftlint.yml, so there is one list.
 
+The core's tests (Tests/UnrealityCoreTests) get check 1 (direct imports)
+against the `core_tests_no_os_imports` allow-list, which adds UnrealityCore
+and Testing. UnrealityCore is resolved from SwiftPM's built modules and
+Testing from the macOS platform's developer frameworks. Check 2 is skipped
+for the tests: Swift Testing itself loads far more than Foundation, so the
+loaded-module closure says nothing about what the tests import.
+
 Package dependencies on the allow-list (GRDB) are resolved from the
 modules SwiftPM built, so run `swift build` first. The module directory is
 `$(swift build --show-bin-path)/Modules` unless --modules-dir is given.
 Clang module maps of package dependencies (GRDB's GRDBSQLite shim) are
 taken from the checkouts SwiftPM resolved next to that bin path.
 
-Usage: python3 scripts/ci/check-core-imports.py [--modules-dir DIR] [REPO_ROOT]
+Usage: python3 scripts/ci/check-core-imports.py [--modules-dir DIR]
+       [--checkouts-dir DIR] [REPO_ROOT]
 """
 
 import json
@@ -35,9 +43,25 @@ import subprocess
 import sys
 import tempfile
 
-RULE = "core_no_os_imports"
-MODULE = "UnrealityCore"
-PROBE = "UnrealityCoreAllowListProbe"
+# Each checked module: its sources, the SwiftLint rule holding its
+# allow-list, whether the loaded-module trace is compared too, and the hint
+# printed on a violation.
+TARGETS = [
+    {
+        "module": "UnrealityCore",
+        "dir": os.path.join("Sources", "UnrealityCore"),
+        "rule": "core_no_os_imports",
+        "loaded": True,
+        "hint": "Put OS integrations behind a protocol in UnrealityPlatform (ADR 0001).",
+    },
+    {
+        "module": "UnrealityCoreTests",
+        "dir": os.path.join("Tests", "UnrealityCoreTests"),
+        "rule": "core_tests_no_os_imports",
+        "loaded": False,
+        "hint": "Core tests use fakes and the core's API, not OS frameworks or GRDB.",
+    },
+]
 # SwiftPM passes -package-name (the root package identity) so `package`
 # access level declarations type-check; any fixed value works here because
 # all core files are compiled together.
@@ -56,18 +80,18 @@ def error(message):
     print(f"::error::{message}")
 
 
-def allow_list(root):
-    """Module names from the negative lookahead of core_no_os_imports."""
+def allow_list(root, rule):
+    """Module names from the negative lookahead of a SwiftLint rule."""
     with open(os.path.join(root, ".swiftlint.yml"), encoding="utf-8") as handle:
         text = handle.read()
     block = re.search(
-        r"^  " + RULE + r":\n((?:    .*\n|\s*\n)+)", text, re.MULTILINE
+        r"^  " + rule + r":\n((?:    .*\n|\s*\n)+)", text, re.MULTILINE
     )
     if not block:
-        raise SystemExit(f"::error::Rule {RULE} not found in .swiftlint.yml")
+        raise SystemExit(f"::error::Rule {rule} not found in .swiftlint.yml")
     lookahead = re.search(r"\(\?!\(\?:([A-Za-z0-9_|]+)\)", block.group(1))
     if not lookahead:
-        raise SystemExit(f"::error::Could not read the allow-list of {RULE}")
+        raise SystemExit(f"::error::Could not read the allow-list of {rule}")
     return lookahead.group(1).split("|")
 
 
@@ -160,61 +184,78 @@ def main():
         args = args[2:]
     root = os.path.abspath(args[0] if args else os.path.join(
         os.path.dirname(__file__), "..", ".."))
-    core_dir = os.path.join(root, "Sources", MODULE)
-    sources = sorted(
-        os.path.join(directory, name)
-        for directory, _, names in os.walk(core_dir)
-        for name in names
-        if name.endswith(".swift")
-    )
-    if not sources:
-        raise SystemExit(f"::error::No Swift sources under {core_dir}")
-
-    allowed = allow_list(root)
     sdk = subprocess.run(
         ["xcrun", "--sdk", "macosx", "--show-sdk-path"],
         capture_output=True, text=True, check=True,
     ).stdout.strip()
+    platform_dir = subprocess.run(
+        ["xcrun", "--sdk", "macosx", "--show-sdk-platform-path"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    # Where SwiftPM finds Swift Testing for test targets.
+    testing_search = [
+        "-F", os.path.join(platform_dir, "Developer", "Library", "Frameworks"),
+        "-I", os.path.join(platform_dir, "Developer", "usr", "lib"),
+    ]
     target = f"{platform.machine()}-apple-macos{deployment_target(root)}"
     search, modules_dir = package_search_flags(root, modules_dir, checkouts_dir)
-    print(f"Allow-list ({RULE}): {', '.join(allowed)}; target {target}; "
-          f"package modules from {modules_dir}")
+    print(f"Target {target}; package modules from {modules_dir}")
 
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
-        probe = os.path.join(tmp, "Probe.swift")
-        with open(probe, "w", encoding="utf-8") as handle:
-            handle.writelines(f"import {name}\n" for name in allowed)
-
-        for config, flags in CONFIGS.items():
-            base = ["-sdk", sdk, "-target", target, "-swift-version", "6",
-                    "-package-name", PACKAGE_NAME, *search, *flags]
-            out = os.path.join(tmp, config)
-
-            allowed_direct = direct_dependencies(base, PROBE, [probe], out + "-probe.json")
-            core_direct = direct_dependencies(base, MODULE, sources, out + "-core.json")
-            extra = sorted(core_direct - allowed_direct - {MODULE})
-            if extra:
-                failures += 1
-                error(f"{MODULE} ({config}) imports modules outside the allow-list: "
-                      f"{', '.join(extra)}. Put OS integrations behind a protocol "
-                      "in UnrealityPlatform (ADR 0001).")
-
-            allowed_loaded = loaded_modules(base, PROBE, [probe], out + "-probe.trace.json")
-            core_loaded = loaded_modules(base, MODULE, sources, out + "-core.trace.json")
-            extra = sorted(core_loaded - allowed_loaded - {MODULE})
-            if extra:
-                failures += 1
-                error(f"{MODULE} ({config}) loads modules outside the allow-list's "
-                      f"closure: {', '.join(extra)}.")
-
-            print(f"{config}: direct imports {sorted(core_direct)}; "
-                  f"{len(core_loaded)} loaded Swift modules")
+        for spec in TARGETS:
+            failures += check_target(root, spec, tmp, sdk, target, search + testing_search)
 
     if failures:
         sys.exit(1)
-    print(f"{MODULE} imports OK.")
+    print("UnrealityCore and UnrealityCoreTests imports OK.")
 
+
+def check_target(root, spec, tmp, sdk, target, search):
+    module, rule = spec["module"], spec["rule"]
+    probe_module = module + "AllowListProbe"
+    source_dir = os.path.join(root, spec["dir"])
+    sources = sorted(
+        os.path.join(directory, name)
+        for directory, _, names in os.walk(source_dir)
+        for name in names
+        if name.endswith(".swift")
+    )
+    if not sources:
+        raise SystemExit(f"::error::No Swift sources under {source_dir}")
+    allowed = allow_list(root, rule)
+    print(f"{module}: allow-list ({rule}): {', '.join(allowed)}")
+
+    failures = 0
+    probe = os.path.join(tmp, probe_module + ".swift")
+    with open(probe, "w", encoding="utf-8") as handle:
+        handle.writelines(f"import {name}\n" for name in allowed)
+
+    for config, flags in CONFIGS.items():
+        base = ["-sdk", sdk, "-target", target, "-swift-version", "6",
+                "-package-name", PACKAGE_NAME, *search, *flags]
+        out = os.path.join(tmp, f"{module}-{config}")
+
+        allowed_direct = direct_dependencies(base, probe_module, [probe], out + "-probe.json")
+        own_direct = direct_dependencies(base, module, sources, out + ".json")
+        extra = sorted(own_direct - allowed_direct - {module})
+        if extra:
+            failures += 1
+            error(f"{module} ({config}) imports modules outside the allow-list: "
+                  f"{', '.join(extra)}. {spec['hint']}")
+        summary = f"{module} {config}: direct imports {sorted(own_direct)}"
+
+        if spec["loaded"]:
+            allowed_loaded = loaded_modules(base, probe_module, [probe], out + "-probe.trace.json")
+            own_loaded = loaded_modules(base, module, sources, out + ".trace.json")
+            extra = sorted(own_loaded - allowed_loaded - {module})
+            if extra:
+                failures += 1
+                error(f"{module} ({config}) loads modules outside the allow-list's "
+                      f"closure: {', '.join(extra)}.")
+            summary += f"; {len(own_loaded)} loaded Swift modules"
+        print(summary)
+    return failures
 
 if __name__ == "__main__":
     main()
