@@ -116,6 +116,22 @@ struct AccessibilityLossTests {
         #expect(harness.source.startCount == 2, "no restart without a change")
     }
 
+    @Test("a grant and revoke between re-checks restarts a source started without trust")
+    func grantAndRevoke() {
+        let harness = Harness(trust: .notTrusted)
+        let recorder = Recorder()
+        harness.coordinator.start(recorder.record)
+        harness.trust.state = .trusted
+        harness.source.activate(editor, title: "notes.txt") // the policy says yes; titles flow
+        harness.trust.state = .notTrusted
+        harness.source.setTitle("other") // the real source stops tracking here
+        harness.coordinator.refreshAccessibilityTrust()
+        #expect(harness.source.startCount == 2)
+        #expect(recorder.titles == [nil, "notes.txt", nil])
+        harness.coordinator.refreshAccessibilityTrust()
+        #expect(harness.source.startCount == 2, "no restart without a change")
+    }
+
     @Test("an excluded browser's title change without trust ends tracked activity with a boundary")
     func excludedBrowserWithoutTrust() {
         let source = UnrulySource()

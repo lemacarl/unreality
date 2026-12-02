@@ -21,12 +21,15 @@ public protocol ActivitySampleFilter: AnyObject {
 ///   resume; a sample that still arrives while paused is dropped.
 /// - Window titles need Accessibility permission. The trust state is
 ///   re-checked on every sample (event driven, no polling) and published as
-///   `accessibilityTrust`; without it, samples are app-only (title `nil`)
-///   and title-change samples are dropped, except a known browser's: it is
-///   passed on app-only, so screen capture sees that the site can no longer
-///   be checked and stops (fail closed, #108). When trust is lost while
-///   running (``refreshAccessibilityTrust()``), the source is restarted so a
-///   fresh, app-only snapshot follows at once. The coordinator never prompts.
+///   `accessibilityTrust`; without it, samples are app-only (title `nil`).
+///   ``refreshAccessibilityTrust()`` (on every capture tick and app
+///   activation) restarts the source whenever trust changed since it last
+///   started, so after a loss a fresh, app-only snapshot follows and screen
+///   capture sees that a browser's site can no longer be checked and stops
+///   (fail closed, #108). As a backstop for a source that ignores the
+///   policy, a known browser's title change without trust is passed on
+///   app-only; other title changes without trust are dropped. The
+///   coordinator never prompts.
 /// - Titles are never read for a process without a bundle ID (no filter
 ///   could match it) or for Unreality's own processes: its own process ID,
 ///   or any bundle ID that ``AppIdentity/isOwnBundle(_:)`` matches (future
@@ -60,10 +63,11 @@ public final class ActivityCoordinator {
     /// decided against this, not the published state, which the source's own
     /// title-policy checks update in between (#108).
     @ObservationIgnored private var sourceStartedTrusted = false
-    /// Whether trust was seen missing since the source last started: a revoke
-    /// and re-grant between two re-checks still restarts the source, whose
-    /// title tracking stopped at the loss (#108).
-    @ObservationIgnored private var lossSeenSinceSourceStart = false
+    /// Whether trust was seen different from ``sourceStartedTrusted`` since the
+    /// source last started, in either direction and even if it changed back:
+    /// a revoke and re-grant (or grant and revoke) between two re-checks still
+    /// restarts the source, whose title tracking may have changed (#108).
+    @ObservationIgnored private var trustChangedSinceSourceStart = false
 
     private static let ownProcessID = ProcessInfo.processInfo.processIdentifier
 
@@ -126,16 +130,15 @@ public final class ActivityCoordinator {
 
     /// Re-reads the trust state, for example when the app becomes active
     /// after the user changed it in System Settings, or on every screen
-    /// capture tick. Never prompts. If trust was just granted or lost while
-    /// active and running, the source is restarted (with a fresh snapshot):
+    /// capture tick. Never prompts. If trust changed since the source last
+    /// started (in either direction, even if it changed back) while active
+    /// and running, the source is restarted (with a fresh snapshot):
     /// on a grant, titles of the app already frontmost start now rather than
     /// at the next app switch; on a loss, the snapshot is app-only, so a
     /// browser in front stops being screenshotted at once (#108).
     public func refreshAccessibilityTrust() {
         updateTrust()
-        let trustedNow = accessibilityTrust == .trusted
-        let changed = trustedNow != sourceStartedTrusted || (sourceStartedTrusted && lossSeenSinceSourceStart)
-        if changed, isActive, !captureState.isPaused {
+        if trustChangedSinceSourceStart, isActive, !captureState.isPaused {
             startSource()
         }
     }
@@ -143,7 +146,7 @@ public final class ActivityCoordinator {
     /// Updates the published state only; safe to call from source callbacks.
     private func updateTrust() {
         let state = trust.currentState()
-        if state != .trusted { lossSeenSinceSourceStart = true }
+        if (state == .trusted) != sourceStartedTrusted { trustChangedSinceSourceStart = true }
         if state != accessibilityTrust { accessibilityTrust = state }
     }
 
@@ -160,7 +163,7 @@ public final class ActivityCoordinator {
     private func startSource() {
         updateTrust()
         sourceStartedTrusted = accessibilityTrust == .trusted
-        lossSeenSinceSourceStart = false
+        trustChangedSinceSourceStart = false
         source.start(
             windowTitlePolicy: { [weak self] app in self?.mayReadTitle(of: app) ?? false },
             handler: { [weak self] sample in self?.receive(sample) }
