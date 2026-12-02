@@ -31,7 +31,7 @@ struct CaptureGateSourcesTests {
         #expect(state(kIOPSACPowerValue, [Self.battery(50, 100)], true)
             == PowerState(isOnBattery: false, batteryLevel: 0.5, isLowPowerModeEnabled: true))
         #expect(state(nil, [], false) == .externalPower)
-        #expect(state(kIOPSUPSPowerValue, [Self.battery(10, 100, type: kIOPSUPSType)], false) == .externalPower)
+        #expect(state("UPS Power", [Self.battery(10, 100, type: kIOPSUPSType)], false) == .externalPower)
         let ups = Self.battery(10, 100, type: kIOPSUPSType)
         #expect(state(kIOPSBatteryPowerValue, [ups, Self.battery(80, 100)], false).batteryLevel == 0.8)
         #expect(state(kIOPSBatteryPowerValue, [Self.battery(50, nil)], false).batteryLevel == nil)
