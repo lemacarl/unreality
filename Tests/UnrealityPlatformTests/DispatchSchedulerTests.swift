@@ -5,13 +5,19 @@ import UnrealityCore
 
 @Suite("DispatchScheduler")
 struct DispatchSchedulerTests {
-    @Test("runs scheduled work after the delay", .timeLimit(.minutes(1)))
-    func runsWork() async {
-        await withCheckedContinuation { continuation in
-            DispatchScheduler().schedule(after: .milliseconds(10), repeating: nil) {
-                continuation.resume()
-            }
+    // Polls to a deadline instead of awaiting a continuation: `.timeLimit`
+    // does not stop a hung async test, so a timer that never fired would
+    // hang the run until the CI job's timeout.
+    @Test("runs scheduled work after the delay")
+    func runsWork() async throws {
+        let fired = Flag()
+        let work = DispatchScheduler().schedule(after: .milliseconds(10), repeating: nil) { fired.set() }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !fired.value, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
         }
+        #expect(fired.value)
+        withExtendedLifetime(work) {}
     }
 
     @Test("cancelled work does not run")

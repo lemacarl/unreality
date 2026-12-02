@@ -16,7 +16,9 @@ dest="${1:-$root/.build/ci-tools}"
 mkdir -p "$dest/downloads"
 
 fetch() { # url sha256 file
-    curl --fail --silent --show-error --location --retry 3 --output "$3" "$1"
+    # HTTPS only, also for redirects (GitHub release assets redirect to a CDN).
+    curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
+        --location --retry 3 --output "$3" "$1"
     echo "$2  $3" | shasum -a 256 -c - >&2
 }
 

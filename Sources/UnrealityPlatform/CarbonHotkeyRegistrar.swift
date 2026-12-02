@@ -1,4 +1,5 @@
 import Carbon.HIToolbox
+import Dispatch
 import UnrealityCore
 
 /// `HotkeyRegistrar` backed by Carbon `RegisterEventHotKey` (ADR 0001).
@@ -27,6 +28,10 @@ public final class CarbonHotkeyRegistrar: HotkeyRegistrar {
     public init() {}
 
     deinit {
+        // Carbon hotkey and handler calls must run on the main thread. Move
+        // to `isolated deinit` once the deployment target allows it (it
+        // needs the macOS 15.4 runtime; the target is macOS 14).
+        dispatchPrecondition(condition: .onQueue(.main))
         registrations.values.forEach { UnregisterEventHotKey($0.ref) }
         if let handlerRef { RemoveEventHandler(handlerRef) }
     }
