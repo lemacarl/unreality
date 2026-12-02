@@ -106,7 +106,7 @@ public struct AVFoundationFaceDetector: FaceDetector {
         if nsError.domain == AVFoundationErrorDomain {
             switch nsError.code {
             case AVError.Code.deviceNotConnected.rawValue: return .noCamera
-            case AVError.Code.deviceAlreadyUsedByAnotherApplication.rawValue: return .cameraUnavailable
+            case AVError.Code.deviceInUseByAnotherApplication.rawValue: return .cameraUnavailable
             default: break
             }
         }

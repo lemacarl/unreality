@@ -150,7 +150,7 @@ struct AVFoundationFaceDetectorTests {
         let notConnected = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.deviceNotConnected.rawValue)
         #expect(AVFoundationFaceDetector.map(notConnected) == .noCamera)
         let busy = NSError(
-            domain: AVFoundationErrorDomain, code: AVError.Code.deviceAlreadyUsedByAnotherApplication.rawValue
+            domain: AVFoundationErrorDomain, code: AVError.Code.deviceInUseByAnotherApplication.rawValue
         )
         #expect(AVFoundationFaceDetector.map(busy) == .cameraUnavailable)
         let other = NSError(domain: "VNErrorDomain", code: 9, userInfo: [NSLocalizedDescriptionKey: "details"])
