@@ -1,6 +1,6 @@
 # Privacy
 
-Target behaviour (implemented so far: the Keychain store that will hold the API key (#14; nothing in the app reads or writes the key until the AI settings in M5, so Unreality keeps no Keychain items yet), local SQLite storage (#16), the global pause hotkey (#15), settings (#13), the frontmost app / window title source (#17), browser URL capture for known browsers (#19), idle detection (#18; none of these is wired into the app or storage yet), the privacy filter that drops excluded apps and sites before storage (#20), the aggregation of samples into stored events and sessions (#21, not yet wired into the app), launch at login (#56), the read-only timeline window (#22) and the screen capture controller (#23, not wired into the app yet); no capture is recorded yet. This document is updated with every capture-related change).
+Target behaviour (implemented so far: the Keychain store that will hold the API key (#14; nothing in the app reads or writes the key until the AI settings in M5, so Unreality keeps no Keychain items yet), local SQLite storage (#16), the global pause hotkey (#15), settings (#13), the frontmost app / window title source (#17), browser URL capture for known browsers (#19), idle detection (#18; none of these is wired into the app or storage yet), the privacy filter that drops excluded apps and sites before storage (#20), the aggregation of samples into stored events and sessions (#21, not yet wired into the app), launch at login (#56), the read-only timeline window (#22) the screen capture controller (#23, not wired into the app yet) and on-device OCR (#25, not wired into the app yet); no capture is recorded yet. This document is updated with every capture-related change).
 
 | Signal | Stored | Retention | Leaves device |
 |---|---|---|---|
@@ -96,6 +96,18 @@ When an excluded app or site comes to the front, the coordinator's anonymous bou
 - **macOS may ask by itself.** Recent macOS versions periodically ask the user to confirm that an app may keep recording the screen (ADR 0001); that prompt is the system's, not an explicit request by Unreality.
 - **Everything else on screen is captured**: other apps' windows, the menu bar and the Dock. Window titles of allowed apps and their contents are not checked.
 - **Idle, lock and battery** do not stop capture yet (#28), and unchanged screens are not skipped yet (#24); capture wiring waits for those.
+
+## OCR text (#25)
+Not wired into the app yet: nothing below runs until capture wiring, and no text is stored anywhere (storage is #26).
+
+**What.** Text in a screenshot taken under the rules in [Screenshots](#screenshots-23) is read with Apple's Vision framework (`VNRecognizeTextRequest`, fast level, language correction off). The result is the recognised lines, each with a confidence and position, attributed to the screenshot's time and the frontmost app's bundle ID and name. Window titles and URLs are not added to it. Blank lines are dropped.
+
+**On device only.** Vision's text recognition runs on this Mac with models that ship with macOS: no network request is made, and the image and its text are held in memory and handed back to the caller, never written to disk or sent anywhere by OCR. The OCR types never show the text in logs, descriptions or debug dumps; errors carry only a domain and code. Text is sent off the device only later, and only as summarisation input once the user enables summaries (see [What leaves the device](#what-leaves-the-device)).
+
+**Limits.**
+- **OCR reads everything the screenshot shows**, including what the screenshot limits above let through: tab titles of other sites, notifications, other apps' windows. Excluded apps' windows are not in the image, so their text is never read.
+- **Recognition is imperfect.** The fast level can miss or misread text, especially small, stylised or low-contrast type; nothing is checked or corrected against a dictionary.
+- **No secrets filter yet.** Passwords or card numbers visible on an allowed screen are read like any other text.
 
 ## Timeline (#22)
 The timeline window only reads what is already stored: it captures and stores nothing, and sends nothing anywhere. It shows session times and per-app time by bundle ID, not window titles or URLs, and does not load titles or URLs from the database. Apps and sites excluded at the time are never stored. Activity stored before an app was excluded is not deleted (see No retroactive deletion), but the timeline hides it using the current rules: that app's time shows as an untracked gap, which does not say why it was not tracked. Sites excluded after their activity was stored are not checked again: that time still counts as the browser's time (the site itself is never shown). Opening the timeline opens the local database; the first open creates the file and its schema (migrations) and sets its owner-only modes, but writes no activity data.

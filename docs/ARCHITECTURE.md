@@ -73,6 +73,19 @@ Frontmost app and focused window title (#17). Protocols and fakes in UnrealityCo
 - **`ScreenCaptureController`** (`@MainActor`, `@Observable`) ticks every `interval` (default 30 s) on an injected `Scheduler` and reports a `ScreenCaptureOutcome` per tick: `.captured(frame, during: sample)` (the filtered sample that was frontmost, for #26) or `.skipped(reason)` (`noTrackedActivity`, `uncheckedSite`, `permissionNotGranted`, `busy`, `superseded`, `failed`; no captured data). It cancels its timer while `CaptureStateStore` is paused (via `onChange`) and restarts it on resume; each timer has an ID, so a late tick from a cancelled timer (a non-main scheduler hops to the main actor) is ignored. It takes the coordinator's `ActivitySignal`s through `receive(_:)` and keeps the latest sample (a boundary clears it; it starts with none, so start it before the coordinator to see its first snapshot). At each tick the latest sample is filtered again with the `PrivacyFilter`'s current rules (an app or site excluded while frontmost stops capture), and a known browser sample without a checked URL is skipped as `uncheckedSite` (fail closed: private windows, missing permissions, unsupported browsers). Before each capture it re-reads the permission without prompting (published as `permission`; `refreshPermission()` for when the app becomes active) and builds the exclusion from the filter's current blocklist. One capture at a time; a frame is discarded (`superseded`) if any signal, pause, stop or blocklist change arrived while it was taken. `waitForCapture()` awaits the capture in progress. It runs beside `ActivityPipeline` on the same signals; fanning them out to both is part of capture wiring, which must also stop capture on Accessibility loss while a browser is frontmost, and comes after #24 and #28.
 - Tests (`ScreenCaptureControllerTests`, fake clock and capturer): interval, gating on samples and boundaries, browsers without a checked site, apps and sites excluded while frontmost, pause/resume and stale ticks, exclusion from live rules and its edge cases, permission missing and revoked (never prompting), failures, superseded (signal, boundary, pause, restart) and overlapping captures, stop.
 
+### OCR (#25)
+`Sources/UnrealityCore/Capture/OCRService.swift`, `FrameText.swift`; `Sources/UnrealityPlatform/VisionOCRService.swift`.
+
+| Protocol (core) | Real (platform) | Fake (core) |
+|---|---|---|
+| `OCRService` (`Sendable`): `recognizeText(in: any CapturedImage) async throws(OCRError) -> OCRResult`; on device only, stores and sends nothing | `VisionOCRService`: `VNRecognizeTextRequest`, `.fast` level and no language correction by default, run on a background queue; reads images that conform to `CGImageBacked` (platform), and throws `.unsupportedImage` for any other | `FakeOCRService`: settable `result`, `nextError` (once), records each image's size |
+
+- **`OCRResult`** is a list of `OCRLine`s (text, confidence 0...1, `OCRBox` normalised with a bottom-left origin, as Vision reports it). **`OCRError`**: `unsupportedImage` or `failed(domain:code:)`, never text.
+- **`FrameTextRecognizer`** turns a `.captured(frame, during: sample)` outcome into **`FrameText`**: capture time, bundle ID and app name from the (already filtered) sample, and the trimmed lines, dropping blank ones and those below `minimumConfidence` (default 0). It is what #26 stores; wiring it to the controller is part of capture wiring.
+- `OCRLine`, `OCRResult` and `FrameText` never show their text in `description`, `debugDescription` or `dump`.
+- The ScreenCaptureKit capturer's image type conforms to `CGImageBacked` once both have landed.
+- Tests: `OCRTests` (fake, redaction, attribution, cleaning, errors, and fake capturer -> controller -> recognizer), `VisionOCRServiceTests` (Core Text-rendered text recognised at both levels, blank image, unsupported image).
+
 ## Repository layout
 | Path | Contents |
 |---|---|
