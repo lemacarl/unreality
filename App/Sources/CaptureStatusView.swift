@@ -17,6 +17,9 @@ struct CaptureStatusView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+        // The menu-bar panel does not activate the app, so a grant made in
+        // System Settings is read here rather than on activation.
+        .onAppear { capture?.refreshPermissions() }
     }
 
     @ViewBuilder

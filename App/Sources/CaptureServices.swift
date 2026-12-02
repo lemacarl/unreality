@@ -22,9 +22,13 @@ final class CaptureServices {
     let lockSource: AnyScreenLockSource
     private let capturer: ScreenCaptureKitCapturer
     private let trust: SystemAccessibilityTrust
+    /// Kept so `stop()` can wait for the last activity writes before quitting.
+    private let writer: RepositoryRecordWriter
     private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "capture")
     private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
-    /// Keeps App Nap from deferring the capture and idle timers while running.
+    /// Keeps App Nap from deferring the capture and idle timers, from `start()`
+    /// to `stop()` (also while paused). As a side effect it turns off sudden
+    /// and automatic termination, so `applicationWillTerminate` runs at logout.
     private var activity: (any NSObjectProtocol)?
 
     init(
@@ -63,18 +67,10 @@ final class CaptureServices {
             controller: controller, recorder: recorder, captureState: captureState, filter: filter,
             settings: settings, repairOpenSessions: { _ = try database.repairOpenSessions() }, captures: captures,
             makeRetention: { onReport in
-                RetentionJob(
-                    captures: captures, presence: database.presenceRepository(), settings: settings, clock: clock,
-                    scheduler: DispatchScheduler(),
-                    onReport: { report in
-                        for failure in report.failures {
-                            logger.error("Retention step failed: \(failure.step.rawValue, privacy: .public)")
-                        }
-                        onReport(report)
-                    }
-                )
+                Self.retentionJob(database: database, captures: captures, settings: settings, onReport: onReport)
             }
         )
+        self.writer = writer
         self.coordinator = coordinator
         self.controller = controller
         self.lockSource = lockSource
@@ -102,9 +98,11 @@ final class CaptureServices {
         }
     }
 
-    /// Stops capture; the open activity span is written first.
+    /// Stops capture and waits until the open activity span is written, so
+    /// quitting right after does not lose it.
     func stop() {
         runtime.stop()
+        writer.waitUntilIdle()
         for (center, observer) in observers { center.removeObserver(observer) }
         observers = []
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
@@ -127,6 +125,24 @@ final class CaptureServices {
     func requestAccessibility() {
         _ = trust.requestAccess()
         coordinator.refreshAccessibilityTrust()
+    }
+
+    /// Retention on a utility queue; failed steps are logged by name only.
+    nonisolated private static func retentionJob(
+        database: DatabaseManager, captures: any CaptureRepository, settings: any SettingsStore,
+        onReport: @escaping @Sendable (RetentionReport) -> Void
+    ) -> RetentionJob {
+        let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "capture")
+        return RetentionJob(
+            captures: captures, presence: database.presenceRepository(), settings: settings, clock: SystemClock(),
+            scheduler: DispatchScheduler(),
+            onReport: { report in
+                for failure in report.failures {
+                    logger.error("Retention step failed: \(failure.step.rawValue, privacy: .public)")
+                }
+                onReport(report)
+            }
+        )
     }
 
     private func observe(
