@@ -1,10 +1,15 @@
 import Foundation
 import GRDB
 
-/// Errors raised by `ActivityRepository` beyond SQLite's own.
+/// Errors raised by `ActivityRepository` and `CaptureRepository` beyond
+/// SQLite's own.
 public enum StorageError: Error, Equatable {
     /// No session has the given id.
     case sessionNotFound(Int64)
+    /// A capture just inserted could not be read back.
+    case captureNotFound(Int64)
+    /// A stored thumbnail is in a format this version cannot read.
+    case unknownThumbnailFormat(String)
 }
 
 /// Reads and writes recorded activity. Calls are synchronous and thread-safe;

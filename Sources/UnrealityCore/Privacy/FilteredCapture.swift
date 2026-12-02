@@ -12,6 +12,9 @@ import Foundation
 /// text or image bytes.
 public struct FilteredCapture: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible,
     CustomReflectable {
+    /// The largest thumbnail side, in pixels, that may be stored.
+    public static let maxThumbnailPixelSize = 400
+
     /// When the screenshot was taken.
     public let capturedAt: Date
     /// The frontmost app's bundle ID while it was taken; never empty.
@@ -47,10 +50,19 @@ extension PrivacyRules {
     /// when the screenshot was taken: dropped when the app is now excluded,
     /// when it is Unreality itself, and when there is no bundle ID (no rule
     /// could match it; fails closed). See ``CaptureExclusion/excludes(bundleID:)``.
+    /// Also dropped when the thumbnail is larger than
+    /// ``FilteredCapture/maxThumbnailPixelSize`` on either side, so a
+    /// full-size image cannot be kept for the thumbnails' longer retention.
+    ///
+    /// Only the bundle ID is checked here: ``FrameText`` has no site. A
+    /// site rule that changed since the screenshot was taken is covered by
+    /// the caller dropping results after any blocklist change.
     public func capture(
         _ text: FrameText, thumbnail: EncodedImage, fullSize: EncodedImage?
     ) -> FilteredCapture? {
-        guard !CaptureExclusion(blocklist: blocklist).excludes(bundleID: text.bundleID),
+        let limit = FilteredCapture.maxThumbnailPixelSize
+        guard thumbnail.pixelWidth <= limit, thumbnail.pixelHeight <= limit,
+              !CaptureExclusion(blocklist: blocklist).excludes(bundleID: text.bundleID),
               let bundleID = text.bundleID?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         return FilteredCapture(
             capturedAt: text.capturedAt, appBundleID: bundleID, text: text.text, thumbnail: thumbnail,
