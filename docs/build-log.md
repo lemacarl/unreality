@@ -44,3 +44,18 @@
 **Waiting on the owner:** three Actions settings from #61 (full-SHA pins, GitHub-owned actions only, fork-PR approval), added to #50; the real-Keychain suite for #79 (`needs-manual-test`).
 
 **Follow-ups filed:** #85 (import backstop polish), #86 (track pause persistence, toggle feedback and hotkey rebinding), #89 (SecretStore hardening for M5 callers).
+
+## 2026-12-02 — Settings window in front (#66)
+**Merged:** #76, squash-merged after three rounds of independent code and functional review. While Settings is open, the popover's "Settings…" makes the app regular and active, puts the window in front on the next run-loop turn (up to 3 tries), and restores menu-bar only when it closes. The PR also covered the issue's extras: popover accessibility hints, plist cleanup in the defaults tests, the `settings_` key namespace, a test that `SecretValue` is not a `SettingValue`, and `SettingKey<Int>.range`. The issue is still open: the fix needs a real-click check on macOS 14 and 26 (`needs-manual-test`, steps in CONTRIBUTING).
+
+**What review caught:**
+- `Closes #66` would have closed the issue before the fix was confirmed.
+- A dotted key namespace (`settings.`) would break KVO and `@AppStorage`.
+- A missed window match would fail silently.
+- The plist-cleanup test could pass without the file ever being written.
+
+CI also caught two Swift 6 compile errors that this Linux container could not.
+
+**Process notes:** `main` moved four times during review, so the PR needed three merges from `main` and a `ci` run dispatched on each head.
+
+**Follow-ups filed:** #87 (non-blocking review notes), #88 (the timeline window opened from the popover has the same activation problem).
