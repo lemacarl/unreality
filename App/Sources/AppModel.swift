@@ -20,11 +20,13 @@ final class AppModel {
     /// Brings the settings window to the front of other apps (#66).
     let settingsWindow: SettingsWindowPresenter
     /// The app's single privacy filter (its rules are the user's current
-    /// exclusions). Capture wiring must use this same instance.
+    /// exclusions), shared by capture and the timeline.
     let privacyFilter = PrivacyFilter()
-    /// The day timeline. Reads stored sessions only; the database is opened
-    /// on the first read, when the timeline window is shown.
+    /// The day timeline. Reads stored sessions from the app's one database.
     let timeline: TimelineModel
+    /// Activity tracking and screen capture (#108); `nil` when the database
+    /// or the capture store could not be opened.
+    let capture: CaptureServices?
     /// True when the system refused to register the pause hotkey.
     private(set) var isPauseHotkeyUnavailable = false
     @ObservationIgnored private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "app")
@@ -37,20 +39,34 @@ final class AppModel {
         settingsStore: any SettingsStore = UserDefaultsSettingsStore(),
         loginItems: any LoginItemService = SMAppServiceLoginItemService(),
         activation: AppKitAppActivation = AppKitAppActivation(),
-        timelineReader: any TimelineReader = RepositoryTimelineReader {
-            let database = try DatabaseManager.open(in: DatabaseManager.defaultDirectory())
-            // First open in this process, so no session is in use yet. Capture
-            // wiring must open the database here too and start after it (#18, #27).
-            do {
-                try database.repairOpenSessions()
-            } catch {
-                Logger(subsystem: AppIdentity.bundleIdentifier, category: "storage")
-                    .error("Repairing open sessions failed: \(String(describing: error), privacy: .public)")
-            }
-            return database.activityRepository()
+        database: Result<DatabaseManager, any Error> = Result {
+            try DatabaseManager.open(in: DatabaseManager.defaultDirectory())
         }
     ) {
         settings = SettingsModel(store: settingsStore)
+        let storageLogger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "storage")
+        // One database for capture and the timeline (#78).
+        var capture: CaptureServices?
+        if case let .success(manager) = database {
+            do {
+                capture = try CaptureServices(
+                    database: manager, captureState: captureState, filter: privacyFilter, settings: settingsStore
+                )
+            } catch {
+                storageLogger.error("Opening the capture store failed")
+            }
+        } else {
+            storageLogger.error("Opening the database failed")
+        }
+        self.capture = capture
+        // Capture repairs sessions left open by a crash before it starts (#18).
+        // Without capture nothing writes sessions, so the reader repairs once.
+        let repairsOnRead = capture == nil
+        let timelineReader = RepositoryTimelineReader {
+            let manager = try database.get()
+            if repairsOnRead { try? manager.repairOpenSessions() }
+            return manager.activityRepository()
+        }
         launchAtLogin = LaunchAtLoginModel(service: loginItems)
         let settingsWindow = SettingsWindowPresenter(activation: activation)
         activation.onSettingsWindowClose = { [weak settingsWindow] in settingsWindow?.windowDidClose() }
@@ -60,12 +76,18 @@ final class AppModel {
     }
 
     func start() {
+        capture?.start()
         do {
             try pauseHotkeyController.activate()
         } catch {
             isPauseHotkeyUnavailable = true
             logger.error("Pause hotkey registration failed: \(String(describing: error), privacy: .public)")
         }
+    }
+
+    /// Stops capture before quitting, so the open activity span is written.
+    func stop() {
+        capture?.stop()
     }
 }
 
@@ -76,5 +98,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model.stop()
     }
 }
