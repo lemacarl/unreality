@@ -111,12 +111,16 @@ struct AccessibilityLossTests {
             source: source, captureState: CaptureStateStore(), trust: trust, filter: StubFilter.dropping(Self.safari),
             clock: FakeTime()
         )
-        var signals: [String] = []
+        let signals = ReasonLog()
         coordinator.startSignals { signal in
-            if case .boundary = signal { signals.append("boundary") } else { signals.append("sample") }
+            if case .boundary = signal {
+                signals.entries.append("boundary")
+            } else {
+                signals.entries.append("sample")
+            }
         }
         source.send(.titleChanged, app: Self.safari, title: "Bank")
-        #expect(signals == ["boundary"])
+        #expect(signals.entries == ["boundary"])
     }
 }
 
