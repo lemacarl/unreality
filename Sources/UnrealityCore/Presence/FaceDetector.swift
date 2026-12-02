@@ -80,6 +80,10 @@ public struct PresenceSample: Sendable, Hashable {
 ///   detector does not log a check's result either; errors are logged by
 ///   domain and code only.
 /// - Errors carry no image data and nothing derived from the frame.
+/// - If the calling task is already cancelled when the call starts, it
+///   throws ``FaceDetectionError/cameraUnavailable`` without opening the
+///   camera. ``FakeFaceDetector`` ignores cancellation, so callers' own
+///   checks stay visible in tests.
 /// - If the calling task is cancelled, the implementation should release
 ///   the camera promptly and throw ``FaceDetectionError/cameraUnavailable``.
 ///   Either way, a caller that paused or stopped meanwhile must drop any
