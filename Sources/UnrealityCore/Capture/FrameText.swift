@@ -1,7 +1,8 @@
 import Foundation
 
 /// The text recognised in one screenshot, with when it was taken and the
-/// app that was frontmost (#25). This is what capture storage (#26) keeps;
+/// bundle ID of the app that was frontmost (#25). No display name, window
+/// title or URL is attached, matching what activity storage keeps. This is what capture storage (#26) keeps;
 /// the image itself is not part of it. `description` and `dump` never show
 /// the text.
 public struct FrameText: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible,
@@ -10,15 +11,12 @@ public struct FrameText: Sendable, Equatable, CustomStringConvertible, CustomDeb
     public var capturedAt: Date
     /// The frontmost app's bundle ID while it was taken.
     public var bundleID: String?
-    /// The frontmost app's display name while it was taken.
-    public var appName: String?
     /// Recognised lines, trimmed, in reading order; never empty strings.
     public var lines: [OCRLine]
 
-    public init(capturedAt: Date, bundleID: String?, appName: String?, lines: [OCRLine]) {
+    public init(capturedAt: Date, bundleID: String?, lines: [OCRLine]) {
         self.capturedAt = capturedAt
         self.bundleID = bundleID
-        self.appName = appName
         self.lines = lines
     }
 
@@ -34,7 +32,7 @@ public struct FrameText: Sendable, Equatable, CustomStringConvertible, CustomDeb
 
 /// Turns a captured frame into ``FrameText`` (#25): runs the injected
 /// ``OCRService`` on the frame's image and attributes the text to the
-/// frame's time and the sample that was frontmost while it was taken (from
+/// frame's time and the bundle ID of the sample that was frontmost while it was taken (from
 /// ``ScreenCaptureOutcome/captured(_:during:)``, which already passed the
 /// privacy filter). Lines are trimmed; blank lines and lines below
 /// ``minimumConfidence`` are dropped. Nothing is stored or sent.
@@ -61,7 +59,7 @@ public struct FrameTextRecognizer: Sendable {
             return trimmed
         }
         return FrameText(
-            capturedAt: frame.capturedAt, bundleID: sample.app.bundleID, appName: sample.app.name, lines: lines
+            capturedAt: frame.capturedAt, bundleID: sample.app.bundleID, lines: lines
         )
     }
 }

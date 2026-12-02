@@ -40,7 +40,7 @@ struct OCRTests {
         let secret = "hunter2 secret"
         let line = Self.line(secret)
         let result = OCRResult(lines: [line])
-        let text = FrameText(capturedAt: Date(), bundleID: "com.apple.finder", appName: "Finder", lines: [line])
+        let text = FrameText(capturedAt: Date(), bundleID: "com.apple.finder", lines: [line])
         for value in [line as Any, result, text] {
             var dumped = ""
             dump(value, to: &dumped)
@@ -57,7 +57,6 @@ struct OCRTests {
         let text = try await FrameTextRecognizer(service: fake).recognize(Self.frame(), during: Self.sample())
         #expect(text.capturedAt == Date(timeIntervalSince1970: 1_000))
         #expect(text.bundleID == "com.apple.finder")
-        #expect(text.appName == "Finder")
         #expect(text.text == "Invoice\nTotal 42")
         #expect(fake.requests == [.init(width: 800, height: 600)])
     }
@@ -124,7 +123,6 @@ struct OCRPipelineTests {
         #expect(text.capturedAt == frame.capturedAt)
         #expect(text.capturedAt == time.now())
         #expect(text.bundleID == "com.apple.TextEdit")
-        #expect(text.appName == "TextEdit")
         #expect(text.text == "Meeting notes")
         #expect(fake.requests == [.init(width: 1440, height: 900)])
     }
