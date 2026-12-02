@@ -18,7 +18,8 @@ public struct RetentionReport: Sendable {
     public var rawCapturesDeleted = 0
     public var capturesDeleted = 0
     public var untrackedFilesDeleted = 0
-    /// Steps that threw, with their error. The other steps still ran.
+    /// Steps that threw, with their error. The other steps still ran. A
+    /// step that threw counts 0 here even if some of its deletes committed.
     public var failures: [(step: RetentionStep, error: any Error)] = []
 
     /// Whether deleted pages may still be in the write-ahead log: the final
@@ -31,7 +32,8 @@ public struct RetentionReport: Sendable {
 /// hours) and thumbnails with their OCR text after the content window
 /// (``AppSettings/contentRetentionDays``, default 30 days). Both windows are
 /// read at the start of every run, so a changed setting applies on the next
-/// run. Every run also deletes untracked capture files and ends by
+/// run; a stored value outside the setting's range is clamped, so the raw
+/// window is never over 24 hours. Every run also deletes untracked capture files and ends by
 /// truncating the write-ahead log, retrying one that failed before.
 ///
 /// ``start()`` runs immediately (the launch check) and then every
@@ -59,6 +61,8 @@ public final class RetentionJob: @unchecked Sendable {
         settings: any SettingsStore,
         clock: any WallClock,
         scheduler: any Scheduler,
+        // Wiring must consume reports: repeated `.rawCaptures` failures mean
+        // full-size images outlive the window (#108).
         onReport: @escaping @Sendable (RetentionReport) -> Void = { _ in }
     ) {
         self.captures = captures
@@ -94,7 +98,7 @@ public final class RetentionJob: @unchecked Sendable {
     /// actor). Waits for a run already under way, then runs again.
     @discardableResult
     public func runNow() -> RetentionReport {
-        runLock.withLock {
+        let report = runLock.withLock {
             let now = clock.now()
             let rawHours = settings.value(for: AppSettings.rawCaptureRetentionHours)
             let contentDays = settings.value(for: AppSettings.contentRetentionDays)
@@ -118,8 +122,10 @@ public final class RetentionJob: @unchecked Sendable {
             report.untrackedFilesDeleted = attempt(.untrackedFiles) { try captures.removeUntrackedRawFiles() } ?? 0
             _ = attempt(.wipe) { try captures.finishPendingWipe() }
             report.failures = failures
-            onReport(report)
             return report
         }
+        // Outside the lock, so a callback may call back into the job.
+        onReport(report)
+        return report
     }
 }

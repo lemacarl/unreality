@@ -36,11 +36,7 @@ struct RetentionStorageTests {
         let stored = try repository.insert(TestCaptures.capture(at: start))
         let outside = parent.appending(path: "outside.jpg")
         #expect(files.createFile(atPath: outside.path(percentEncoded: false), contents: Data("keep".utf8)))
-        try manager.writer.write { database in
-            try database.execute(sql: """
-                INSERT INTO raw_captures (captured_at, file_name) VALUES ('2020-01-01 00:00:00.000', '../outside.jpg')
-                """)
-        }
+        try manager.insertRawCaptureRow(fileName: "../outside.jpg", capturedAt: start - 3600)
         let file = try #require(try repository.rawCaptureURL(of: stored))
 
         #expect(throws: StorageError.invalidRawFileNames(1)) {
@@ -63,21 +59,23 @@ struct RetentionStorageTests {
         let release = DispatchSemaphore(value: 0)
         let finished = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
-            _ = try? other.writer.read { database in
-                _ = try database.tableExists("captures") // takes the read snapshot
-                reading.signal()
-                release.wait()
+            defer {
+                reading.signal() // also when the read fails, so the test fails instead of hanging
+                finished.signal()
             }
-            finished.signal()
+            try? other.withReadSnapshot {
+                reading.signal()
+                _ = release.wait(timeout: .now() + 30)
+            }
         }
-        reading.wait()
+        #expect(reading.wait(timeout: .now() + 30) == .success)
 
         #expect(throws: StorageError.wipePending) { try repository.deleteRawCaptures(capturedBefore: start + 1) }
         #expect(try repository.rawCaptureURL(of: stored) == nil, "the delete itself was committed")
         #expect(try repository.captures(in: DateInterval(start: start, duration: 1)).count == 1)
 
         release.signal()
-        finished.wait()
+        #expect(finished.wait(timeout: .now() + 30) == .success)
         try repository.finishPendingWipe()
         let wal = directory.appending(path: DatabaseManager.fileName + "-wal").path(percentEncoded: false)
         #expect((try files.attributesOfItem(atPath: wal)[.size] as? Int) == 0)
@@ -101,7 +99,7 @@ struct RetentionStorageTests {
 
         try setMode(0o500, rawDirectory)
         defer { try? setMode(0o700, rawDirectory) }
-        #expect(throws: (any Error).self) { try repository.deleteCapture(id: stored.id) }
+        #expect(throws: POSIXError(.EACCES)) { try repository.deleteCapture(id: stored.id) }
         #expect(try repository.captures(in: DateInterval(start: start, duration: 1)).isEmpty)
         #expect(try holding(text, under: directory).isEmpty)
         #expect(try holding(thumbnail, under: directory).isEmpty)

@@ -92,6 +92,32 @@ struct RetentionJobTests {
         #expect(repository.rawCutoffsSeen.count == 2)
     }
 
+    @Test("a stored raw window over 24 hours is clamped: files are never kept longer than 24 hours")
+    func rawWindowIsCapped() throws {
+        let time = FakeTime(start: start)
+        let repository = RecordingCaptureRepository()
+        let settings = InMemorySettingsStore()
+        settings.setRawObject(1000, forName: AppSettings.rawCaptureRetentionHours.name)
+        makeJob(repository, time: time, settings: settings).runNow()
+        #expect(repository.rawCutoffsSeen == [start - 24 * hour])
+    }
+
+    @Test("a report callback may call back into the job")
+    func reportCallbackMayReenter() throws {
+        let time = FakeTime(start: start)
+        let repository = RecordingCaptureRepository()
+        let reports = Reports()
+        let box = JobBox()
+        let job = RetentionJob(captures: repository, settings: InMemorySettingsStore(), clock: time, scheduler: time,
+                               onReport: { report in
+                                   reports.append(report)
+                                   if reports.values.count == 1 { box.job?.runNow() }
+                               })
+        box.job = job
+        job.runNow()
+        #expect(reports.values.count == 2)
+    }
+
     @Test("a failing step is reported and the others still run; a failed wipe is retried next run")
     func failuresDoNotStopTheRun() throws {
         let time = FakeTime(start: start)
@@ -156,4 +182,13 @@ private final class Reports: @unchecked Sendable {
     private var stored: [RetentionReport] = []
     var values: [RetentionReport] { lock.withLock { stored } }
     func append(_ report: RetentionReport) { lock.withLock { stored.append(report) } }
+}
+
+private final class JobBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private weak var stored: RetentionJob?
+    var job: RetentionJob? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
 }

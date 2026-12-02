@@ -122,7 +122,7 @@ public enum AppSettings {
 
     /// Days thumbnails, OCR text and activity events are kept. Default 30
     /// days (set in #26). `RetentionJob` (#27) applies it to thumbnails and
-    /// OCR text; activity events are not deleted by it yet.
+    /// OCR text; activity events are not deleted by it yet (#130).
     public static let contentRetentionDays = SettingKey<Int>(
         namespace + "contentRetentionDays", default: 30, range: contentRetentionRange
     )

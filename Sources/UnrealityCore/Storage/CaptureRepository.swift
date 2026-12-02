@@ -38,7 +38,9 @@ public protocol CaptureRepository: Sendable {
     /// folder refuses (not one the store creates) is deleted without
     /// touching any file and reported as
     /// ``StorageError/invalidRawFileNames(_:)`` when nothing else failed.
-    /// - Returns: the number of raw captures deleted, refused names included.
+    /// When it throws, the deletes that succeeded are still committed.
+    /// - Returns: the number of raw captures deleted (only when none was
+    ///   refused and nothing failed).
     @discardableResult
     func deleteRawCaptures(capturedBefore cutoff: Date) throws -> Int
 
@@ -57,7 +59,8 @@ public protocol CaptureRepository: Sendable {
     /// Deletes one capture: its full-size file, then its rows, then
     /// truncates the write-ahead log. If the file cannot be deleted, the
     /// capture row still is, the file stays tracked for raw retention, and
-    /// the error is thrown afterwards. An unknown id is not an error.
+    /// the error is thrown afterwards, in preference to
+    /// ``StorageError/wipePending``. An unknown id is not an error.
     /// - Returns: whether a capture was deleted.
     @discardableResult
     func deleteCapture(id: Int64) throws -> Bool
@@ -65,8 +68,9 @@ public protocol CaptureRepository: Sendable {
     /// Deletes every capture file (`<UUID>.<image extension>`, regular
     /// files only) in the raw-capture folder that no `raw_captures` row
     /// tracks: left by a crash between writing a file and committing its
-    /// row. Anything else in the folder is left alone. Run it once per
-    /// launch, before capture starts.
+    /// row. Anything else in the folder is left alone. Safe while capture
+    /// runs: the folder is listed inside a write, so no insert is between
+    /// its file and its row. `RetentionJob` runs it on every run.
     /// - Returns: the number of files deleted.
     @discardableResult
     func removeUntrackedRawFiles() throws -> Int
@@ -235,7 +239,7 @@ struct GRDBCaptureRepository: CaptureRepository {
             if let raw, fileError == nil { _ = try RawCaptureFile.deleteOne(database, key: raw.id) }
             return deleted
         }
-        try writer.truncateWriteAheadLog()
+        do { try writer.truncateWriteAheadLog() } catch { fileError = fileError ?? error }
         if let fileError { throw fileError }
         return deleted
     }
