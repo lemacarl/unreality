@@ -2,7 +2,7 @@
 
 | Milestone | Scope | Status |
 |---|---|---|
-| M1 | App skeleton, menu bar, settings, CI | Automatable work complete; awaiting manual test session |
+| M1 | App skeleton, menu bar, settings, CI | Core features merged; open: review follow-up chores #54, #61, #62, bug #66, and the manual test session |
 | M2 | Activity tracking + SQLite + timeline | In progress: storage, activity source, privacy filter, aggregation done; browser URL in review; idle and timeline open |
 | M3 | Screen capture + OCR + retention | Not started |
 | M4 | Webcam presence verification | Not started |
