@@ -22,7 +22,7 @@
 
 **In review:** #71 browser URL capture with site exclusion (#19).
 
-**What review caught** (CI was green in each case): `blob:`/`view-source:` and percent-encoded hosts bypassing the site exclusion (#65), deleted data lingering in the SQLite WAL (#58), a midnight split that is wrong in time zones where DST starts at midnight and idle time that could be stored inside paused time (#70), a dangling Apple Event pointer (#71, still open), and several unverified claims in docs.
+**What review caught** (CI did not catch any of these): `blob:`/`view-source:` and percent-encoded hosts bypassing the site exclusion (#65), deleted data lingering in the SQLite WAL (#58), a midnight split that is wrong in time zones where DST starts at midnight and idle time that could be stored inside paused time (#70), a dangling Apple Event pointer (#71, still open), and several unverified claims in docs.
 
 **Process notes:** branch protection on `main` is enabled by the PM (required check `ci`, 0 required approvals because reviewers share the owner's GitHub account; see #50). Rate limits interrupted several agents; work resumed from the saved worktrees or branches. Several PRs exceeded the ~400-line guideline; reviewers of #57, #58, #65, #69 and #71 judged them cohesive.
 
