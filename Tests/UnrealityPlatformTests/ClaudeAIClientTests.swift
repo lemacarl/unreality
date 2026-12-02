@@ -23,6 +23,8 @@ struct ClaudeAIClientTests {
         #expect(sent.request.value(forHTTPHeaderField: "x-api-key") == key)
         #expect(sent.request.value(forHTTPHeaderField: "anthropic-version") == "2026-10-21")
         #expect(sent.request.value(forHTTPHeaderField: "anthropic-beta") == nil)
+        #expect(sent.request.value(forHTTPHeaderField: "user-agent") == "Unreality")
+        #expect(sent.request.value(forHTTPHeaderField: "accept-language") == "en")
         #expect(sent.request.value(forHTTPHeaderField: "content-type") == "application/json")
         #expect(sent.request.value(forHTTPHeaderField: "Cookie") == nil)
 

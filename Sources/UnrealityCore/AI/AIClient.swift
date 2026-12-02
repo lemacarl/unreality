@@ -97,8 +97,7 @@ public struct AIResponse: Sendable, Equatable, CustomStringConvertible, CustomRe
     /// The reply's text blocks, joined.
     public let text: String
     public let stopReason: AIStopReason
-    /// The model that answered (may differ from the requested one if the API
-    /// fell back to another model).
+    /// The model id the API reports for the reply.
     public let model: String
     public let inputTokens: Int
     public let outputTokens: Int
@@ -120,7 +119,8 @@ public struct AIResponse: Sendable, Equatable, CustomStringConvertible, CustomRe
     }
 }
 
-/// Why a request failed. Cases carry only status codes, API error type names
+/// Why a request failed. Cases carry only HTTP status codes, `URLError`
+/// codes, Keychain errors (key name and status), API error type names
 /// and retry delays: never the API key, the prompt, the reply or the API's
 /// error message (which can quote input). Safe to log.
 public enum AIClientError: Error, Sendable, Equatable, CustomStringConvertible {
@@ -203,7 +203,8 @@ public enum AIClientError: Error, Sendable, Equatable, CustomStringConvertible {
     }
 
     private static func retryText(_ seconds: TimeInterval?) -> String {
-        seconds.map { "; retry after \(Int($0.rounded(.up))) s" } ?? ""
+        guard let seconds, seconds.isFinite, (0...86_400).contains(seconds) else { return "" }
+        return "; retry after \(Int(seconds.rounded(.up))) s"
     }
 }
 

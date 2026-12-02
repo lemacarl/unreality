@@ -15,7 +15,9 @@ import UnrealityCore
 ///   ``RetryPolicy/maxRetries`` times, honouring `retry-after` and
 ///   `x-should-retry`.
 public final class ClaudeAIClient: AIClient {
-    /// Bounded retry with exponential backoff.
+    /// Bounded retry with exponential backoff. Values are clamped to at
+    /// most 2 retries and 30 s per wait, whatever a caller passes, so a
+    /// failing API is never sent the same activity text for long.
     public struct RetryPolicy: Sendable, Equatable {
         public let maxRetries: Int
         public let baseDelay: Duration
@@ -24,9 +26,9 @@ public final class ClaudeAIClient: AIClient {
         public let maxDelay: Duration
 
         public init(maxRetries: Int = 2, baseDelay: Duration = .seconds(1), maxDelay: Duration = .seconds(30)) {
-            self.maxRetries = max(0, maxRetries)
-            self.baseDelay = baseDelay
-            self.maxDelay = maxDelay
+            self.maxRetries = min(max(0, maxRetries), 2)
+            self.baseDelay = min(max(.zero, baseDelay), .seconds(30))
+            self.maxDelay = min(max(.zero, maxDelay), .seconds(30))
         }
     }
 
@@ -128,6 +130,10 @@ public final class ClaudeAIClient: AIClient {
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "content-type")
         urlRequest.setValue(Self.apiVersion, forHTTPHeaderField: "anthropic-version")
+        // Fixed values instead of URLSession's defaults, which name the macOS
+        // release and the user's preferred languages.
+        urlRequest.setValue("Unreality", forHTTPHeaderField: "user-agent")
+        urlRequest.setValue("en", forHTTPHeaderField: "accept-language")
         urlRequest.setValue(key.reveal(), forHTTPHeaderField: "x-api-key")
         do {
             urlRequest.httpBody = try JSONEncoder().encode(ClaudeRequestBody(model: model, request: request))

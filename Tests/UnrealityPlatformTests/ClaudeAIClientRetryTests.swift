@@ -79,6 +79,7 @@ struct ClaudeAIClientRetryTests {
         let off = ClaudeTestSupport.harness(sleep: turnOff, fail)
         await #expect(throws: AIClientError.disabled) { try await off.client.complete(request) }
         #expect(off.sent.count == 1)
+        #expect(off.secrets.reads == 1)
 
         let deleteKey: ClaudeTestSupport.SleepHook = { _, _, secrets in
             try secrets.removeSecret(for: .claudeAPIKey)
@@ -113,6 +114,14 @@ struct ClaudeAIClientRetryTests {
         await #expect(throws: AIClientError.rateLimited(retryAfter: nil)) { try await stub.client.complete(request) }
         #expect(stub.sleeps.all == [.seconds(1), .seconds(2)])
         #expect(ClaudeAIClient.retryAfterSeconds(value) == nil)
+    }
+
+    @Test("the retry policy clamps retries and waits")
+    func policyClamp() {
+        let policy = ClaudeAIClient.RetryPolicy(maxRetries: 10, baseDelay: .seconds(600), maxDelay: .seconds(3600))
+        #expect(policy == ClaudeAIClient.RetryPolicy(maxRetries: 2, baseDelay: .seconds(30), maxDelay: .seconds(30)))
+        #expect(ClaudeAIClient.RetryPolicy(maxRetries: -1).maxRetries == 0)
+        #expect("\(AIClientError.rateLimited(retryAfter: .infinity))" == "Rate limited")
     }
 
     @Test("only identifier-like API error types are kept")
