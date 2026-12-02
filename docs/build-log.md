@@ -86,3 +86,10 @@
 **Waiting on the owner:** the screen capture manual check in CONTRIBUTING ("Screen capture and Screen Recording (#23)", `needs-manual-test` on #23 and #103).
 
 **Follow-ups filed:** #108 (capture timeout, Accessibility loss and wiring order before capture wiring, one shared capturer instance, own-window and revoke checks with the app's grant, multi-display, web apps behind other windows, Timeline window restoration from the #23 comment).
+
+## 2026-12-02 — Duplicate-frame detection (#24)
+**Merged:** #107 (squash, after independent code, functional and privacy/security reviews, one round plus fixes). `DuplicateFrameDetector` (pure core, `Sendable` value) reduces each frame to a `FrameFingerprint` (pixel size plus the mean luminance of a 128x72 grid, from a `GrayscaleBitmap` read through the new `LuminanceReadable` image protocol) and skips it when at most `settings_duplicateFrameTolerancePermille` thousandths of the cells (default 5, range 0–50, Settings > Capture) changed by more than 3/255 since the last kept frame. Unreadable frames, size changes and the first frame after `reset()` are always kept. Bitmaps, fingerprints and the detector print only sizes. Not wired into capture yet; fixture screens are drawn in code.
+
+**What review caught:** the first test commit did not compile (a private fixture type on an internal property; CI caught it, no toolchain in the builder container). Docs overstated "0 skips only unchanged screens" (cell tolerance still applies), left out the transient grayscale copy, and the `LuminanceReadable` contract did not require the bitmap to come from the captured (already excluded) image, uncached and small. Resetting on every signal would turn dedupe off where titles churn (moved to #112).
+
+**Follow-ups filed:** #111 (`ScreenshotImage`/`CGImageBacked` conforms to `LuminanceReadable`, rendered small), #112 (apply the detector in capture wiring: drop duplicates, reset on boundaries, pause, stop, blocklist and real sample changes).
