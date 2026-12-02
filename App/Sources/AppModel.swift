@@ -19,6 +19,12 @@ final class AppModel {
     let launchAtLogin: LaunchAtLoginModel
     /// Brings the settings window to the front of other apps (#66).
     let settingsWindow: SettingsWindowPresenter
+    /// The app's single privacy filter (its rules are the user's current
+    /// exclusions). Capture wiring must use this same instance.
+    let privacyFilter = PrivacyFilter()
+    /// The day timeline. Reads stored sessions only; the database is opened
+    /// on the first read, when the timeline window is shown.
+    let timeline: TimelineModel
     /// True when the system refused to register the pause hotkey.
     private(set) var isPauseHotkeyUnavailable = false
     @ObservationIgnored private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "app")
@@ -30,13 +36,17 @@ final class AppModel {
         hotkeys: any HotkeyRegistrar = CarbonHotkeyRegistrar(),
         settingsStore: any SettingsStore = UserDefaultsSettingsStore(),
         loginItems: any LoginItemService = SMAppServiceLoginItemService(),
-        activation: AppKitAppActivation = AppKitAppActivation()
+        activation: AppKitAppActivation = AppKitAppActivation(),
+        timelineReader: any TimelineReader = RepositoryTimelineReader {
+            try DatabaseManager.open(in: DatabaseManager.defaultDirectory()).activityRepository()
+        }
     ) {
         settings = SettingsModel(store: settingsStore)
         launchAtLogin = LaunchAtLoginModel(service: loginItems)
         let settingsWindow = SettingsWindowPresenter(activation: activation)
         activation.onSettingsWindowClose = { [weak settingsWindow] in settingsWindow?.windowDidClose() }
         self.settingsWindow = settingsWindow
+        timeline = TimelineModel(reader: timelineReader, clock: SystemClock(), privacyFilter: privacyFilter)
         pauseHotkeyController = PauseHotkeyController(store: captureState, registrar: hotkeys, hotkey: pauseHotkey)
     }
 

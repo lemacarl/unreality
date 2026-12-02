@@ -29,8 +29,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # Only the expected keys, in a strict format (see the script), so the
+      # file cannot set other variables for later steps. Keep this step
+      # before any step that sources tool-versions.env (install-tools.sh,
+      # check-tool-versions.sh): it rejects a file with anything else in it.
       - name: Load pinned tool versions
-        run: grep -E '^[A-Z0-9_]+=' scripts/ci/tool-versions.env >> "$GITHUB_ENV"
+        run: scripts/ci/load-tool-versions.sh >> "$GITHUB_ENV"
 
       - name: Select Xcode
         run: |
