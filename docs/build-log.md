@@ -59,3 +59,12 @@
 **What review caught:** transitions could reach the handler out of order across threads (poll vs `stop()`), leaving a consumer idle forever now that samples no longer end idle; the first missed-poll catch-up had the same failure when the handler stopped the monitor; docs overstated how idle start and end are dated, what the catch-up covers, and that synthetic input never counts. CI caught a missing `import Foundation` and a test access-level error.
 
 **Follow-ups filed:** #96 (sleep, wake and lock boundaries for capture), #97 (idle detection review notes); eager launch-time repair noted on #78.
+
+## 2026-12-02 — Activity source review follow-ups (#67)
+**Merged:** #100 (squash, after independent code, functional and privacy/security reviews, two rounds). `WorkspaceActivitySource` retries registering its AX observer (0.5, 1 and 2 s, while the app stays frontmost, asking the policy again) when a just-launched app times out, sends no Apple Event while a retry is pending, stops the previous app's observer on a nil activation, skips the lookup after a removal timeout and re-runs it on the next notification, and keeps the observer alive while a handler stops or restarts the source from its callback. `AppIdentity.isOwnBundle(_:)` (case-insensitive, `com.lemacarl.unreality` and anything under it) keeps future helpers app-only in the source, the fake and the coordinator. The manual AX test now renames the focused Finder folder (window-level title change). The second-snapshot item was already covered by #21.
+
+**What review caught:** PRIVACY.md did not say the retry reads titles and URLs on a short timer; the own-bundle match was case-sensitive while the blocklist is not; a removal or lookup timeout left the focused window unwatched; Apple Events could reach an app that had just timed out on AX; stale "no polling" and cost notes. CI caught a SwiftLint function-body-length violation and a main-actor isolation error.
+
+**Waiting on the owner:** the manual #17 AX run with the rename step (`needs-manual-test`).
+
+**Follow-ups filed:** #99 (app-level capture checks once the source is wired), #101 (AX seam for unit-testing the retry, and a retry on a focused-window lookup timeout).
