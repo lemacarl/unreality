@@ -7,9 +7,11 @@ import UnrealityCore
 /// writes JPEG with ImageIO, in memory. Reads only images that conform to
 /// ``CGImageBacked``; any other image is `.unsupportedImage`.
 ///
-/// The JPEG holds the pixels only: no EXIF, GPS or other properties are
-/// passed to ImageIO. Thumbnails are redrawn into an opaque sRGB bitmap;
-/// the full-size image keeps the capture's colour space.
+/// No properties are passed to ImageIO, so no capture time, location,
+/// device or app is written. Both images are redrawn into an opaque sRGB
+/// bitmap first, so the colour profile ImageIO embeds is the generic sRGB
+/// one, never the display's (whose name can identify the monitor). ImageIO
+/// may still add basic image fields such as size and colour space.
 public struct ImageIOCaptureEncoder: CaptureImageEncoder {
     /// JPEG quality, 0...1.
     public let thumbnailQuality: Double
@@ -33,7 +35,8 @@ public struct ImageIOCaptureEncoder: CaptureImageEncoder {
 
     public func fullSize(of image: any CapturedImage) throws(CaptureEncodingError) -> EncodedImage {
         let source = try Self.cgImage(of: image)
-        return try Self.jpeg(source, quality: fullSizeQuality)
+        let srgb = try Self.redraw(source, width: source.width, height: source.height)
+        return try Self.jpeg(srgb, quality: fullSizeQuality)
     }
 
     private static func cgImage(of image: any CapturedImage) throws(CaptureEncodingError) -> CGImage {

@@ -16,7 +16,7 @@ public enum CaptureEncodingError: Error, Sendable, Equatable {
 ///
 /// Contract: encoding runs in memory and returns the bytes; it never writes
 /// anything to disk (the repository does) or sends anything anywhere, and
-/// adds no metadata beyond the pixels.
+/// writes no capture time, location, device, display or app metadata.
 public protocol CaptureImageEncoder: Sendable {
     /// The image scaled so its longer side is at most `maxPixelSize` pixels
     /// (never enlarged), encoded.

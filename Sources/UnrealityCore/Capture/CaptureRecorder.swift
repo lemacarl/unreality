@@ -35,7 +35,15 @@ public enum CaptureRecordOutcome: Sendable, Equatable {
 /// (``CaptureRecordDropReason/superseded``) if, since the frame was handed
 /// over, capture was paused or resumed, the recorder was stopped, or the
 /// blocklist changed; and the bundle ID is checked against the rules current
-/// at that moment. Skipped ticks are ignored. Nothing is logged.
+/// at that moment. The same check runs again after the database write, and
+/// a capture that is no longer current is deleted again (only a crash in
+/// between leaves it). Skipped ticks are ignored. Nothing is logged.
+///
+/// The blocklist is snapshotted when ``receive(_:)`` is called, so it must be
+/// called synchronously from ``ScreenCaptureController``'s sink: an
+/// asynchronous hop in between would let a site blocked meanwhile through.
+/// Before deleting everything, call ``stop()`` and then
+/// ``waitForPending()``: `stop()` does not cancel a write already under way.
 @MainActor
 public final class CaptureRecorder {
     /// The longer side of a stored thumbnail, in pixels.
@@ -132,8 +140,16 @@ public final class CaptureRecorder {
             return report(.dropped(.excludedApp))
         }
         let repository = repository
-        let stored = await Task.detached { try? repository.insert(capture) }.value
-        report(stored.map(CaptureRecordOutcome.stored) ?? .dropped(.storageFailed))
+        guard let stored = await Task.detached(operation: { try? repository.insert(capture) }).value else {
+            return report(.dropped(.storageFailed))
+        }
+        // A pause, stop or blocklist change while it was written, including
+        // while it waited for another database write: undo it.
+        guard isCurrent(ticket) else {
+            _ = await Task.detached { try? repository.deleteCapture(id: stored.id) }.value
+            return report(.dropped(.superseded))
+        }
+        report(.stored(stored))
     }
 
     private func report(_ outcome: CaptureRecordOutcome) {
