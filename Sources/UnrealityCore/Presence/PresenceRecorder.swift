@@ -36,14 +36,15 @@ public final class PresenceRecorder {
         guard isActive, case let .sampled(sample) = outcome else { return }
         let id = nextTaskID
         nextTaskID += 1
-        let (repository, onError, queue) = (repository, onError, queue)
+        let (repository, onError) = (repository, onError)
+        let write = WriteCompletion()
+        // Enqueued here, synchronously, so writes run in the order received.
+        queue.async {
+            do { try repository.insert(sample) } catch { onError(error) }
+            write.finish()
+        }
         pending[id] = Task { [weak self] in
-            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-                queue.async {
-                    do { try repository.insert(sample) } catch { onError(error) }
-                    done.resume()
-                }
-            }
+            await write.wait()
             self?.pending[id] = nil
         }
     }
@@ -58,6 +59,33 @@ public final class PresenceRecorder {
     public func waitForPending() async {
         while let task = pending.values.first {
             await task.value
+        }
+    }
+}
+
+/// Signals one finished write to whoever awaits it, whichever comes first.
+private final class WriteCompletion: @unchecked Sendable {
+    private let lock = NSLock()
+    // Guarded by `lock`.
+    private var finished = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func finish() {
+        let resumed = lock.withLock {
+            finished = true
+            defer { waiter = nil }
+            return waiter
+        }
+        resumed?.resume()
+    }
+
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let done = lock.withLock {
+                if !finished { waiter = continuation }
+                return finished
+            }
+            if done { continuation.resume() }
         }
     }
 }

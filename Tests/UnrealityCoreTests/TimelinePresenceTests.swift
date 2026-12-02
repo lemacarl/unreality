@@ -84,6 +84,18 @@ struct TimelinePresenceTests {
         #expect(sessions.map(\.presence) == [[sample(0, false)], [sample(1, true)], []])
     }
 
+    @Test("build drops samples outside the day, even when a session crosses midnight")
+    func buildClipsToTheDay() {
+        let day = TimelineDay.build(
+            day: DateInterval(start: at(0), end: at(24)),
+            sessions: [ActivitySession(id: 1, startedAt: at(-1), endedAt: at(1))],
+            events: [],
+            presence: [sample(-0.5, true), sample(0.5, false)],
+            now: at(30)
+        )
+        #expect(day.sessions.map(\.presence) == [[sample(0.5, false)]])
+    }
+
     @Test("no samples means no markers, not absence")
     func noSamples() async throws {
         let reader = FakeTimelineReader(sessions: [ActivitySession(id: 1, startedAt: at(9), endedAt: at(10))])

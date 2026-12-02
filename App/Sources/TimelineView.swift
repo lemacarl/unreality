@@ -129,13 +129,13 @@ private struct TimelineEntryRow: View {
 /// Shows the time and the flag only. Long sessions show the latest
 /// ``maxMarkers`` checks; the count covers them all.
 private struct PresenceMarkers: View {
-    static let maxMarkers = 24
+    static let maxMarkers = 16
     let samples: [PresenceSample]
     let presentCount: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
+            HStack(spacing: 2) {
                 if samples.count > Self.maxMarkers { Text("…").font(.caption2) }
                 ForEach(Array(samples.suffix(Self.maxMarkers).enumerated()), id: \.offset) { _, sample in
                     Image(systemName: sample.isPresent ? "circle.fill" : "circle")
