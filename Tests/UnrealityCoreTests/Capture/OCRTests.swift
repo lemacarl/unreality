@@ -102,7 +102,8 @@ struct OCRPipelineTests {
         let time = FakeTime()
         let capturer = FakeScreenCapturer(clock: time)
         let controller = ScreenCaptureController(
-            capturer: capturer, captureState: CaptureStateStore(), filter: PrivacyFilter(), scheduler: time
+            capturer: capturer, captureState: CaptureStateStore(), filter: PrivacyFilter(), gate: .unblocked,
+            scheduler: time
         )
         let outcomes = Outcomes()
         controller.start { outcomes.all.append($0) }

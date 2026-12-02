@@ -23,6 +23,12 @@ public enum ScreenCaptureSkipReason: String, Sendable, Equatable, CaseIterable {
     case superseded
     /// The capturer failed for another reason.
     case failed
+    /// The screen is locked, or this user's session is not on screen (#28).
+    case screenLocked
+    /// No keyboard, mouse or trackpad input for the idle threshold (#28).
+    case idle
+    /// Low Power Mode is on, or the Mac is on battery with a low charge (#28).
+    case lowPower
 }
 
 /// What ``ScreenCaptureController`` reports on every tick.
@@ -39,6 +45,10 @@ public enum ScreenCaptureOutcome: Sendable {
 /// Rules, checked on every tick and again when the capture returns:
 /// - Paused means nothing is captured: the timer is cancelled while
 ///   `CaptureStateStore` is paused and restarted on resume.
+/// - Nothing is captured while ``CaptureGate`` blocks it: screen locked or
+///   session not on screen, the user idle, Low Power Mode or a low battery
+///   (#28). The timer keeps running, so capture resumes at the first tick
+///   after the condition clears.
 /// - Only while tracked activity is in progress. Feed it the same
 ///   `ActivitySignal`s as the pipeline (``receive(_:)``): a sample (which
 ///   already passed the privacy filter) allows capture, a boundary (an
@@ -77,6 +87,7 @@ public final class ScreenCaptureController {
     @ObservationIgnored private let capturer: any ScreenCapturer
     @ObservationIgnored private let captureState: CaptureStateStore
     @ObservationIgnored private let filter: PrivacyFilter
+    @ObservationIgnored private let gate: CaptureGate
     @ObservationIgnored private let scheduler: any Scheduler
     @ObservationIgnored private var sink: (@MainActor (ScreenCaptureOutcome) -> Void)?
     @ObservationIgnored private var subscription: CaptureStateSubscription?
@@ -90,6 +101,8 @@ public final class ScreenCaptureController {
     /// that sees a different value when it returns is discarded.
     @ObservationIgnored private var generation = 0
 
+    /// - Parameter gate: system conditions (lock, idle, power) checked on
+    ///   every tick and when a capture returns (#28).
     /// - Parameter scheduler: runs the ticks. Ticks hop to the main actor;
     ///   a main-queue scheduler (or `FakeTime` driven from the main actor)
     ///   runs them without a hop.
@@ -97,12 +110,14 @@ public final class ScreenCaptureController {
         capturer: any ScreenCapturer,
         captureState: CaptureStateStore,
         filter: PrivacyFilter,
+        gate: CaptureGate,
         scheduler: any Scheduler,
         interval: Duration = defaultInterval
     ) {
         self.capturer = capturer
         self.captureState = captureState
         self.filter = filter
+        self.gate = gate
         self.scheduler = scheduler
         self.interval = interval
         permission = capturer.permission()
@@ -197,6 +212,7 @@ public final class ScreenCaptureController {
     private func tick(timer id: Int) {
         guard id == timerID, isActive, !captureState.isPaused, let sink else { return }
         guard inFlight == nil else { return sink(.skipped(.busy)) }
+        if let reason = gate.blockingReason() { return sink(.skipped(reason)) }
         let sample: ActivitySample
         switch capturable() {
         case let .capture(value): sample = value
@@ -227,8 +243,9 @@ public final class ScreenCaptureController {
         switch result {
         case let .success(frame):
             // Discard if anything changed meanwhile, including the blocklist the
-            // capture left apps out by.
-            guard started == generation, !captureState.isPaused, case .capture = capturable(),
+            // capture left apps out by, or the screen locked or the user went idle.
+            guard started == generation, !captureState.isPaused, gate.blockingReason() == nil,
+                  case .capture = capturable(),
                   exclusion.blocklist == filter.rules.blocklist else {
                 return sink(.skipped(.superseded))
             }
