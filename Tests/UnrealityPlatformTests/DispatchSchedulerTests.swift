@@ -7,12 +7,14 @@ import UnrealityCore
 struct DispatchSchedulerTests {
     // Polls to a deadline instead of awaiting a continuation: `.timeLimit`
     // does not stop a hung async test, so a timer that never fired would
-    // hang the run until the CI job's timeout.
+    // hang the run until the CI job's timeout. The deadline is generous
+    // because the utility queue can be starved for several seconds on CI
+    // while Vision loads its models in parallel suites (OCR, face detection).
     @Test("runs scheduled work after the delay")
     func runsWork() async throws {
         let fired = Flag()
         let work = DispatchScheduler().schedule(after: .milliseconds(10), repeating: nil) { fired.set() }
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(60)
         while !fired.value, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
