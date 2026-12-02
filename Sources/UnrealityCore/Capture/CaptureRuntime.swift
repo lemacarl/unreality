@@ -21,18 +21,22 @@ public enum CaptureLaunchStep: String, Sendable, Equatable, CaseIterable {
 /// the first snapshot), and last the coordinator and idle monitor.
 ///
 /// - Every coordinator signal goes to both the pipeline and the controller.
-/// - On every controller outcome the coordinator re-checks Accessibility
-///   (a loss stops browser capture at once); a frame is dropped if that
-///   produced a new signal. Frames then go through ``DuplicateFrameDetector``
+/// - On every controller outcome the coordinator re-checks Accessibility;
+///   a frame is dropped if that produced a new signal (a trust change
+///   restarts the source, #138), so a frame taken after a loss is never
+///   stored, though it was captured into memory. Frames then go through ``DuplicateFrameDetector``
 ///   on the main actor (a small luminance bitmap) and, if not duplicates,
 ///   to ``CaptureRecorder/receive(_:)`` synchronously, in the same main-actor
 ///   turn, as the recorder requires.
 /// - The detector is reset on a boundary, a sample whose app, title or URL
 ///   changed (not on every sample, so churning titles keep dedupe working),
-///   pause and resume, a blocklist change, start and stop (#112).
-/// - Raw-capture retention reports are consumed: while `.rawCaptures` has
-///   failed on two runs in a row, or a wipe is pending, full-size images are
-///   not kept (``retentionFailing``) until a run succeeds.
+///   pause and resume, start and stop, a frame the recorder dropped (so the
+///   next one is kept), and at the next tick outcome after a blocklist
+///   change (#112).
+/// - Raw-capture retention reports are consumed: from the first run whose
+///   `.rawCaptures` step failed, or while a wipe is pending, full-size images
+///   are not kept (``retentionFailing``) until a run succeeds. The app can
+///   still log reports by wrapping the handler inside `makeRetention`.
 /// - Skip and drop reasons are kept in memory only (presence data,
 ///   PRIVACY.md); nothing here logs.
 @MainActor
@@ -40,11 +44,12 @@ public enum CaptureLaunchStep: String, Sendable, Equatable, CaseIterable {
 public final class CaptureRuntime {
     /// True between a completed ``start()`` and ``stop()``.
     public private(set) var isRunning = false
-    /// The last tick's skip reason, or `nil` after a stored frame. Memory only.
+    /// The skip reason of the last tick that did not capture, or `nil` once a
+    /// frame is handed to the recorder. Memory only.
     public private(set) var lastSkipReason: ScreenCaptureSkipReason?
     /// The last recorder drop reason, or `nil` after a stored frame.
     public private(set) var lastDropReason: CaptureRecordDropReason?
-    /// Frames stored and duplicates skipped since start (counts only).
+    /// Frames stored and duplicates skipped since the last start (counts only).
     public private(set) var storedCount = 0
     public private(set) var duplicateCount = 0
     /// Launch steps that failed on the last start.
@@ -68,7 +73,6 @@ public final class CaptureRuntime {
     @ObservationIgnored private var lastSampleKey: SampleKey?
     @ObservationIgnored private var lastBlocklist: Blocklist?
     @ObservationIgnored private var signalCount = 0
-    @ObservationIgnored private var rawFailureStreak = 0
     @ObservationIgnored private var subscription: CaptureStateSubscription?
     /// Bumped by every start and stop; a start whose launch steps return
     /// after a stop does nothing.
@@ -119,9 +123,14 @@ public final class CaptureRuntime {
             do { _ = try captures.removeUntrackedRawFiles() } catch { failed.append(.removeUntrackedFiles) }
             return failed
         }.value
-        starting = false
+        // A stop (and perhaps a newer start) came first: that one owns `starting`.
         guard run == generation else { return }
+        starting = false
         launchFailures = failures
+        storedCount = 0
+        duplicateCount = 0
+        lastSkipReason = nil
+        lastDropReason = nil
         resetDetector()
         lastBlocklist = filter.rules.blocklist
         let job = retention ?? makeRetention { [weak self] report in
@@ -136,7 +145,9 @@ public final class CaptureRuntime {
         coordinator.startSignals { [weak self] in self?.received($0) }
         idleMonitor.start { [weak self] transition in
             Task { @MainActor in
-                guard let self, self.isRunning else { return }
+                // The `.ended` that `stop()` sends arrives after stopping; it
+                // must still clear the pipeline's idle state.
+                guard let self, self.isRunning || Self.isEnd(transition) else { return }
                 self.pipeline.receive(transition)
             }
         }
@@ -147,6 +158,7 @@ public final class CaptureRuntime {
     /// span and blocks capture), then idle, capture, recording and retention.
     public func stop() {
         generation += 1
+        starting = false
         guard isRunning else { return }
         isRunning = false
         coordinator.stop()
@@ -167,8 +179,7 @@ public final class CaptureRuntime {
 
     /// Consumes a retention report (on the main actor).
     func retentionReported(_ report: RetentionReport) {
-        rawFailureStreak = report.failures.contains { $0.step == .rawCaptures } ? rawFailureStreak + 1 : 0
-        let failing = rawFailureStreak >= 2 || report.wipePending
+        let failing = report.failures.contains { $0.step == .rawCaptures } || report.wipePending
         if failing != retentionFailing { retentionFailing = failing }
         recorder.keepsFullSize = keepsFullSize && !failing
     }
@@ -192,6 +203,11 @@ public final class CaptureRuntime {
     private func captured(_ outcome: ScreenCaptureOutcome) {
         let signalsBefore = signalCount
         coordinator.refreshAccessibilityTrust()
+        let blocklist = filter.rules.blocklist
+        if blocklist != lastBlocklist {
+            detector.reset()
+            lastBlocklist = blocklist
+        }
         guard case let .captured(frame, _) = outcome else {
             if case let .skipped(reason) = outcome { lastSkipReason = reason }
             return
@@ -201,11 +217,6 @@ public final class CaptureRuntime {
         guard signalCount == signalsBefore else {
             lastSkipReason = .superseded
             return
-        }
-        let blocklist = filter.rules.blocklist
-        if blocklist != lastBlocklist {
-            detector.reset()
-            lastBlocklist = blocklist
         }
         if detector.check(frame).isDuplicate {
             duplicateCount += 1
@@ -222,7 +233,14 @@ public final class CaptureRuntime {
             lastDropReason = nil
         case let .dropped(reason):
             lastDropReason = reason
+            // The dropped frame is the detector's reference; keep the next one.
+            detector.reset()
         }
+    }
+
+    private nonisolated static func isEnd(_ transition: IdleTransition) -> Bool {
+        if case .ended = transition { return true }
+        return false
     }
 
     private func resetDetector() {

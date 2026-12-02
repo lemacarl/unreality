@@ -45,6 +45,8 @@ struct CaptureRuntimeTests {
     private let controller: ScreenCaptureController
     private let recorder: CaptureRecorder
     private let repository: any CaptureRepository
+    private let rawDirectory = TestCaptures.temporaryDirectory()
+    private let encoder = FakeCaptureImageEncoder()
     private let repair = RepairProbe()
     private let commands = CommandLog()
     private let runtime: CaptureRuntime
@@ -56,13 +58,13 @@ struct CaptureRuntimeTests {
         )
         capturer = FakeScreenCapturer(clock: time)
         capturer.image = FlatImage(value: 100)
-        repository = try DatabaseManager.inMemory().captureRepository(rawDirectory: TestCaptures.temporaryDirectory())
+        repository = try DatabaseManager.inMemory().captureRepository(rawDirectory: rawDirectory)
         controller = ScreenCaptureController(
             capturer: capturer, captureState: state, filter: filter, gate: .unblocked, scheduler: time
         )
         recorder = CaptureRecorder(
             captureState: state, filter: filter, recognizer: FrameTextRecognizer(service: FakeOCRService()),
-            encoder: FakeCaptureImageEncoder(), repository: repository
+            encoder: encoder, repository: repository
         )
         let coordinator = ActivityCoordinator(source: source, captureState: state, trust: trust, filter: filter,
                                               clock: time)
@@ -149,14 +151,12 @@ struct CaptureRuntimeTests {
         #expect(runtime.storedCount == 0)
     }
 
-    @Test("repeated raw-capture retention failures stop keeping full-size images until a run succeeds")
+    @Test("a raw-capture retention failure stops keeping full-size images until a run succeeds")
     func retentionFailures() async {
         await runtime.start()
         #expect(recorder.keepsFullSize)
         var failed = RetentionReport()
         failed.failures = [(.rawCaptures, CocoaError(.fileWriteUnknown))]
-        runtime.retentionReported(failed)
-        #expect(!runtime.retentionFailing && recorder.keepsFullSize)
         runtime.retentionReported(failed)
         #expect(runtime.retentionFailing && !recorder.keepsFullSize)
         runtime.retentionReported(RetentionReport())
@@ -165,6 +165,27 @@ struct CaptureRuntimeTests {
         wipe.failures = [(.wipe, CocoaError(.fileWriteUnknown))]
         runtime.retentionReported(wipe)
         #expect(runtime.retentionFailing)
+    }
+
+    @Test("untracked raw files are removed at launch, before any capture")
+    func removesUntrackedFiles() async throws {
+        try FileManager.default.createDirectory(at: rawDirectory, withIntermediateDirectories: true)
+        let stray = rawDirectory.appending(path: UUID().uuidString + ".jpg")
+        try Data([1, 2, 3]).write(to: stray)
+        await runtime.start()
+        #expect(!FileManager.default.fileExists(atPath: stray.path(percentEncoded: false)))
+    }
+
+    @Test("a frame the recorder drops is not a duplicate reference: the next one is stored")
+    func droppedFrameResets() async {
+        encoder.nextError = .failed
+        await runtime.start()
+        await tick()
+        #expect(runtime.storedCount == 0)
+        #expect(runtime.lastDropReason == .encodingFailed)
+        await tick()
+        #expect(runtime.storedCount == 1)
+        #expect(runtime.duplicateCount == 0)
     }
 
     @Test("a failed launch step is reported and capture still starts")
