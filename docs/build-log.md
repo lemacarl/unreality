@@ -131,3 +131,14 @@
 
 **Follow-ups filed:** #130 (activity event and session retention, not covered by any job yet); wiring steps added to #108 (order after `repairOpenSessions()`, consume reports and stop keeping full-size images if raw deletion keeps failing, log codes only, run on wake, one `DatabaseManager`); delete-all notes on #43 (stop and wait for a run, call `finishPendingWipe()`). Open non-blocking: counts lost when a step throws, future-dated captures, symlinked raw folder hardening, `#if DEBUG` for test seams.
 
+
+## 2026-12-02 — Camera presence check (#31)
+**Merged:** #131 (squash, after independent code, functional and privacy/security reviews, two rounds). `AVFoundationFaceDetector` (platform) reads the camera permission without prompting and checks it before the probe exists; an already cancelled task, a missing grant or an overlapping check (process-wide) never opens the camera. `CameraFrameProbe` uses the built-in camera only (never Continuity, external or virtual cameras), re-checks the grant, creates its capture session only then, drops 15 warm-up frames, runs Vision's `VNDetectFaceRectanglesRequest` on one BGRA frame inside the capture callback (only a Bool leaves it) and releases the camera before the caller resumes, on answer, error, 5 s timeout (after `startRunning()` returns) or cancellation. `AVFoundationCameraUsageSource` reports any camera in use by another app. The app gains `NSCameraUsageDescription` and the camera entitlement. Not wired into the app yet (#33).
+
+**What review caught:** the first push did not build (`deviceAlreadyUsedByAnotherApplication` is iOS-only; macOS has `deviceInUseByAnotherApplication`); the manual LED step could not tell release by the code from the test process exiting (the integration test now runs two checks with 5 s pauses); PRIVACY.md overstated the timeout, "no copy" of the frame and the virtual-camera exclusion; revoked access (-11852) mapped to `failed` instead of `permissionDenied`.
+
+**CI after merging main:** a unit test that created and stopped an `AVCaptureSession` stalled the test process for 60 s on CI (session now created only when a check opens the camera). Vision loading its models in parallel suites starved GCD for 5 to 60 s, which timed out the #27 retention test (its reader now runs on a dedicated `Thread`) and the `DispatchScheduler` test (hang guard 60 s instead of 10 s; assertion unchanged).
+
+**Waiting on the owner:** the "Camera presence check (#31)" manual check in CONTRIBUTING (`needs-manual-test` on #131; checklist on #105).
+
+**Follow-ups filed:** #132 (Continuity Camera discovery key, probe state-machine tests including proof that a cancelled probe opens no camera, long-lived discovery session, choosing a camera).
