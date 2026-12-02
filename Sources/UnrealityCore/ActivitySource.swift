@@ -80,8 +80,12 @@ public typealias WindowTitlePolicy = @MainActor (FrontmostApp) -> Bool
 /// - Before reading a title the source asks `windowTitlePolicy`; when it
 ///   returns false the sample's `windowTitle` is `nil`, no title is read and
 ///   no `.titleChanged` samples are emitted for that app.
-/// - The source never reads titles of its own process (Unreality's own
-///   windows): those samples are app-only and the policy is not asked.
+/// - The source never reads titles of Unreality's own processes: its own
+///   process ID, or a bundle ID that ``AppIdentity/isOwnBundle(_:)``
+///   matches (the app and future helpers, #67). Those samples are app-only
+///   and the policy is not asked.
+/// - The handler may stop or restart the source (for example a pause from
+///   the sink). Sources call it last, touching nothing afterwards.
 /// - A browser URL (#19) is read only when the policy allowed the title and
 ///   the app is a ``KnownBrowser``, through the source's
 ///   ``BrowserURLProvider``; otherwise `browserURL` is `nil`. A source
@@ -172,7 +176,9 @@ public final class FakeActivitySource: ActivitySource {
     }
 
     private func allowsTitle(for app: FrontmostApp) -> Bool {
-        guard let policy, app.processID != ProcessInfo.processInfo.processIdentifier else { return false }
+        guard let policy, app.processID != ProcessInfo.processInfo.processIdentifier,
+              !AppIdentity.isOwnBundle(app.bundleID)
+        else { return false }
         titlePolicyQueries.append(app)
         return policy(app)
     }

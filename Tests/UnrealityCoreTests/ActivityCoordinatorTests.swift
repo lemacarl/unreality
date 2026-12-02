@@ -275,6 +275,31 @@ struct ActivityCoordinatorLifecycleTests {
         #expect(!fake.source.titlePolicyQueries.contains(own), "the fake source never asks about itself")
     }
 
+    @Test("helpers under Unreality's bundle ID are app-only whatever their process ID (#67)")
+    func ownHelperBundle() {
+        let helper = FrontmostApp(bundleID: "com.lemacarl.unreality.helper", name: "Helper", processID: 4242)
+        let source = UnrulySource()
+        let coordinator = ActivityCoordinator(
+            source: source,
+            captureState: CaptureStateStore(),
+            trust: FakeAccessibilityTrust(state: .trusted),
+            filter: AllowAllFilter(),
+            clock: FakeTime()
+        )
+        let recorder = Recorder()
+        coordinator.start(recorder.record)
+        source.send(.appActivated, app: helper, title: "Helper window")
+        source.send(.titleChanged, app: helper, title: "Other")
+        #expect(recorder.triggers == [.appActivated])
+        #expect(recorder.titles == [nil])
+
+        let fake = Harness()
+        fake.coordinator.start { _ in }
+        fake.source.activate(helper, title: "Helper window")
+        fake.source.setTitle("Other")
+        #expect(!fake.source.titlePolicyQueries.contains(helper), "the fake source never asks about a helper")
+    }
+
     @Test("stop stops the source and ignores later state changes")
     func stop() {
         let harness = Harness()
