@@ -63,7 +63,8 @@ public final class PresenceRecorder {
     }
 }
 
-/// Signals one finished write to whoever awaits it, whichever comes first.
+/// Signals one finished write to its single waiter, whichever comes first.
+/// Supports exactly one `wait()`: a second would never be resumed.
 private final class WriteCompletion: @unchecked Sendable {
     private let lock = NSLock()
     // Guarded by `lock`.
