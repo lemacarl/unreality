@@ -88,6 +88,30 @@ struct SettingKeyTests {
         }
     }
 
+    @Test("app settings are named under the settings namespace")
+    func namespaced() {
+        #expect(AppSettings.namespace == "settings_")
+        #expect(AppSettings.idleThresholdMinutes.name == "settings_idleThresholdMinutes")
+        #expect(AppSettings.allNames.allSatisfy { $0.hasPrefix(AppSettings.namespace) && !$0.contains(".") })
+    }
+
+    @Test("integer keys expose the range they clamp to")
+    func exposesRange() {
+        #expect(AppSettings.idleThresholdMinutes.range == AppSettings.idleThresholdRange)
+        #expect(AppSettings.rawCaptureRetentionHours.range == AppSettings.rawCaptureRetentionRange)
+        #expect(AppSettings.contentRetentionDays.range == AppSettings.contentRetentionRange)
+        #expect(SettingKey<Int>("free", default: 3).range == nil)
+        #expect(SettingKey<Int>("free", default: 3).sanitize(-7) == -7)
+    }
+
+    @Test("a secret is not a setting value, so it cannot be written to settings")
+    func secretIsNotASettingValue() {
+        // Pins the deliberate omission: if SecretValue ever conformed to
+        // SettingValue, a secret could reach UserDefaults in plain text.
+        #expect(!isSettingValue(SecretValue.self))
+        #expect(isSettingValue(Int.self))
+    }
+
     @Test("Int decoding rejects Bool and floating-point numbers")
     func intDecoding() {
         #expect(Int(propertyListValue: NSNumber(value: 4)) == 4)
@@ -159,6 +183,11 @@ struct SettingsModelTests {
         model[threshold] = 11
         #expect(changed.value)
     }
+}
+
+/// Checked at run time through `Any.Type` so the compiler does not fold it.
+private func isSettingValue(_ type: Any.Type) -> Bool {
+    type is any SettingValue.Type
 }
 
 /// Sendable box for the `@Sendable` onChange closure.

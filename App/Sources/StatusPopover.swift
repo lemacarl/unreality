@@ -40,6 +40,8 @@ struct StatusPopover: View {
                     .frame(maxWidth: .infinity)
             }
             .controlSize(.large)
+            .accessibilityLabel(store.state.toggleActionTitle)
+            .accessibilityValue(store.state.title)
 
             Text(hotkeyCaption)
                 .font(.caption)
@@ -59,17 +61,19 @@ struct StatusPopover: View {
             HStack {
                 Button("Settings…") {
                     // A menu-bar-only (LSUIElement) app is not active while
-                    // its popover is open; activate it so the window comes
-                    // to the front instead of opening behind other apps.
-                    NSApplication.shared.activate()
-                    openSettings()
+                    // its popover is open; the presenter makes it a regular,
+                    // active app while the window is open and orders the
+                    // window front, so it does not open behind other apps.
+                    model.settingsWindow.open { openSettings() }
                 }
                 .keyboardShortcut(",")
+                .accessibilityHint("Opens the \(AppIdentity.displayName) settings window")
                 Spacer()
                 Button("Quit \(AppIdentity.displayName)") {
                     NSApplication.shared.terminate(nil)
                 }
                 .keyboardShortcut("q")
+                .accessibilityHint("Quits \(AppIdentity.displayName)")
             }
 
             Text("macOS \(PlatformInfo.operatingSystemVersion)")

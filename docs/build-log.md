@@ -29,3 +29,18 @@
 **Blocked / waiting on the owner:** licence choice and a second reviewer account (#50); M1 manual test session (to be filed); Apple Developer and Anthropic credentials later (M5/M7).
 
 **Next:** rebase #71 onto `main`, re-review, then merge; idle detection (#18); timeline view (#22); wire the pipeline into the app; M3 screen capture. Open follow-ups: #54, #59, #60, #61, #62, #66, #67, #68, #72.
+
+## 2026-12-02 — M1 review follow-up chores
+**Merged** (squash, after independent code and functional reviews; #79 also had a privacy/security review):
+- #81 compiler import backstop extended to `Tests/UnrealityCoreTests` (#60)
+- #75 hotkey/scheduler follow-ups: main-thread check in the Carbon registrar's `deinit`, fake registrar matches the real one on a failed re-registration, timer test polls to a deadline (#62)
+- #74 CI hardening: strict tool-versions loader for `$GITHUB_ENV`, HTTPS-only downloads, Dependabot for GitHub Actions (#61)
+- #79 SecretStore follow-ups: one retry on a concurrent first write (`errSecDuplicateItem`), docs on blocking Keychain prompts and debugger visibility (#54)
+
+**What review caught:** the tool-versions loader used a bash 4 construct that failed on the runner's bash 3.2 (CI caught it before review); the self-test ran the loader with whatever `bash` was on `PATH`; a failed retry reported "not found" instead of the duplicate; LLDB `p`/`expression` also show a `SecretValue`'s plaintext.
+
+**Process notes:** `pull_request` runs are not being created on this repo, so each head was checked with a dispatched `ci` run on its exact SHA before merging. All four PRs added a CHANGELOG line at the same spot, so each merge needed `main` merged back into the others and a fresh run.
+
+**Waiting on the owner:** three Actions settings from #61 (full-SHA pins, GitHub-owned actions only, fork-PR approval), added to #50; the real-Keychain suite for #79 (`needs-manual-test`).
+
+**Follow-ups filed:** #85 (import backstop polish), #86 (track pause persistence, toggle feedback and hotkey rebinding), #89 (SecretStore hardening for M5 callers).
