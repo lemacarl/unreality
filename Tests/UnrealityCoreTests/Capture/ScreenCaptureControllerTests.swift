@@ -219,7 +219,10 @@ struct ScreenCaptureControllerTests {
         #expect(log.entries.isEmpty)
         #expect(capturer.captures.count == 1)
     }
+}
 
+// Browser, rule-change, restart and edge-case tests (split for type_body_length).
+extension ScreenCaptureControllerTests {
     @Test("a known browser is captured only with a checked site; private windows and unread URLs fail closed")
     func browsersFailClosed() async {
         let controller = makeController()
