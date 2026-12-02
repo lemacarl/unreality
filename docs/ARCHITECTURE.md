@@ -124,7 +124,7 @@ Contract (unset reads as default, set replaces, remove restores the default and 
 |---|---|---|---|
 | `settings_idleThresholdMinutes` | 5 | 1–60 | `IdleMonitor` (#18), on every poll |
 | `settings_rawCaptureRetentionHours` | 24 | 1–24 | raw-capture retention job (#27), which sets the final default; placeholder, not enforced |
-| `settings_contentRetentionDays` | 30 | 1–365 | capture store / retention (#26), which sets the final default; placeholder, not enforced |
+| `settings_contentRetentionDays` | 30 | 1–365 | thumbnails and OCR text of kept screenshots (#26 sets the default of 30 days); enforced by the retention job (#27) through `CaptureRepository.deleteCaptures(capturedBefore:)`, not yet |
 
 The window is a SwiftUI `Settings` scene (`App/Sources/SettingsView.swift`) with tabs General (launch at login; pause shortcut, read-only, and whether it registered; rebinding is not built), Capture (idle threshold; screen capture stub), Privacy (retention windows; blocklist stub) and AI (stub; the API key will go to the Keychain, never settings). `AppModel` owns the `SettingsModel`.
 
@@ -242,6 +242,36 @@ Dates are GRDB `datetime` values: UTC text `YYYY-MM-DD HH:MM:SS.SSS` (millisecon
 | `session_id` | INTEGER NULL | FK `sessions(id)` ON DELETE SET NULL; indexed |
 
 Range queries are half-open overlaps (`started_at < end AND ended_at > start`; open sessions count as ongoing), so a zero-length event at exactly the interval start, or any zero-length interval, matches nothing. Only data that passed the privacy filter is written (see [PRIVACY.md](PRIVACY.md)).
+
+### Capture storage (migration `v2_captures`, #26)
+Kept screenshots: a small thumbnail and the OCR text in the database, and optionally the full-size image as a file for the short raw-capture window (#27).
+
+- **`CaptureRepository`** (protocol; `GRDBCaptureRepository`, from `DatabaseManager.captureRepository(rawDirectory:)`). Its insert accepts only a `FilteredCapture`, which only `PrivacyRules.capture(_:thumbnail:fullSize:)` (or `PrivacyFilter.capture`, with the current rules) creates from a `FrameText` and its `EncodedImage`s, re-checking the bundle ID at store time: an app excluded now, Unreality itself, or no bundle ID drops it. Reads: `captures(in:)` (half-open on `captured_at`, without thumbnail bytes), `thumbnail(ofCapture:)`, `rawCaptureURL(of:)`.
+- **Raw files.** The full-size image goes to `RawCaptures/` next to the database (`DatabaseManager.rawCaptureFolderName`), made 0700 and excluded from backups whenever a repository is created. Each file is created empty with mode 0600, then written, and is named by a random UUID plus the format's extension. The file and its `raw_captures` row are written inside the same write transaction as the `captures` row; if anything fails the transaction rolls back and the file is removed. A crash between the file and the commit leaves an untracked file, which `removeUntrackedRawFiles()` deletes (run it once per launch, before capture). Stored file names are refused unless they are a plain name inside the folder.
+- **Deletion hooks** (for retention #27 and delete-all #43). `deleteRawCaptures(capturedBefore:)` deletes the files, then their rows (captures keep thumbnail and text, `raw_capture_id` set to NULL by the foreign key); a file that cannot be deleted keeps its row for the next run. `deleteCaptures(capturedBefore:)` deletes the raw captures before the cutoff first, then the capture rows. Both truncate the write-ahead log afterwards. There is no full-text index or other shadow table yet; one added later must be covered by these deletes.
+
+`raw_captures` — one full-size screenshot file.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER PK AUTOINCREMENT | |
+| `captured_at` | DATETIME NOT NULL | indexed (retention) |
+| `file_name` | TEXT NOT NULL UNIQUE | `<UUID>.jpg` inside `RawCaptures/` |
+
+`captures` — one kept screenshot.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER PK AUTOINCREMENT | |
+| `captured_at` | DATETIME NOT NULL | indexed (queries, retention) |
+| `app_bundle_id` | TEXT NOT NULL | frontmost app while it was taken; no title, URL or display name |
+| `ocr_text` | TEXT NOT NULL | recognised lines joined with newlines; empty when none |
+| `thumbnail` | BLOB NOT NULL | encoded thumbnail |
+| `thumbnail_format` | TEXT NOT NULL | `jpeg` (`EncodedImage.Format`) |
+| `thumbnail_width`, `thumbnail_height` | INTEGER NOT NULL | pixels |
+| `raw_capture_id` | INTEGER NULL | FK `raw_captures(id)` ON DELETE SET NULL; indexed; `NULL` once the full-size image is deleted |
+
+Thumbnails are kept in the database rather than as files, so `secure_delete`, the WAL truncation and deleting the database cover them with no second deletion path.
 
 ### Threading
 File-backed databases use a GRDB `DatabasePool`: WAL mode, concurrent reads, one serialised writer. In-memory databases use a `DatabaseQueue` (one serialised connection). Both are thread-safe, so `DatabaseManager` and the repository are `Sendable`. Repository calls are synchronous and block until done: call them from background actors (capture, retention), never on the main actor. The timeline reads through `RepositoryTimelineReader`, which runs repository calls in a detached task; it reloads on demand rather than observing the database (no `ValueObservation` yet).

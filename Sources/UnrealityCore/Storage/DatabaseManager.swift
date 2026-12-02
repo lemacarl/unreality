@@ -76,6 +76,19 @@ public final class DatabaseManager: Sendable {
         GRDBActivityRepository(writer: writer)
     }
 
+    /// Name of the raw-capture folder inside the database's directory.
+    public static let rawCaptureFolderName = "RawCaptures"
+
+    /// Capture repository over this database (#26), keeping full-size images
+    /// in `rawDirectory`, which is created if needed and made owner-only
+    /// (0700). The app passes `defaultDirectory()` +
+    /// ``rawCaptureFolderName``; tests pass a temporary folder.
+    public func captureRepository(rawDirectory: URL) throws -> any CaptureRepository {
+        let folder = RawCaptureFolder(directory: rawDirectory)
+        try folder.prepare()
+        return GRDBCaptureRepository(writer: writer, folder: folder)
+    }
+
     private static func configuration() -> Configuration {
         var config = Configuration()
         config.label = AppIdentity.displayName
