@@ -61,7 +61,7 @@ final class CaptureServices {
                 source: CGEventSourceIdleSource(), clock: clock, scheduler: main, settings: settings
             ),
             controller: controller, recorder: recorder, captureState: captureState, filter: filter,
-            settings: settings, repairOpenSessions: { try database.repairOpenSessions() }, captures: captures,
+            settings: settings, repairOpenSessions: { _ = try database.repairOpenSessions() }, captures: captures,
             makeRetention: { onReport in
                 RetentionJob(
                     captures: captures, settings: settings, clock: clock, scheduler: DispatchScheduler(),

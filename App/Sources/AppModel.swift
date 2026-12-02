@@ -64,7 +64,7 @@ final class AppModel {
         let repairsOnRead = capture == nil
         let timelineReader = RepositoryTimelineReader {
             let manager = try database.get()
-            if repairsOnRead { try? manager.repairOpenSessions() }
+            if repairsOnRead { _ = try? manager.repairOpenSessions() }
             return manager.activityRepository()
         }
         launchAtLogin = LaunchAtLoginModel(service: loginItems)
