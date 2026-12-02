@@ -52,3 +52,10 @@
 
 **Follow-ups filed:** #94 (settings path and `about:` page decoding, M6 entry validation).
 
+
+## 2026-12-02 — Idle time detection (#18)
+**Merged:** #93 (squash, after independent code, functional and privacy/security reviews; code review took three rounds). `IdleSource` with `CGEventSourceIdleSource` (seconds since the last HID input, no permission) and `FakeIdleSource`; `IdleMonitor` polls every 5 s against `settings_idleThresholdMinutes`, dates transitions by the input, delivers them in order under one lock with a per-run generation, and reports a gap of at least the threshold between polls (sleep) as idle. `SpanAggregator` now ends idle only on `idleEnded`: a sample while idle changes which app resumes, and idle reported during paused, stopped or excluded time stores nothing (pause at 10, idle at 15, resume at 115 stores nothing in 10–115). `DatabaseManager.repairOpenSessions()` closes sessions a crash left open at their last stored event and deletes empty ones; the app runs it on the first database open of each launch. Not wired into capture yet.
+
+**What review caught:** transitions could reach the handler out of order across threads (poll vs `stop()`), leaving a consumer idle forever now that samples no longer end idle; the first missed-poll catch-up had the same failure when the handler stopped the monitor; docs overstated how idle start and end are dated, what the catch-up covers, and that synthetic input never counts. CI caught a missing `import Foundation` and a test access-level error.
+
+**Follow-ups filed:** #96 (sleep, wake and lock boundaries for capture), #97 (idle detection review notes); eager launch-time repair noted on #78.
