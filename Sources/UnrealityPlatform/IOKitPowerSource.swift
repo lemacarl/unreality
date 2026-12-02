@@ -1,5 +1,6 @@
 import Foundation
 import IOKit.ps
+import UnrealityCore
 
 /// The real ``PowerSource``: the providing power source and internal battery
 /// charge from IOKit's power-source API (`IOPSCopyPowerSourcesInfo`), and Low

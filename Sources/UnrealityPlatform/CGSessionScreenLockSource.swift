@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import UnrealityCore
 
 /// The real ``ScreenLockSource``: the current login session's state from
 /// `CGSessionCopyCurrentDictionary`. Locked when the screen is locked
