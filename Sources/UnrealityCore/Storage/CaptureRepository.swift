@@ -195,7 +195,7 @@ struct GRDBCaptureRepository: CaptureRepository {
         do {
             _ = try deleteRawCaptures(capturedBefore: cutoff)
         } catch {
-            try writer.truncateWriteAheadLog()
+            try? writer.truncateWriteAheadLog() // keep the first error
             throw error
         }
         try writer.truncateWriteAheadLog()

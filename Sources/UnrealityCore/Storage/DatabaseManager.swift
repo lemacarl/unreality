@@ -87,7 +87,7 @@ public final class DatabaseManager: Sendable {
     /// Capture repository over this file-backed database (#26), keeping
     /// full-size images in ``rawCaptureFolderName`` next to it. Throws
     /// `CocoaError(.fileNoSuchFile)` for an in-memory database, which has no
-    /// folder: use ``captureRepository(rawDirectory:)``.
+    /// folder (tests use the internal `captureRepository(rawDirectory:)`).
     public func captureRepository() throws -> any CaptureRepository {
         guard let directory else { throw CocoaError(.fileNoSuchFile) }
         return try captureRepository(rawDirectory: directory.appending(path: Self.rawCaptureFolderName))
