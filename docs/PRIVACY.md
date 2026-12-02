@@ -1,6 +1,6 @@
 # Privacy
 
-Target behaviour (implemented so far: the Keychain store that will hold the API key (#14; nothing in the app reads or writes the key until the AI settings in M5, so Unreality keeps no Keychain items yet), local SQLite storage (#16), the global pause hotkey (#15), settings (#13), the frontmost app / window title source (#17), browser URL capture for known browsers (#19), idle detection (#18; none of these is wired into the app or storage yet), the privacy filter that drops excluded apps and sites before storage (#20), the aggregation of samples into stored events and sessions (#21, not yet wired into the app), launch at login (#56) and the read-only timeline window (#22); no capture is recorded yet. This document is updated with every capture-related change).
+Target behaviour (implemented so far: the Keychain store that will hold the API key (#14; nothing in the app reads or writes the key until the AI settings in M5, so Unreality keeps no Keychain items yet), local SQLite storage (#16), the global pause hotkey (#15), settings (#13), the frontmost app / window title source (#17), browser URL capture for known browsers (#19), idle detection (#18; none of these is wired into the app or storage yet), the privacy filter that drops excluded apps and sites before storage (#20), the aggregation of samples into stored events and sessions (#21, not yet wired into the app), launch at login (#56), the read-only timeline window (#22) and the screen capture controller (#23, not wired into the app yet); no capture is recorded yet. This document is updated with every capture-related change).
 
 | Signal | Stored | Retention | Leaves device |
 |---|---|---|---|
@@ -71,11 +71,37 @@ Idle never creates stored time inside paused, stopped or excluded intervals. Idl
 
 Sessions left open by a crash are closed the first time the app opens its database after a launch (today: the first timeline read; capture wiring must make this an eager step before capture starts), at the end of their last stored event (or deleted if they have none), so the timeline never stretches them to the present (#18).
 
+## Screenshots (#23)
+Not wired into the app yet: nothing below runs until capture wiring, and no screenshot is stored anywhere (storage is #26).
+
+**When.** At most one screenshot every 30 seconds, and only while all of these hold:
+- capture is running (nothing is captured while paused: the timer stops);
+- Screen Recording is granted;
+- the latest activity signal is a sample, not a boundary, and that sample still passes the privacy filter's current rules at the moment of capture (so an app or site added to the blocklist while frontmost stops capture at the next tick);
+- if the frontmost app is a known browser (see [Browser URLs](#browser-urls-19)), its active tab's URL was read and checked. A known browser whose site could not be checked is **not captured**: Chrome-family private (incognito) windows, Firefox and the other browsers without URL support, installed web apps, a browser without Automation permission (the default until the user grants it) or while Unreality has no Accessibility permission, and failed or mismatched reads.
+
+When an excluded app or site comes to the front, the coordinator's anonymous boundary stops capture until the next tracked sample; capture also waits for the first sample after start or resume. If anything changes while a screenshot is being taken (another signal, a pause, a stop or a blocklist change), that screenshot is thrown away.
+
+**What is left out.** Every capture leaves out all windows of every running app on the blocklist (the same app list as the privacy filter, read at the moment of capture), of Unreality itself (Timeline and Settings windows), and of any app without a bundle ID. They are left out of the image by the capture API itself (the `ScreenCapturer` contract; the ScreenCaptureKit implementation lands in a second #23 PR), so they are not captured even when visible behind another window, rather than blanked afterwards.
+
+**Permission.** Screen Recording (System Settings > Privacy & Security > Screen Recording) is checked before every capture without prompting. Without it nothing is captured and the state is published for a future settings/onboarding UI; Unreality itself shows the system prompt only through an explicit user action. A capture refused by macOS (the grant revoked) updates the state.
+
+**Limits.**
+- **Sites are checked only in the frontmost window's active tab.** The capture API can leave out apps and windows, not tabs or sites. Everything of an allowed browser other than the frontmost window's active tab is captured if it is on screen: other windows of the same browser, browser windows behind or beside the frontmost app or on screen next to it, picture-in-picture, and the tab strip, whose tab titles and icons can name an excluded site (and OCR, #25, will read them as text). Exclude the browser as an app, or minimise or close those windows, to avoid this.
+- **Safari private windows are captured.** Safari does not say whether a window is private (see Privacy filter limits), so a private window with a readable URL on an allowed site is captured like any other.
+- **Navigation races.** A site change is seen when the browser's title changes. A screenshot taken between the page changing and that notification arriving can show the excluded site; one in progress when the notification arrives is thrown away. A URL change without a title change is not seen at all until the next title change or app switch.
+- **Accessibility revoked while a browser is frontmost.** Title changes are then dropped without a boundary, so a navigation to an excluded site is not seen until the next app switch. Capture wiring must re-check Accessibility (to be handled with the wiring).
+- **Unknown browsers** are treated as ordinary apps (see Privacy filter limits): their sites are not checked, so their windows are captured.
+- **Other processes draw on behalf of excluded apps.** Notifications (for example from Messages or Mail, which are excluded by default), open and save panels, share sheets and helper processes belong to other processes, so they are captured.
+- **macOS may ask by itself.** Recent macOS versions periodically ask the user to confirm that an app may keep recording the screen (ADR 0001); that prompt is the system's, not an explicit request by Unreality.
+- **Everything else on screen is captured**: other apps' windows, the menu bar and the Dock. Window titles of allowed apps and their contents are not checked.
+- **Idle, lock and battery** do not stop capture yet (#28), and unchanged screens are not skipped yet (#24); capture wiring waits for those.
+
 ## Timeline (#22)
 The timeline window only reads what is already stored: it captures and stores nothing, and sends nothing anywhere. It shows session times and per-app time by bundle ID, not window titles or URLs, and does not load titles or URLs from the database. Apps and sites excluded at the time are never stored. Activity stored before an app was excluded is not deleted (see No retroactive deletion), but the timeline hides it using the current rules: that app's time shows as an untracked gap, which does not say why it was not tracked. Sites excluded after their activity was stored are not checked again: that time still counts as the browser's time (the site itself is never shown). Opening the timeline opens the local database; the first open creates the file and its schema (migrations) and sets its owner-only modes, but writes no activity data.
 
 ## What leaves the device
-Only text built from the signals above (app/window titles, redacted URLs, OCR text, active/idle totals, presence totals) is sent to the Claude API for summaries, only after the user enables it and supplies a key. Images, webcam frames and excluded-app data are never sent. Excluded apps/sites are filtered before storage; screen capture must use ScreenCaptureKit app/window exclusion so excluded windows are not captured even when visible behind another app (tracked in #23).
+Only text built from the signals above (app/window titles, redacted URLs, OCR text, active/idle totals, presence totals) is sent to the Claude API for summaries, only after the user enables it and supplies a key. Images, webcam frames and excluded-app data are never sent. Excluded apps/sites are filtered before storage; screen capture leaves excluded apps' windows out of the image even when visible behind another app (#23, see [Screenshots](#screenshots-23)).
 
 ## Privacy filter
 The privacy filter (UnrealityCore, #20) sits between capture and storage, in two places:
@@ -124,7 +150,7 @@ Unit tests run fixture activity from excluded apps and sites through the coordin
 - **IP-literal entries are not normalised.** `[0:0:0:0:0:0:0:1]` does not match `[::1]`, and `0x7f.1` does not match `127.0.0.1`. Browsers report the canonical form, so enter IP addresses that way.
 - **Titles are not checked.** Window titles of allowed apps are stored as they are and may mention excluded services, such as a document named after a bank. Titles are not matched against the blocklist.
 - **Defaults are best effort.** Bundle IDs change between app versions, and new apps appear. Banking is mostly done in the browser, so the defaults cover some large banks and payment services by domain and no banking apps: add your own bank's app and site.
-- **The filter decides what is stored, not what is captured.** Screenshots of excluded windows must be avoided at capture time with ScreenCaptureKit exclusion (#23).
+- **The filter decides what is stored, not what is captured.** Screenshots leave excluded apps out at capture time (#23, see [Screenshots](#screenshots-23)).
 - **No retroactive deletion.** Adding an entry does not remove data stored before it was added.
 - **Excluded time is a visible gap.** When an excluded app becomes frontmost, its sample is dropped and the coordinator sends an anonymous boundary (a timestamp only: no app, title, URL or reason) that ends the previous app's span and session (#21). So excluded time is never counted as time in the previous app. Nothing is stored for the excluded interval, and idle reported then is ignored. A gap shows only that tracking stopped (an excluded app, a pause, or Unreality not running), not which of these, and not which app.
 
