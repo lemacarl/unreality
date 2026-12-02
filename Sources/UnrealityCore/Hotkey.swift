@@ -54,7 +54,10 @@ public enum HotkeyError: Error, Equatable {
 @MainActor
 public protocol HotkeyRegistrar: AnyObject, Sendable {
     /// Registers `hotkey`, replacing any earlier registration of the same
-    /// combination; `action` runs on the main actor on each press.
+    /// combination; `action` runs on the main actor on each press. The
+    /// earlier registration is removed first, so if this throws, the
+    /// combination is left unregistered: a failed re-registration loses the
+    /// old binding (callers that rebind must re-register it themselves).
     func register(_ hotkey: Hotkey, action: @escaping @MainActor () -> Void) throws
     /// Removes `hotkey`. No-op when it is not registered.
     func unregister(_ hotkey: Hotkey)
@@ -72,6 +75,8 @@ public final class FakeHotkeyRegistrar: HotkeyRegistrar {
     public var registered: Set<Hotkey> { Set(actions.keys) }
 
     public func register(_ hotkey: Hotkey, action: @escaping @MainActor () -> Void) throws {
+        // Like the real registrar: the old binding is gone even if this fails.
+        actions[hotkey] = nil
         if let failure { throw failure }
         actions[hotkey] = action
     }
