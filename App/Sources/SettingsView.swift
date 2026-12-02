@@ -118,12 +118,35 @@ private struct CaptureSettingsTab: View {
                 )
                     .foregroundStyle(.secondary)
             }
-            Section("Screen capture") {
-                Text("Screen capture and OCR settings arrive in a later milestone.")
+            Section {
+                Stepper(
+                    value: settings.binding(for: AppSettings.duplicateFrameTolerancePermille),
+                    in: AppSettings.duplicateFrameToleranceRange
+                ) {
+                    LabeledContent(
+                        "Skip a screenshot when the screen changed by at most",
+                        value: changedShare(settings[AppSettings.duplicateFrameTolerancePermille])
+                    )
+                }
+            } header: {
+                Text("Screen capture")
+            } footer: {
+                Text(
+                    "A screenshot is skipped when at most this share of the screen changed since the last one kept, "
+                        + "so a blinking cursor or a ticking clock does not cause a new one. "
+                        + "Screen capture is not switched on yet."
+                )
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// Thousandths of the screen, e.g. 5 -> "0.5% of the screen", 0 -> "only unchanged screens".
+    private func changedShare(_ permille: Int) -> String {
+        guard permille > 0 else { return "nothing (unchanged screens only)" }
+        let share = (Double(permille) / 1000).formatted(.percent.precision(.fractionLength(0...1)))
+        return "\(share) of the screen"
     }
 }
 
