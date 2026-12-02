@@ -238,7 +238,7 @@ public final class CaptureRuntime {
         }
     }
 
-    private nonisolated static func isEnd(_ transition: IdleTransition) -> Bool {
+    nonisolated private static func isEnd(_ transition: IdleTransition) -> Bool {
         if case .ended = transition { return true }
         return false
     }
