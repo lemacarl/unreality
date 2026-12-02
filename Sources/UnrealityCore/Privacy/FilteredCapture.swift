@@ -22,7 +22,8 @@ public struct FilteredCapture: Sendable, Equatable, CustomStringConvertible, Cus
     public let capturedAt: Date
     /// The frontmost app's bundle ID while it was taken; never empty.
     public let appBundleID: String
-    /// The recognised lines joined with newlines; empty when none.
+    /// The recognised lines, each redacted by ``OCRRedaction`` (#109), joined
+    /// with newlines; empty when none.
     public let text: String
     public let thumbnail: EncodedImage
     /// The full-size image, kept only for the raw-capture window (#27).
@@ -58,6 +59,8 @@ extension PrivacyRules {
     /// bytes exceed ``FilteredCapture/maxThumbnailBytes``, so a full-size
     /// image is not kept for the thumbnails' longer retention by mistake.
     /// The stated size is the encoder's; the bytes are not decoded.
+    /// The text is redacted line by line with ``OCRRedaction`` (#109), so
+    /// storage never receives the unredacted text.
     ///
     /// Only the bundle ID is checked here: ``FrameText`` has no site. A
     /// site rule that changed since the screenshot was taken is covered by
@@ -71,7 +74,9 @@ extension PrivacyRules {
               !CaptureExclusion(blocklist: blocklist).excludes(bundleID: text.bundleID),
               let bundleID = text.bundleID?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         return FilteredCapture(
-            capturedAt: text.capturedAt, appBundleID: bundleID, text: text.text, thumbnail: thumbnail,
+            capturedAt: text.capturedAt, appBundleID: bundleID,
+            text: OCRRedaction.redact(lines: text.lines.map(\.text), urls: urlRedaction).joined(separator: "\n"),
+            thumbnail: thumbnail,
             fullSize: fullSize
         )
     }
