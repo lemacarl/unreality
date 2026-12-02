@@ -40,8 +40,12 @@ for entry in "${expected[@]}"; do
 done
 
 # Any other assignment-like line is a mistake (or an injection attempt).
-unexpected="$(grep -E '^[[:space:]]*[^#[:space:]]' "$env_file" \
-    | grep -vE "^($(IFS='|'; keys=("${expected[@]%%:*}"); echo "${keys[*]}"))=" || true)"
+# (Built with a loop: macOS ships bash 3.2.)
+keys=""
+for entry in "${expected[@]}"; do
+    keys="${keys:+$keys|}${entry%%:*}"
+done
+unexpected="$(grep -E '^[[:space:]]*[^#[:space:]]' "$env_file" | grep -vE "^($keys)=" || true)"
 if [[ -n "$unexpected" ]]; then
     echo "::error::unexpected lines in ${env_file#"$root"/} (only the pinned keys are allowed):" >&2
     sed 's/^/  /' <<<"$unexpected" >&2
