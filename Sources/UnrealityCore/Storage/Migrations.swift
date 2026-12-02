@@ -9,6 +9,7 @@ enum Migrations {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1_events_sessions", migrate: createEventsAndSessions)
         migrator.registerMigration("v2_captures", migrate: createCaptures)
+        migrator.registerMigration("v3_presence", migrate: createPresence)
         return migrator
     }
 
@@ -58,6 +59,16 @@ enum Migrations {
             table.column("raw_capture_id", .integer)
                 .references("raw_captures", onDelete: .setNull)
                 .indexed()
+        }
+    }
+
+    /// Presence checks (#33): the time and the yes/no flag only. Failed
+    /// checks are not stored.
+    private static func createPresence(_ database: Database) throws {
+        try database.create(table: "presence_samples") { table in
+            table.autoIncrementedPrimaryKey("id")
+            table.column("sampled_at", .datetime).notNull().indexed()
+            table.column("is_present", .boolean).notNull()
         }
     }
 }

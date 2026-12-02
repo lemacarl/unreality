@@ -64,7 +64,8 @@ final class CaptureServices {
             settings: settings, repairOpenSessions: { _ = try database.repairOpenSessions() }, captures: captures,
             makeRetention: { onReport in
                 RetentionJob(
-                    captures: captures, settings: settings, clock: clock, scheduler: DispatchScheduler(),
+                    captures: captures, presence: database.presenceRepository(), settings: settings, clock: clock,
+                    scheduler: DispatchScheduler(),
                     onReport: { report in
                         for failure in report.failures {
                             logger.error("Retention step failed: \(failure.step.rawValue, privacy: .public)")

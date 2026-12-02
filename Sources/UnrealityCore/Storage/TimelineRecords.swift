@@ -21,19 +21,24 @@ public struct TimelineEvent: Sendable, Equatable, Decodable, FetchableRecord {
     }
 }
 
-/// Sessions and events overlapping one interval, read for the timeline.
+/// Sessions, events and presence samples in one interval, read for the
+/// timeline.
 public struct TimelineRecords: Sendable, Equatable {
     public var sessions: [ActivitySession]
     public var events: [TimelineEvent]
+    /// Presence checks taken in the interval (#33), oldest first.
+    public var presence: [PresenceSample]
 
-    public init(sessions: [ActivitySession], events: [TimelineEvent]) {
+    public init(sessions: [ActivitySession], events: [TimelineEvent], presence: [PresenceSample] = []) {
         self.sessions = sessions
         self.events = events
+        self.presence = presence
     }
 }
 
 extension ActivityRepository {
-    /// Two separate reads; repositories that can should read one snapshot.
+    /// Two separate reads and no presence; repositories that can should read
+    /// one snapshot.
     public func timelineRecords(overlapping interval: DateInterval) throws -> TimelineRecords {
         TimelineRecords(
             sessions: try sessions(overlapping: interval),
@@ -47,7 +52,8 @@ extension ActivityRepository {
 }
 
 extension GRDBActivityRepository {
-    /// Both reads in one transaction (one snapshot); titles and URLs are not loaded.
+    /// Sessions, events and presence samples in one transaction (one
+    /// snapshot); titles and URLs are not loaded.
     func timelineRecords(overlapping interval: DateInterval) throws -> TimelineRecords {
         try writer.read { database in
             let start = Column("started_at"), end = Column("ended_at")
@@ -61,7 +67,8 @@ extension GRDBActivityRepository {
                 .order(start, Column("id"))
                 .asRequest(of: TimelineEvent.self)
                 .fetchAll(database)
-            return TimelineRecords(sessions: sessions, events: events)
+            let presence = try PresenceRow.samples(in: interval, database)
+            return TimelineRecords(sessions: sessions, events: events, presence: presence)
         }
     }
 }

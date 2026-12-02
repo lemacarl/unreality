@@ -64,10 +64,20 @@ struct TimelineView: View {
                     }
                 } header: {
                     Text("Tracked: \(Self.duration(day.trackedDuration))")
+                } footer: {
+                    if day.sessions.contains(where: { !$0.presence.isEmpty }) {
+                        Text(Self.presenceNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }
     }
+
+    /// Says what the camera markers can and cannot show (#33).
+    static let presenceNote = "Camera checks: ● a face was in view, ○ no face was detected. "
+        + "The face may not be yours and does not show you were working; time between checks is unknown."
 
     static func duration(_ seconds: TimeInterval) -> String {
         Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
@@ -97,6 +107,9 @@ private struct TimelineEntryRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if !session.presence.isEmpty {
+                    PresenceMarkers(samples: session.presence, presentCount: session.presentCount)
+                }
             }
             .padding(.vertical, 2)
         }
@@ -108,5 +121,45 @@ private struct TimelineEntryRow: View {
         let before = session.continuesFromPreviousDay ? "… " : ""
         let after = session.continuesToNextDay ? " …" : session.isOpen ? " (ongoing)" : ""
         return "\(before)\(start) – \(end)\(after)"
+    }
+}
+
+/// One marker per camera check in a session (#33): filled when a face was
+/// in view, hollow when no face was detected (not proof no one was there).
+/// Shows the time and the flag only. Long sessions show the latest
+/// ``maxMarkers`` checks; the count covers them all.
+private struct PresenceMarkers: View {
+    static let maxMarkers = 16
+    let samples: [PresenceSample]
+    let presentCount: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 2) {
+                if samples.count > Self.maxMarkers { Text("…").font(.caption2) }
+                ForEach(Array(samples.suffix(Self.maxMarkers).enumerated()), id: \.offset) { _, sample in
+                    Image(systemName: sample.isPresent ? "circle.fill" : "circle")
+                        .font(.system(size: 8))
+                        .padding(2)
+                        .contentShape(Rectangle())
+                        .help(label(sample))
+                }
+            }
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+            Text(summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var summary: String {
+        let checks = samples.count == 1 ? "1 camera check" : "\(samples.count) camera checks"
+        return "Face in view at \(presentCount) of \(checks)"
+    }
+
+    private func label(_ sample: PresenceSample) -> String {
+        let time = sample.sampledAt.formatted(date: .omitted, time: .shortened)
+        return sample.isPresent ? "\(time): a face was in view" : "\(time): no face detected"
     }
 }
