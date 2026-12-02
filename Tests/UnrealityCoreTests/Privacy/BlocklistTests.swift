@@ -77,6 +77,54 @@ struct BlocklistTests {
         #expect(Blocklist.empty.excludes(host: host))
     }
 
+    @Test("brackets must hold an IPv6 address", arguments: [
+        "[chase.com]", "[%3A%3A1]", "[]", "[1.2.3.4]", "[::1%25]", "[::1%25en 0]", "[::1%en0]",
+        "[1:2:3:4:5:6:7:8:9]", "[1:2:3:4:5:6:7]", "[1::2::3]", "[12345::]", "[:1::]", "[::1:]",
+        "[::1.2.3.256]", "[::01.2.3.4]", "[::1.2.3]", "[1.2.3.4::]", "[1:2:3:4:5:6:7::1.2.3.4]",
+        "[\u{FF46}e80::1]", "[::g]", "[::1"
+    ])
+    func invalidBracketedHosts(_ host: String) {
+        #expect(Blocklist.empty.excludes(host: host))
+        #expect(Blocklist(domains: [host]) == .empty)
+    }
+
+    @Test("valid IPv6 addresses are accepted", arguments: [
+        "[::]", "[::1]", "[1::]", "[2001:DB8::1]", "[1:2:3:4:5:6:7:8]", "[1:2:3:4:5:6::8]",
+        "[::ffff:192.0.2.1]", "[64:ff9b::0.0.0.0]", "[1:2:3:4:5:6:1.2.3.4]", "[fe80::1%25en0]", "2001:db8::1"
+    ])
+    func validIPv6Hosts(_ host: String) {
+        #expect(!Blocklist.empty.excludes(host: host))
+        #expect(Blocklist(domains: [host]).excludes(host: host))
+    }
+
+    @Test("double-encoded hosts fail closed and are not valid entries", arguments: [
+        "ch%2561se.com", "%2563hase.com", "chase%252Ecom", "ch%25zzse.com"
+    ])
+    func doubleEncoded(_ host: String) {
+        #expect(Blocklist.empty.excludes(host: host))
+        #expect(Blocklist(domains: [host]) == .empty)
+    }
+
+    @Test("fullwidth letters and ideographic or fullwidth full stops map as in browsers", arguments: [
+        "chase\u{3002}com", "chase\u{FF0E}com", "chase\u{FF61}com", "chase%E3%80%82com", "chase%EF%BC%8Ecom",
+        "chase%EF%BD%A1com", "\u{FF43}\u{FF48}\u{FF41}\u{FF53}\u{FF45}.com", "%EF%BD%83hase.com",
+        "CHASE\u{3002}COM\u{3002}"
+    ])
+    func idnaSeparators(_ value: String) {
+        #expect(Blocklist(domains: [value]).domains == ["chase.com"])
+        #expect(Blocklist(domains: ["chase.com"]).excludes(host: value))
+        #expect(Blocklist(domains: ["chase.com"]).excludes(host: "www." + value))
+    }
+
+    @Test("fullwidth forbidden characters and invisible code points fail closed", arguments: [
+        "chase.com\u{FF0F}x", "a\u{FF20}chase.com", "chase.com\u{FF1A}443", "ch\u{FF05}61se.com",
+        "cha\u{FE0F}se.com", "cha%EF%B8%8Fse.com", "cha\u{034F}se.com", "cha\u{200B}se.com", "cha\u{00AD}se.com",
+        "%3A%3A1", "\u{FF1A}\u{FF1A}1"
+    ])
+    func fullwidthForbidden(_ host: String) {
+        #expect(Blocklist.empty.excludes(host: host))
+    }
+
     @Test("an IPv6 host with a zone ID is accepted as is")
     func zoneID() {
         #expect(!Blocklist(domains: ["example.com"]).excludes(host: "[fe80::1%25en0]"))
