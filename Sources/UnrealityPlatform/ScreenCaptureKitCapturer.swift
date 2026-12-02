@@ -24,12 +24,14 @@ public struct ScreenshotImage: CapturedImage, @unchecked Sendable {
 ///   ``capture(excluding:)`` checks the permission first and throws
 ///   `.permissionDenied` without touching ScreenCaptureKit, because asking
 ///   it for shareable content without a grant shows the system prompt.
-/// - Every window of every app the ``CaptureExclusion`` excludes is left out
-///   by the content filter (`SCContentFilter(display:excludingApplications:
-///   exceptingWindows:)`), so it is not in the image even when visible behind
-///   another window. The app list includes apps whose windows are off
-///   screen, so a window that appears just before the capture is covered; an
-///   app launched between listing the apps and the capture is not.
+/// - Fresh shareable content is fetched for every capture, and the content
+///   filter is an include-list (`SCContentFilter(display:including:)`) of
+///   the on-screen windows whose owning app is allowed: every window of an
+///   app the ``CaptureExclusion`` excludes, of Unreality's own process
+///   (also when run without its bundle ID), and every window without an
+///   owning app is left out, even when visible behind another window. A
+///   window that opens after the list was fetched is not in the image
+///   either (fail closed); the desktop wallpaper is not captured.
 /// - The image is the display's full pixel size. It is returned, never
 ///   written anywhere.
 public struct ScreenCaptureKitCapturer: ScreenCapturer {
@@ -64,12 +66,17 @@ public struct ScreenCaptureKitCapturer: ScreenCapturer {
         guard preflight() else { throw .permissionDenied }
         let image: CGImage
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             let mainID = CGMainDisplayID()
             guard let display = content.displays.first(where: { $0.displayID == mainID }) ?? content.displays.first
             else { throw ScreenCaptureError.noDisplay }
-            let excluded = content.applications.filter { exclusion.excludes(bundleID: $0.bundleIdentifier) }
-            let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            let allowed = content.windows.filter { window in
+                guard let app = window.owningApplication else { return false }
+                return Self.allows(bundleID: app.bundleIdentifier, processID: app.processID, ownPID: ownPID,
+                                   exclusion: exclusion)
+            }
+            let filter = SCContentFilter(display: display, including: allowed)
             let configuration = SCStreamConfiguration()
             let scale = CGFloat(filter.pointPixelScale)
             configuration.width = Int((filter.contentRect.width * scale).rounded())
@@ -80,6 +87,11 @@ public struct ScreenCaptureKitCapturer: ScreenCapturer {
             throw Self.map(error)
         }
         return CapturedFrame(capturedAt: clock.now(), image: ScreenshotImage(image))
+    }
+
+    /// Whether a window of this app may be in the image.
+    static func allows(bundleID: String, processID: pid_t, ownPID: pid_t, exclusion: CaptureExclusion) -> Bool {
+        processID != ownPID && !exclusion.excludes(bundleID: bundleID)
     }
 
     /// Maps a ScreenCaptureKit error to its domain and code only (no

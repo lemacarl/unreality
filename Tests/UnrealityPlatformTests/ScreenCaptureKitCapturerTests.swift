@@ -41,6 +41,19 @@ struct ScreenCaptureKitCapturerTests {
         #expect(requests.value == 0)
     }
 
+    @Test("only windows of allowed apps from other processes are included")
+    func allowedWindows() {
+        let exclusion = CaptureExclusion(blocklist: .defaults)
+        func allows(_ bundleID: String, pid: pid_t) -> Bool {
+            ScreenCaptureKitCapturer.allows(bundleID: bundleID, processID: pid, ownPID: 1, exclusion: exclusion)
+        }
+        #expect(allows("com.apple.finder", pid: 10))
+        #expect(!allows("com.apple.finder", pid: 1), "Unreality's own process, even without its bundle ID")
+        #expect(!allows("com.apple.mail", pid: 10))
+        #expect(!allows("", pid: 10))
+        #expect(!allows(AppIdentity.bundleIdentifier, pid: 10))
+    }
+
     @Test("errors map to domain and code; a declined grant is permissionDenied")
     func errorMapping() {
         let declined = NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userDeclined.rawValue)
