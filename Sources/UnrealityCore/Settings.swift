@@ -129,12 +129,22 @@ public enum AppSettings {
     )
     public static let contentRetentionRange = 1...365
 
+    /// Thousandths of the screen (cells of `FrameFingerprint`'s grid) that
+    /// may change between two screenshots for the second to count as a
+    /// duplicate and be skipped (#24). 0 skips only unchanged screens. Read
+    /// by `DuplicateFrameDetector` on every check.
+    public static let duplicateFrameTolerancePermille = SettingKey<Int>(
+        namespace + "duplicateFrameTolerancePermille", default: 5, range: duplicateFrameToleranceRange
+    )
+    public static let duplicateFrameToleranceRange = 0...50
+
     /// Names of every setting, for stores that must tell settings apart from
     /// other data in the same namespace.
     public static let allNames: Set<String> = [
         idleThresholdMinutes.name,
         rawCaptureRetentionHours.name,
-        contentRetentionDays.name
+        contentRetentionDays.name,
+        duplicateFrameTolerancePermille.name
     ]
 }
 
