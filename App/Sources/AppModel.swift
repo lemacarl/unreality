@@ -17,6 +17,9 @@ final class AppModel {
     /// Launch at login. macOS (`SMAppService`) holds the state; it is never
     /// registered without the user turning it on in Settings.
     let launchAtLogin: LaunchAtLoginModel
+    /// The day timeline. Reads stored sessions only; the database is opened
+    /// on the first read, when the timeline window is shown.
+    let timeline: TimelineModel
     /// True when the system refused to register the pause hotkey.
     private(set) var isPauseHotkeyUnavailable = false
     @ObservationIgnored private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "app")
@@ -27,10 +30,14 @@ final class AppModel {
         pauseHotkey: Hotkey = .defaultPause,
         hotkeys: any HotkeyRegistrar = CarbonHotkeyRegistrar(),
         settingsStore: any SettingsStore = UserDefaultsSettingsStore(),
-        loginItems: any LoginItemService = SMAppServiceLoginItemService()
+        loginItems: any LoginItemService = SMAppServiceLoginItemService(),
+        timelineReader: any TimelineReader = RepositoryTimelineReader {
+            try DatabaseManager.open(in: DatabaseManager.defaultDirectory()).activityRepository()
+        }
     ) {
         settings = SettingsModel(store: settingsStore)
         launchAtLogin = LaunchAtLoginModel(service: loginItems)
+        timeline = TimelineModel(reader: timelineReader, clock: SystemClock())
         pauseHotkeyController = PauseHotkeyController(store: captureState, registrar: hotkeys, hotkey: pauseHotkey)
     }
 

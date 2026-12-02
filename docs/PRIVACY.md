@@ -29,6 +29,9 @@ Permission: Unreality checks whether it has Accessibility access without prompti
 
 Before a title is read, the privacy filter is asked whether that app's titles may be read at all, so excluded apps' titles are never read. This is per app: excluding a site or a private window inside a browser can only drop or redact the sample after its title was read into memory (#19, #20), before anything is stored. That filter is `PrivacyFilter` (#20, see [Privacy filter](#privacy-filter)); samples are still not stored or shown anywhere, because the source is not yet wired into the app.
 
+## Timeline (#22)
+The timeline window only reads what is already stored: it captures and stores nothing, and sends nothing anywhere. Excluded apps and sites are never stored, so they never appear; their time shows as an untracked gap, which does not say why it was not tracked. It shows session times and per-app time by bundle ID, not window titles or URLs. Opening it opens (and, if missing, creates) the local database.
+
 ## What leaves the device
 Only text built from the signals above (app/window titles, redacted URLs, OCR text, active/idle totals, presence totals) is sent to the Claude API for summaries, only after the user enables it and supplies a key. Images, webcam frames and excluded-app data are never sent. Excluded apps/sites are filtered before storage; screen capture must use ScreenCaptureKit app/window exclusion so excluded windows are not captured even when visible behind another app (tracked in #23).
 
