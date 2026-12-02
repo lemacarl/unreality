@@ -41,10 +41,23 @@ struct ScreenCaptureKitCapturerTests {
         #expect(requests.value == 0)
     }
 
+    @Test("after ScreenCaptureKit refused, a stale granted preflight is not trusted until requestPermission")
+    func refusalLatch() async {
+        let capturer = ScreenCaptureKitCapturer(clock: FakeTime(), preflight: { true }, request: { true })
+        #expect(capturer.permission() == .granted)
+        capturer.refused.set() // what a userDeclined capture does
+        #expect(capturer.permission() == .notGranted)
+        await #expect(throws: ScreenCaptureError.permissionDenied) {
+            try await capturer.capture(excluding: CaptureExclusion(blocklist: .defaults))
+        }
+        #expect(capturer.requestPermission() == .granted)
+        #expect(capturer.permission() == .granted)
+    }
+
     @Test("only windows of allowed apps from other processes are included")
     func allowedWindows() {
         let exclusion = CaptureExclusion(blocklist: .defaults)
-        func allows(_ bundleID: String, pid: pid_t) -> Bool {
+        func allows(_ bundleID: String?, pid: pid_t?) -> Bool {
             ScreenCaptureKitCapturer.allows(bundleID: bundleID, processID: pid, ownPID: 1, exclusion: exclusion)
         }
         #expect(allows("com.apple.finder", pid: 10))
@@ -52,6 +65,8 @@ struct ScreenCaptureKitCapturerTests {
         #expect(!allows("com.apple.mail", pid: 10))
         #expect(!allows("", pid: 10))
         #expect(!allows(AppIdentity.bundleIdentifier, pid: 10))
+        #expect(!allows(nil, pid: nil), "a window without an owning app")
+        #expect(!allows(nil, pid: 10))
     }
 
     @Test("errors map to domain and code; a declined grant is permissionDenied")
@@ -81,7 +96,7 @@ struct ScreenCaptureKitCapturerIntegrationTests {
     func capture() async throws {
         let capturer = ScreenCaptureKitCapturer()
         let permission = capturer.permission()
-        print("Screen Recording permission: \(permission.rawValue)")
+        print("permission: \(permission.rawValue)")
         // TextEdit stands in for an excluded app: open a TextEdit window behind the terminal.
         let blocklist = Blocklist.defaults.union(Blocklist(bundleIDPatterns: ["com.apple.TextEdit"]))
         let exclusion = CaptureExclusion(blocklist: blocklist)

@@ -17,13 +17,17 @@ public struct ScreenshotImage: CapturedImage, @unchecked Sendable {
 }
 
 /// The real ``ScreenCapturer``: one still image of the main display through
-/// ScreenCaptureKit's `SCScreenshotManager` (macOS 14), without the cursor.
+/// ScreenCaptureKit's `SCScreenshotManager` (macOS 14), without the cursor;
+/// if the main display is not available it captures nothing (`.noDisplay`).
 ///
 /// - Permission is read with `CGPreflightScreenCaptureAccess`, which never
 ///   prompts; only ``requestPermission()`` calls `CGRequestScreenCaptureAccess`.
 ///   ``capture(excluding:)`` checks the permission first and throws
 ///   `.permissionDenied` without touching ScreenCaptureKit, because asking
-///   it for shareable content without a grant shows the system prompt.
+///   it for shareable content without a grant shows the system prompt. Once
+///   ScreenCaptureKit refuses a capture, the permission reads `notGranted`
+///   and nothing is asked again until ``requestPermission()`` or relaunch,
+///   because macOS can keep reporting a revoked grant as present.
 /// - Fresh shareable content is fetched for every capture, and the content
 ///   filter is an include-list (`SCContentFilter(display:including:)`) of
 ///   the on-screen windows whose owning app is allowed: every window of an
@@ -38,6 +42,11 @@ public struct ScreenCaptureKitCapturer: ScreenCapturer {
     private let clock: any WallClock
     private let preflight: @Sendable () -> Bool
     private let request: @Sendable () -> Bool
+    /// Set when ScreenCaptureKit refused a capture although the preflight
+    /// said granted (macOS can report a revoked grant until relaunch). From
+    /// then on the preflight is not trusted and ScreenCaptureKit is not asked
+    /// again (that request could prompt) until ``requestPermission()``.
+    let refused = RefusalLatch()
 
     public init(clock: any WallClock = SystemClock()) {
         self.init(
@@ -54,26 +63,30 @@ public struct ScreenCaptureKitCapturer: ScreenCapturer {
     }
 
     public func permission() -> ScreenCapturePermission {
-        preflight() ? .granted : .notGranted
+        !refused.isSet && preflight() ? .granted : .notGranted
     }
 
     @discardableResult
     public func requestPermission() -> ScreenCapturePermission {
-        request() ? .granted : .notGranted
+        refused.clear()
+        return request() ? .granted : .notGranted
     }
 
     public func capture(excluding exclusion: CaptureExclusion) async throws(ScreenCaptureError) -> CapturedFrame {
-        guard preflight() else { throw .permissionDenied }
+        guard permission() == .granted else { throw .permissionDenied }
         let image: CGImage
+        let capturedAt: Date
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             let mainID = CGMainDisplayID()
-            guard let display = content.displays.first(where: { $0.displayID == mainID }) ?? content.displays.first
-            else { throw ScreenCaptureError.noDisplay }
+            // The main display only; never fall back to another one.
+            guard let display = content.displays.first(where: { $0.displayID == mainID }) else {
+                throw ScreenCaptureError.noDisplay
+            }
             let ownPID = ProcessInfo.processInfo.processIdentifier
             let allowed = content.windows.filter { window in
-                guard let app = window.owningApplication else { return false }
-                return Self.allows(bundleID: app.bundleIdentifier, processID: app.processID, ownPID: ownPID,
+                let app = window.owningApplication
+                return Self.allows(bundleID: app?.bundleIdentifier, processID: app?.processID, ownPID: ownPID,
                                    exclusion: exclusion)
             }
             let filter = SCContentFilter(display: display, including: allowed)
@@ -82,16 +95,21 @@ public struct ScreenCaptureKitCapturer: ScreenCapturer {
             configuration.width = Int((filter.contentRect.width * scale).rounded())
             configuration.height = Int((filter.contentRect.height * scale).rounded())
             configuration.showsCursor = false
+            capturedAt = clock.now()
             image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         } catch {
-            throw Self.map(error)
+            let mapped = Self.map(error)
+            if mapped == .permissionDenied { refused.set() }
+            throw mapped
         }
-        return CapturedFrame(capturedAt: clock.now(), image: ScreenshotImage(image))
+        return CapturedFrame(capturedAt: capturedAt, image: ScreenshotImage(image))
     }
 
-    /// Whether a window of this app may be in the image.
-    static func allows(bundleID: String, processID: pid_t, ownPID: pid_t, exclusion: CaptureExclusion) -> Bool {
-        processID != ownPID && !exclusion.excludes(bundleID: bundleID)
+    /// Whether a window of this app may be in the image. A window without an
+    /// owning app (`nil` process ID) never is.
+    static func allows(bundleID: String?, processID: pid_t?, ownPID: pid_t, exclusion: CaptureExclusion) -> Bool {
+        guard let processID else { return false }
+        return processID != ownPID && !exclusion.excludes(bundleID: bundleID)
     }
 
     /// Maps a ScreenCaptureKit error to its domain and code only (no
@@ -104,4 +122,14 @@ public struct ScreenCaptureKitCapturer: ScreenCapturer {
         }
         return .failed(domain: nsError.domain, code: nsError.code)
     }
+}
+
+/// A thread-safe flag.
+final class RefusalLatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
+    func clear() { lock.withLock { value = false } }
 }
