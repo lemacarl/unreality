@@ -81,9 +81,18 @@ public struct KeychainSecretStore: SecretStore {
                 return
             case errSecDuplicateItem:
                 // Another writer created the item between our update and
-                // add (a concurrent first write): update it, once.
+                // add (a concurrent first write): update it, once. If it is
+                // gone again, report the add's duplicate-item status, which
+                // says more than "not found".
                 let retryStatus = items.update(baseQuery(for: key), attributes)
-                guard retryStatus == errSecSuccess else { throw Self.error(for: retryStatus, key: key) }
+                switch retryStatus {
+                case errSecSuccess:
+                    return
+                case errSecItemNotFound:
+                    throw Self.error(for: addStatus, key: key)
+                default:
+                    throw Self.error(for: retryStatus, key: key)
+                }
             default:
                 throw Self.error(for: addStatus, key: key)
             }

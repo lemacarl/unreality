@@ -27,11 +27,12 @@ public struct SecretKey: Hashable, Sendable, CustomStringConvertible {
 
 /// A secret value whose textual representations are redacted.
 ///
-/// `print(secret)`, string interpolation, `dump` and `po` in LLDB show
-/// `<redacted>`, so a secret passed to a logger by mistake does not leak.
-/// This is not memory protection: the debugger's variable view (Xcode's
-/// variables pane, `frame variable` / `v` in LLDB) reads the stored
-/// property directly and can show the plaintext. Read the plaintext only
+/// `print(secret)`, string interpolation and `dump` show `<redacted>` (and
+/// `po` in LLDB `SecretValue(<redacted>)`), so a secret passed to a logger
+/// by mistake does not leak. This is not memory protection: the debugger's
+/// variable view (Xcode's variables pane, LLDB `frame variable` / `v`, and
+/// `p` / `expression`, which print through the same formatters) reads the
+/// stored property directly and can show the plaintext. Read the plaintext only
 /// through ``reveal()`` at the point of use (for example when building an
 /// HTTP header), and never log that.
 public struct SecretValue: Sendable, Equatable,

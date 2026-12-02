@@ -75,12 +75,12 @@ struct KeychainSecretStoreRaceTests {
         #expect(items.updates == [Data("sk-test-race".utf8), Data("sk-test-race".utf8)])
     }
 
-    @Test("the retry happens only once; its failure is reported")
+    @Test("the retry happens only once; an item gone again reports the duplicate")
     func retryOnlyOnce() throws {
         let value = try secret()
         let items = ScriptedKeychainItems([errSecItemNotFound, errSecDuplicateItem, errSecItemNotFound])
         let store = KeychainSecretStore(service: "example.tests", items: items)
-        #expect(throws: SecretStoreError.unexpectedStatus(errSecItemNotFound, key)) {
+        #expect(throws: SecretStoreError.unexpectedStatus(errSecDuplicateItem, key)) {
             try store.setSecret(value, for: key)
         }
         #expect(items.calls == [.update, .add, .update])
@@ -92,6 +92,17 @@ struct KeychainSecretStoreRaceTests {
         let store = KeychainSecretStore(service: "example.tests", items: items)
         try store.setSecret(secret(), for: key)
         #expect(items.calls == [.update, .add])
+    }
+
+    @Test("other retry failures are reported as they are")
+    func retryOtherFailure() throws {
+        let value = try secret()
+        let items = ScriptedKeychainItems([errSecItemNotFound, errSecDuplicateItem, errSecInteractionNotAllowed])
+        let store = KeychainSecretStore(service: "example.tests", items: items)
+        #expect(throws: SecretStoreError.interactionNotAllowed(key)) {
+            try store.setSecret(value, for: key)
+        }
+        #expect(items.calls == [.update, .add, .update])
     }
 
     @Test("other add failures are not retried")
