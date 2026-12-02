@@ -48,7 +48,8 @@ public enum ScreenCaptureOutcome: Sendable {
 /// - Nothing is captured while ``CaptureGate`` blocks it: screen locked or
 ///   session not on screen, the user idle, Low Power Mode or a low battery
 ///   (#28). The timer keeps running, so capture resumes at the first tick
-///   after the condition clears.
+///   after the condition clears. A frame that returns while the gate blocks
+///   is discarded and reported with the gate's reason.
 /// - Only while tracked activity is in progress. Feed it the same
 ///   `ActivitySignal`s as the pipeline (``receive(_:)``): a sample (which
 ///   already passed the privacy filter) allows capture, a boundary (an
@@ -242,10 +243,11 @@ public final class ScreenCaptureController {
         guard isActive, let sink else { return }
         switch result {
         case let .success(frame):
+            // The screen locked, the user went idle or power dropped meanwhile.
+            if let reason = gate.blockingReason() { return sink(.skipped(reason)) }
             // Discard if anything changed meanwhile, including the blocklist the
-            // capture left apps out by, or the screen locked or the user went idle.
-            guard started == generation, !captureState.isPaused, gate.blockingReason() == nil,
-                  case .capture = capturable(),
+            // capture left apps out by.
+            guard started == generation, !captureState.isPaused, case .capture = capturable(),
                   exclusion.blocklist == filter.rules.blocklist else {
                 return sink(.skipped(.superseded))
             }

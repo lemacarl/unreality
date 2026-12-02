@@ -104,10 +104,10 @@ struct ScreenCaptureControllerGatingTests {
         settings.setValue(1, for: AppSettings.idleThresholdMinutes)
     }
 
-    private func makeController() -> ScreenCaptureController {
+    private func makeController(idle: (any IdleSource)? = nil) -> ScreenCaptureController {
         let controller = ScreenCaptureController(
             capturer: capturer, captureState: CaptureStateStore(), filter: PrivacyFilter(),
-            gate: CaptureGate(power: power, lock: lock, idle: idle, settings: settings), scheduler: time
+            gate: CaptureGate(power: power, lock: lock, idle: idle ?? self.idle, settings: settings), scheduler: time
         )
         let log = log
         controller.start { log.record($0) }
@@ -153,14 +153,22 @@ struct ScreenCaptureControllerGatingTests {
         #expect(capturer.captures.isEmpty)
     }
 
-    @Test("a frame is discarded when the screen locks while it is taken")
-    func lockMidCapture() async {
-        let controller = makeController()
+    @Test("a frame is discarded, with the gate's reason, when the gate closes while it is taken")
+    func gateClosesMidCapture() async {
+        let idle = SettableIdle()
+        let controller = makeController(idle: idle)
         let lock = lock
+        let power = power
         capturer.whileCapturing = { lock.isLocked = true }
         await tick(controller)
-        #expect(log.entries == ["superseded"])
-        #expect(capturer.captures.count == 1)
+        lock.isLocked = false
+        capturer.whileCapturing = { power.state.isLowPowerModeEnabled = true }
+        await tick(controller)
+        power.state = .externalPower
+        capturer.whileCapturing = { idle.seconds = 3600 }
+        await tick(controller)
+        #expect(log.entries == ["screenLocked", "lowPower", "idle"])
+        #expect(capturer.captures.count == 3)
     }
 }
 
@@ -174,4 +182,18 @@ private final class GateLog {
         case let .skipped(reason): entries.append(reason.rawValue)
         }
     }
+}
+
+/// An ``IdleSource`` whose reading a test sets, also from a capture in flight.
+private final class SettableIdle: IdleSource, @unchecked Sendable {
+    private let lock = NSLock()
+    /// Guarded by `lock`.
+    private var value: TimeInterval = 0
+
+    var seconds: TimeInterval {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+
+    func secondsSinceLastInput() -> TimeInterval { seconds }
 }
