@@ -34,8 +34,11 @@ public protocol CaptureRepository: Sendable {
     /// strictly before `cutoff`, then their rows (the captures keep their
     /// thumbnail and text, with no raw capture). A file that cannot be
     /// deleted keeps its row, so a later run retries it; the first such
-    /// error is thrown after the others are done.
-    /// - Returns: the number of raw captures deleted.
+    /// error is thrown after the others are done. A row whose file name the
+    /// folder refuses (not one the store creates) is deleted without
+    /// touching any file and reported as
+    /// ``StorageError/invalidRawFileNames(_:)`` when nothing else failed.
+    /// - Returns: the number of raw captures deleted, refused names included.
     @discardableResult
     func deleteRawCaptures(capturedBefore cutoff: Date) throws -> Int
 
@@ -67,6 +70,12 @@ public protocol CaptureRepository: Sendable {
     /// - Returns: the number of files deleted.
     @discardableResult
     func removeUntrackedRawFiles() throws -> Int
+
+    /// Truncates the write-ahead log, so pages deleted earlier leave `-wal`
+    /// too. The deletes above do this themselves; retention calls it again
+    /// at the end of every run to retry a truncation that failed
+    /// (``StorageError/wipePending``).
+    func finishPendingWipe() throws
 }
 
 /// GRDB-backed ``CaptureRepository``. Created by `DatabaseManager`.
@@ -163,11 +172,17 @@ struct GRDBCaptureRepository: CaptureRepository {
         }
         guard !expired.isEmpty else { return 0 }
         var removed: [Int64] = []
+        var refused = 0
         var firstError: (any Error)?
         for raw in expired {
             do {
                 try folder.remove(raw.fileName)
                 removed.append(raw.id)
+            } catch RawCaptureFolder.NameError.invalidFileName {
+                // The folder never touches such a name, so no later run
+                // could delete a file for it: drop the row, keep the run going.
+                removed.append(raw.id)
+                refused += 1
             } catch {
                 firstError = firstError ?? error
             }
@@ -180,8 +195,9 @@ struct GRDBCaptureRepository: CaptureRepository {
             }
             return count
         }
-        try writer.truncateWriteAheadLog()
+        do { try writer.truncateWriteAheadLog() } catch { firstError = firstError ?? error }
         if let firstError { throw firstError }
+        if refused > 0 { throw StorageError.invalidRawFileNames(refused) }
         return deleted
     }
 
@@ -236,6 +252,10 @@ struct GRDBCaptureRepository: CaptureRepository {
             }
             return removed
         }
+    }
+
+    func finishPendingWipe() throws {
+        try writer.truncateWriteAheadLog()
     }
 
     /// Whether `error` is the exclusive open finding an entry already there.
