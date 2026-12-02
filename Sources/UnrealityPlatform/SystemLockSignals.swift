@@ -10,10 +10,14 @@ import UnrealityCore
 /// (with or without a password), latched as they arrive. Notifications
 /// carry no user data that is read here; only their names are observed.
 ///
+/// Registered with `.deliverImmediately`, so the notifications arrive while
+/// Unreality (a menu-bar app, rarely active) is in the background; AppKit
+/// would otherwise hold them until the app is next activated.
+///
 /// Starts unlocked: a lock that began before this object existed is left to
 /// the session flag. A missed unlock notification keeps capture stopped
-/// (fail closed) until the next unlock or relaunch.
-public final class LockNotificationSource: ScreenLockSource, @unchecked Sendable {
+/// (fail closed) until the next unlock or relaunch. `dump` shows no state.
+public final class LockNotificationSource: NSObject, ScreenLockSource, CustomReflectable, @unchecked Sendable {
     static let lockedName = Notification.Name("com.apple.screenIsLocked")
     static let unlockedName = Notification.Name("com.apple.screenIsUnlocked")
     static let screenSaverStartedName = Notification.Name("com.apple.screensaver.didstart")
@@ -24,32 +28,45 @@ public final class LockNotificationSource: ScreenLockSource, @unchecked Sendable
     // Guarded by `lock`.
     private var locked = false
     private var screenSaverRunning = false
-    private var observers: [any NSObjectProtocol] = []
 
     /// - Parameter center: the distributed notification center; tests pass
     ///   their own.
     public init(center: NotificationCenter = DistributedNotificationCenter.default()) {
         self.center = center
-        let updates: [(Notification.Name, @Sendable (LockNotificationSource) -> Void)] = [
-            (Self.lockedName, { $0.set(locked: true) }),
-            (Self.unlockedName, { $0.set(locked: false) }),
-            (Self.screenSaverStartedName, { $0.set(screenSaver: true) }),
-            (Self.screenSaverStoppedName, { $0.set(screenSaver: false) })
-        ]
-        let tokens = updates.map { name, update in
-            center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
-                if let self { update(self) }
+        super.init()
+        let names = [Self.lockedName, Self.unlockedName, Self.screenSaverStartedName, Self.screenSaverStoppedName]
+        for name in names {
+            if let distributed = center as? DistributedNotificationCenter {
+                distributed.addObserver(
+                    self, selector: #selector(received(_:)), name: name, object: nil,
+                    suspensionBehavior: .deliverImmediately
+                )
+            } else {
+                center.addObserver(self, selector: #selector(received(_:)), name: name, object: nil)
             }
         }
-        lock.withLock { observers = tokens }
     }
 
     deinit {
-        for observer in observers { center.removeObserver(observer) }
+        center.removeObserver(self)
     }
 
     public func isScreenLocked() -> Bool {
         lock.withLock { locked || screenSaverRunning }
+    }
+
+    override public var description: String { "LockNotificationSource" }
+    override public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .class) }
+
+    @objc private func received(_ notification: Notification) {
+        switch notification.name {
+        case Self.lockedName: set(locked: true)
+        case Self.unlockedName: set(locked: false)
+        case Self.screenSaverStartedName: set(screenSaver: true)
+        case Self.screenSaverStoppedName: set(screenSaver: false)
+        default: break
+        }
     }
 
     private func set(locked value: Bool) {
@@ -90,8 +107,11 @@ public struct FrontmostSystemUISource: ScreenLockSource {
         self.frontmostBundleID = frontmostBundleID
     }
 
+    /// Exact system UI IDs, plus anything under the screen saver's ID
+    /// (third-party savers run in a differently named host).
     public func isScreenLocked() -> Bool {
         guard let bundleID = frontmostBundleID()?.lowercased() else { return false }
+        if bundleID.hasPrefix("com.apple.screensaver.") { return true }
         return CaptureExclusion.systemUIBundleIDs.contains { $0.lowercased() == bundleID }
     }
 }

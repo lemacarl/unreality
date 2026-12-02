@@ -42,6 +42,17 @@ struct SystemLockSignalsTests {
         #expect(source == nil)
     }
 
+    @Test("the description shows no lock state")
+    func redacted() {
+        let center = NotificationCenter()
+        let source = LockNotificationSource(center: center)
+        center.post(name: LockNotificationSource.lockedName, object: nil)
+        #expect(source.description == "LockNotificationSource")
+        var dumped = ""
+        dump(source, to: &dumped)
+        #expect(!dumped.contains("true"))
+    }
+
     @Test("the real distributed source reads without a permission")
     func realSources() {
         _ = LockNotificationSource().isScreenLocked()
@@ -61,6 +72,7 @@ struct SystemLockSignalsTests {
         #expect(FrontmostSystemUISource { "com.apple.loginwindow" }.isScreenLocked())
         #expect(FrontmostSystemUISource { "com.apple.ScreenSaver.Engine" }.isScreenLocked())
         #expect(FrontmostSystemUISource { "COM.APPLE.LOGINWINDOW" }.isScreenLocked())
+        #expect(FrontmostSystemUISource { "com.apple.ScreenSaver.Engine.legacyScreenSaver" }.isScreenLocked())
         #expect(!FrontmostSystemUISource { "com.apple.finder" }.isScreenLocked())
         #expect(!FrontmostSystemUISource { nil }.isScreenLocked())
     }

@@ -35,7 +35,9 @@ public struct CaptureExclusion: Sendable, Equatable, CustomStringConvertible, Cu
     /// The login window (the lock screen and its shield) and the screen
     /// saver: never captured, so a lock the gate missed cannot be drawn into
     /// an image (#119).
-    public static let systemUIBundleIDs: Set<String> = ["com.apple.loginwindow", "com.apple.ScreenSaver.Engine"]
+    public static let systemUIBundleIDs: Set<String> = [
+        "com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.ScreenSaver.Engine.legacyScreenSaver"
+    ]
 
     public init(
         blocklist: Blocklist,
