@@ -3,6 +3,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 ### Added
+- `CaptureRuntime` (#108, #112) in `UnrealityCore` starts activity tracking and screen capture in the required order (session repair and untracked-file cleanup first, then retention, recorder, controller, coordinator and idle monitor), fans activity signals out to the pipeline and the controller, re-checks Accessibility on every capture tick, drops duplicate frames before storage (resetting detection on activity, pause, blocklist, start and stop changes), hands frames to the recorder synchronously, stops keeping full-size images while raw-capture retention is failing, and keeps skip reasons in memory only. `CaptureRecorder.keepsFullSize` is now settable; `FakeScreenCapturer.image` sets the returned image. Not used by the app yet.
 - Documentation skeleton, ADRs 0001–0002, issue/PR templates, agent role configs.
 - SwiftPM package with `UnrealityCore` and `UnrealityPlatform` libraries and Swift Testing targets (Swift 6 language mode) (#10).
 - XcodeGen `project.yml` for a menu-bar-only app shell (macOS 14, `LSUIElement`, bundle ID `com.lemacarl.unreality`) (#10).

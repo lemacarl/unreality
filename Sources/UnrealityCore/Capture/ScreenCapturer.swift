@@ -128,6 +128,7 @@ public final class FakeScreenCapturer: ScreenCapturer, @unchecked Sendable {
     private var exclusionsSeen: [CaptureExclusion] = []
     private var requests = 0
     private var during: (@Sendable () async -> Void)?
+    private var storedImage: any CapturedImage = FakeImage(pixelWidth: 1440, pixelHeight: 900)
 
     public init(clock: any WallClock, permission: ScreenCapturePermission = .granted) {
         self.clock = clock
@@ -153,6 +154,12 @@ public final class FakeScreenCapturer: ScreenCapturer, @unchecked Sendable {
         set { lock.withLock { during = newValue } }
     }
 
+    /// The image every successful capture returns (default a blank 1440x900 ``FakeImage``).
+    public var image: any CapturedImage {
+        get { lock.withLock { storedImage } }
+        set { lock.withLock { storedImage = newValue } }
+    }
+
     /// The exclusion passed to each capture call, in order.
     public var captures: [CaptureExclusion] { lock.withLock { exclusionsSeen } }
     /// How many times ``requestPermission()`` was called.
@@ -169,14 +176,14 @@ public final class FakeScreenCapturer: ScreenCapturer, @unchecked Sendable {
     }
 
     public func capture(excluding exclusion: CaptureExclusion) async throws(ScreenCaptureError) -> CapturedFrame {
-        let (granted, error, during) = lock.withLock {
+        let (granted, error, during, image) = lock.withLock {
             exclusionsSeen.append(exclusion)
             defer { self.error = nil }
-            return (storedPermission == .granted, self.error, self.during)
+            return (storedPermission == .granted, self.error, self.during, storedImage)
         }
         await during?()
         guard granted else { throw .permissionDenied }
         if let error { throw error }
-        return CapturedFrame(capturedAt: clock.now(), image: FakeImage(pixelWidth: 1440, pixelHeight: 900))
+        return CapturedFrame(capturedAt: clock.now(), image: image)
     }
 }
