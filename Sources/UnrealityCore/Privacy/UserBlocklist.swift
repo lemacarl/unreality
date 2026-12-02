@@ -56,11 +56,14 @@ extension UserBlocklist {
         static let disabledDefaultSites = "disabledDefaultSites"
     }
 
+    /// The stored format's version.
+    public static let formatVersion = 1
+
     /// Stored as one dictionary of string arrays, so a write is atomic and
     /// `defaults read` shows it as text.
     public var propertyList: [String: Any] {
         [
-            Field.version: 1,
+            Field.version: Self.formatVersion,
             Field.apps: apps,
             Field.sites: sites,
             Field.disabledDefaultApps: disabledDefaultApps.sorted(),
@@ -72,9 +75,12 @@ extension UserBlocklist {
     /// value reads as empty, non-string, empty, over-long and duplicate
     /// entries are dropped, each list keeps at most ``maxEntries``, and a
     /// switched-off default that is no longer a default is forgotten (so a
-    /// default that comes back later applies again).
+    /// default that comes back later applies again). A value written by a
+    /// newer format (`version` above 1) keeps its user entries but switches
+    /// no default off: fail closed on what this version cannot interpret.
     public init(propertyList: Any?) {
         let dictionary = propertyList as? [String: Any] ?? [:]
+        let isNewerFormat = (dictionary[Field.version] as? Int ?? 1) > Self.formatVersion
         func strings(_ field: String) -> [String] {
             var seen = Set<String>()
             let values = (dictionary[field] as? [Any] ?? []).compactMap { $0 as? String }.filter {
@@ -85,9 +91,10 @@ extension UserBlocklist {
         self.init(
             apps: strings(Field.apps),
             sites: strings(Field.sites),
-            disabledDefaultApps: Set(strings(Field.disabledDefaultApps))
+            disabledDefaultApps: isNewerFormat ? [] : Set(strings(Field.disabledDefaultApps))
                 .intersection(DefaultExclusions.allBundleIDPatterns),
-            disabledDefaultSites: Set(strings(Field.disabledDefaultSites)).intersection(DefaultExclusions.allDomains)
+            disabledDefaultSites: isNewerFormat ? [] : Set(strings(Field.disabledDefaultSites))
+                .intersection(DefaultExclusions.allDomains)
         )
     }
 }
@@ -137,5 +144,25 @@ public final class InMemoryBlocklistStore: BlocklistStore, @unchecked Sendable {
             stored = object
             saves += 1
         }
+    }
+}
+
+// MARK: - Redacted descriptions
+
+/// The user's entries are private too (they can name a bank or a private
+/// app): `print`, interpolation, `dump` and the debugger show counts only.
+extension UserBlocklist: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String {
+        "UserBlocklist(apps: \(apps.count), sites: \(sites.count), "
+            + "disabledDefaultApps: \(disabledDefaultApps.count), disabledDefaultSites: \(disabledDefaultSites.count))"
+    }
+
+    public var debugDescription: String { description }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: [
+            "apps": apps.count, "sites": sites.count,
+            "disabledDefaultApps": disabledDefaultApps.count, "disabledDefaultSites": disabledDefaultSites.count
+        ])
     }
 }

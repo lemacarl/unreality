@@ -11,8 +11,9 @@ public enum BlocklistEntryProblem: Error, Sendable, Equatable {
     /// ``Blocklist`` cannot read it as a domain, so it would be ignored (for
     /// example a fullwidth `：` or `／`, or a single label such as `com`).
     case invalidSite
-    /// An entry already excludes it (a default or one of the user's own);
-    /// the associated value is that entry.
+    /// The same entry is already listed (one of the user's own, or a default
+    /// that is switched on); the associated value is that entry. An entry a
+    /// broader one merely covers is added (see ``BlocklistAddition``).
     case alreadyExcluded(String)
     /// The list already holds ``UserBlocklist/maxEntries`` entries.
     case tooMany
@@ -49,8 +50,21 @@ public enum BlocklistEntryValidation {
         return .success(domain)
     }
 
+    /// The bundle ID of an app the user picked: anything ``Blocklist``
+    /// reads as an exact ID (non-empty, no `*`), since real apps can have
+    /// IDs the typed form refuses (one part, spaces). Returns it trimmed.
+    public static func chosenApp(_ bundleID: String) -> Result<String, BlocklistEntryProblem> {
+        let entry = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !entry.isEmpty else { return .failure(.empty) }
+        guard entry.count <= UserBlocklist.maxEntryLength else { return .failure(.tooLong) }
+        guard !entry.contains("*") else { return .failure(.invalidApp) }
+        return .success(entry)
+    }
+
+    /// Whether ``Blocklist`` applies a stored app entry (typed or chosen).
     public static func isValidApp(_ entry: String) -> Bool {
         if case .success = app(entry) { return true }
+        if case .success = chosenApp(entry) { return true }
         return false
     }
 
@@ -84,44 +98,42 @@ public final class BlocklistSettingsModel {
         filter.rules.blocklist = blocklist.effectiveBlocklist
     }
 
-    /// Adds an app. Typing a default that is switched off switches it back
-    /// on. Returns the entry as stored.
+    /// Adds an app: typed (`isChosenApp` false, a bundle ID or `.*`
+    /// pattern) or the bundle ID of an app the user picked. Typing a default
+    /// that is switched off switches it back on. An entry a broader one
+    /// covers is still stored, so it stays excluded if that one goes.
     @discardableResult
-    public func addApp(_ text: String) -> Result<String, BlocklistEntryProblem> {
-        let entry: String
-        switch BlocklistEntryValidation.app(text) {
-        case let .failure(problem): return .failure(problem)
-        case let .success(valid): entry = valid
-        }
-        if let disabled = blocklist.disabledDefaultApps.first(where: { $0.lowercased() == entry.lowercased() }) {
+    public func addApp(_ text: String, isChosenApp: Bool = false) -> Result<BlocklistAddition, BlocklistEntryProblem> {
+        let validated = isChosenApp ? BlocklistEntryValidation.chosenApp(text) : BlocklistEntryValidation.app(text)
+        guard case let .success(entry) = validated else { return validated.map { BlocklistAddition(entry: $0) } }
+        let key = entry.lowercased()
+        if let disabled = blocklist.disabledDefaultApps.first(where: { $0.lowercased() == key }) {
             update { $0.disabledDefaultApps.remove(disabled) }
-            return .success(disabled)
+            return .success(BlocklistAddition(entry: disabled))
         }
-        if let covering = coveringApp(entry) { return .failure(.alreadyExcluded(covering)) }
+        if let same = activeApps.first(where: { $0.lowercased() == key }) { return .failure(.alreadyExcluded(same)) }
         guard blocklist.apps.count < UserBlocklist.maxEntries else { return .failure(.tooMany) }
+        let covering = coveringApp(entry)
         update { $0.apps.append(entry) }
-        return .success(entry)
+        return .success(BlocklistAddition(entry: entry, alsoCoveredBy: covering))
     }
 
-    /// Adds a site. Typing a default that is switched off switches it back
-    /// on. Returns the entry as stored (canonical form).
+    /// Adds a site, stored in canonical form. Typing a default that is
+    /// switched off switches it back on. An entry a broader one covers is
+    /// still stored, so it stays excluded if that one goes.
     @discardableResult
-    public func addSite(_ text: String) -> Result<String, BlocklistEntryProblem> {
-        let entry: String
-        switch BlocklistEntryValidation.site(text) {
-        case let .failure(problem): return .failure(problem)
-        case let .success(valid): entry = valid
-        }
+    public func addSite(_ text: String) -> Result<BlocklistAddition, BlocklistEntryProblem> {
+        let validated = BlocklistEntryValidation.site(text)
+        guard case let .success(entry) = validated else { return validated.map { BlocklistAddition(entry: $0) } }
         if blocklist.disabledDefaultSites.contains(entry) {
             update { $0.disabledDefaultSites.remove(entry) }
-            return .success(entry)
+            return .success(BlocklistAddition(entry: entry))
         }
-        if let covering = activeSites.first(where: { Blocklist(domains: [$0]).excludes(host: entry) }) {
-            return .failure(.alreadyExcluded(covering))
-        }
+        if activeSites.contains(entry) { return .failure(.alreadyExcluded(entry)) }
         guard blocklist.sites.count < UserBlocklist.maxEntries else { return .failure(.tooMany) }
+        let covering = activeSites.first { Blocklist(domains: [$0]).excludes(host: entry) }
         update { $0.sites.append(entry) }
-        return .success(entry)
+        return .success(BlocklistAddition(entry: entry, alsoCoveredBy: covering))
     }
 
     public func removeApp(_ entry: String) {
@@ -179,13 +191,11 @@ public final class BlocklistSettingsModel {
         DefaultExclusions.allDomains.filter(isDefaultSiteExcluded) + blocklist.sites
     }
 
-    /// The active entry that already excludes `entry`: the same entry, or a
-    /// prefix pattern covering it.
+    /// An active prefix pattern that already covers `entry`.
     private func coveringApp(_ entry: String) -> String? {
         let isPattern = entry.hasSuffix(".*")
         let identifier = isPattern ? String(entry.dropLast(2)) : entry
         return activeApps.first { active in
-            if active.lowercased() == entry.lowercased() { return true }
             guard active.hasSuffix(".*") || !isPattern else { return false }
             return Blocklist(bundleIDPatterns: [active]).excludes(bundleID: identifier)
         }
@@ -199,6 +209,19 @@ public final class BlocklistSettingsModel {
         // Apply before saving: the filter is what keeps data out.
         filter.rules.blocklist = changed.effectiveBlocklist
         store.save(changed)
+    }
+}
+
+/// An entry the blocklist settings added.
+public struct BlocklistAddition: Sendable, Equatable {
+    /// The entry as stored (a default switched back on, or the user's own).
+    public let entry: String
+    /// An active, broader entry that already excluded it, if any.
+    public let alsoCoveredBy: String?
+
+    public init(entry: String, alsoCoveredBy: String? = nil) {
+        self.entry = entry
+        self.alsoCoveredBy = alsoCoveredBy
     }
 }
 

@@ -98,6 +98,42 @@ struct UserBlocklistStorageTests {
         #expect(read.sites == Array(many.prefix(UserBlocklist.maxEntries)))
     }
 
+    @Test("a newer format keeps user entries but switches no default off")
+    func newerFormat() {
+        let read = UserBlocklist(propertyList: [
+            "version": UserBlocklist.formatVersion + 1,
+            "apps": ["com.example.vault"],
+            "disabledDefaultApps": ["com.apple.mail"],
+            "disabledDefaultSites": ["chase.com"]
+        ] as [String: Any])
+        #expect(read == UserBlocklist(apps: ["com.example.vault"]))
+    }
+
+    @Test("stored entries Blocklist cannot read are kept and flagged, not dropped silently")
+    func invalidStoredEntriesFlagged() {
+        let read = UserBlocklist(propertyList: ["apps": ["com.*.x"], "sites": ["com", "chase.com：443"]])
+        #expect(read.apps == ["com.*.x"])
+        #expect(read.sites == ["com", "chase.com：443"])
+        #expect(!read.apps.contains(where: BlocklistEntryValidation.isValidApp))
+        #expect(!read.sites.contains(where: BlocklistEntryValidation.isValidSite))
+    }
+
+    @Test("descriptions show counts only, never entries")
+    func redacted() {
+        let list = UserBlocklist(
+            apps: ["com.mybank.app"], sites: ["mybank.example"], disabledDefaultSites: ["chase.com"]
+        )
+        for text in [String(describing: list), String(reflecting: list), "\(list)", dumped(list)] {
+            #expect(!text.contains("mybank") && !text.contains("chase"), "\(text)")
+        }
+    }
+
+    private func dumped(_ value: some Any) -> String {
+        var text = ""
+        dump(value, to: &text)
+        return text
+    }
+
     @Test("a switched-off default that is no longer a default is forgotten")
     func unknownDisabledDefaults() {
         let read = UserBlocklist(propertyList: [

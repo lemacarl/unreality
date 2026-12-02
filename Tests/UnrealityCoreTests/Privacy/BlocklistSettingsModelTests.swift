@@ -36,7 +36,7 @@ struct BlocklistSettingsModelTests {
     func addApp() {
         let model = makeModel()
         #expect(filter.allowsWindowTitle(for: app("com.example.vault")))
-        #expect(model.addApp(" com.example.vault ") == .success("com.example.vault"))
+        #expect(model.addApp(" com.example.vault ") == .success(BlocklistAddition(entry: "com.example.vault")))
         #expect(!filter.allowsWindowTitle(for: app("com.example.vault")))
         #expect(store.load().apps == ["com.example.vault"])
         #expect(makeModel().blocklist.apps == ["com.example.vault"])
@@ -45,7 +45,8 @@ struct BlocklistSettingsModelTests {
     @Test("an added site is stored canonical, applies at once and persists")
     func addSite() {
         let model = makeModel()
-        #expect(model.addSite("https://www.Bücher.de/konto") == .success("www.xn--bcher-kva.de"))
+        let added = model.addSite("https://www.Bücher.de/konto")
+        #expect(added == .success(BlocklistAddition(entry: "www.xn--bcher-kva.de")))
         #expect(filter.rules.blocklist.excludes(host: "www.bücher.de"))
         #expect(!filter.rules.blocklist.excludes(host: "bücher.de"))
         #expect(store.load().sites == ["www.xn--bcher-kva.de"])
@@ -62,18 +63,50 @@ struct BlocklistSettingsModelTests {
         #expect(filter.rules.blocklist == .defaults)
     }
 
-    @Test("entries already covered are refused, naming the entry that covers them")
-    func alreadyExcluded() {
+    @Test("an entry already listed is refused, naming it")
+    func alreadyListed() {
         let model = makeModel()
-        #expect(model.addSite("www.chase.com") == .failure(.alreadyExcluded("chase.com")))
+        #expect(model.addSite("https://CHASE.com/x") == .failure(.alreadyExcluded("chase.com")))
         #expect(model.addApp("COM.APPLE.MAIL") == .failure(.alreadyExcluded("com.apple.mail")))
-        #expect(model.addApp("com.1password.mac") == .failure(.alreadyExcluded("com.1password.*")))
-        #expect(model.addApp("com.1password.beta.*") == .failure(.alreadyExcluded("com.1password.*")))
+        #expect(model.addApp("com.1password.*") == .failure(.alreadyExcluded("com.1password.*")))
         model.addSite("example.com")
+        model.addApp("com.example.vault")
         #expect(model.addSite("Example.com") == .failure(.alreadyExcluded("example.com")))
-        // An exact entry does not cover a prefix pattern.
-        #expect(model.addApp("com.apple.mail.*") == .success("com.apple.mail.*"))
+        #expect(model.addApp("COM.example.Vault", isChosenApp: true) == .failure(.alreadyExcluded("com.example.vault")))
         #expect(store.saveCount == 2)
+    }
+
+    @Test("an entry a broader one covers is still stored, so it outlives that entry")
+    func coveredEntriesAreStored() {
+        let model = makeModel()
+        let site = model.addSite("www.chase.com")
+        #expect(site == .success(BlocklistAddition(entry: "www.chase.com", alsoCoveredBy: "chase.com")))
+        let appAdded = model.addApp("com.1password.mac")
+        #expect(appAdded == .success(BlocklistAddition(entry: "com.1password.mac", alsoCoveredBy: "com.1password.*")))
+        let pattern = model.addApp("com.1password.beta.*")
+        #expect(pattern == .success(BlocklistAddition(entry: "com.1password.beta.*", alsoCoveredBy: "com.1password.*")))
+        // An exact entry does not cover a prefix pattern.
+        #expect(model.addApp("com.apple.mail.*") == .success(BlocklistAddition(entry: "com.apple.mail.*")))
+
+        model.setDefaultSite("chase.com", excluded: false)
+        model.setDefaultApp("com.1password.*", excluded: false)
+        #expect(filter.rules.blocklist.excludes(host: "www.chase.com"))
+        #expect(!filter.rules.blocklist.excludes(host: "chase.com"))
+        #expect(!filter.allowsWindowTitle(for: app("com.1password.mac")))
+        #expect(!filter.allowsWindowTitle(for: app("com.1password.beta.x")))
+        #expect(filter.allowsWindowTitle(for: app("com.1password.other")))
+    }
+
+    @Test("a chosen app's bundle ID is accepted as Blocklist reads it")
+    func chosenApp() {
+        let model = makeModel()
+        #expect(model.addApp("unity.Some Studio.Game") == .failure(.invalidApp))
+        let added = model.addApp("unity.Some Studio.Game", isChosenApp: true)
+        #expect(added == .success(BlocklistAddition(entry: "unity.Some Studio.Game")))
+        #expect(!filter.allowsWindowTitle(for: app("unity.some studio.game")))
+        #expect(model.addApp("Solo", isChosenApp: true) == .success(BlocklistAddition(entry: "Solo")))
+        #expect(model.addApp("com.example.*", isChosenApp: true) == .failure(.invalidApp))
+        #expect(BlocklistEntryValidation.isValidApp("unity.Some Studio.Game"))
     }
 
     @Test("removing an entry applies at once and persists")
@@ -124,8 +157,8 @@ struct BlocklistSettingsModelTests {
         let model = makeModel()
         model.setDefaultSite("chase.com", excluded: false)
         model.setDefaultApp("com.apple.Passwords", excluded: false)
-        #expect(model.addSite("https://CHASE.com/") == .success("chase.com"))
-        #expect(model.addApp("com.apple.passwords") == .success("com.apple.Passwords"))
+        #expect(model.addSite("https://CHASE.com/") == .success(BlocklistAddition(entry: "chase.com")))
+        #expect(model.addApp("com.apple.passwords") == .success(BlocklistAddition(entry: "com.apple.Passwords")))
         #expect(!model.hasDisabledDefaults)
         #expect(model.blocklist.sites.isEmpty && model.blocklist.apps.isEmpty)
         #expect(filter.rules.blocklist == .defaults)
