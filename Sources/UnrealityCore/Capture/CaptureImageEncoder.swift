@@ -32,6 +32,7 @@ public final class FakeCaptureImageEncoder: CaptureImageEncoder, @unchecked Send
     private let lock = NSLock()
     // Guarded by `lock`.
     private var error: CaptureEncodingError?
+    private var thumbnailOverride: EncodedImage?
     private var calls = 0
 
     public init() {}
@@ -42,6 +43,13 @@ public final class FakeCaptureImageEncoder: CaptureImageEncoder, @unchecked Send
         set { lock.withLock { error = newValue } }
     }
 
+    /// Returned by the next ``thumbnail(of:maxPixelSize:)`` call instead of
+    /// the scaled size, for example to report an oversized thumbnail.
+    public var nextThumbnail: EncodedImage? {
+        get { lock.withLock { thumbnailOverride } }
+        set { lock.withLock { thumbnailOverride = newValue } }
+    }
+
     /// How many images were encoded or refused.
     public var callCount: Int { lock.withLock { calls } }
 
@@ -49,6 +57,9 @@ public final class FakeCaptureImageEncoder: CaptureImageEncoder, @unchecked Send
         of image: any CapturedImage, maxPixelSize: Int
     ) throws(CaptureEncodingError) -> EncodedImage {
         try next()
+        if let override = lock.withLock({ defer { thumbnailOverride = nil }; return thumbnailOverride }) {
+            return override
+        }
         let longest = max(image.pixelWidth, image.pixelHeight, 1)
         let scale = min(1, Double(max(maxPixelSize, 1)) / Double(longest))
         return EncodedImage(

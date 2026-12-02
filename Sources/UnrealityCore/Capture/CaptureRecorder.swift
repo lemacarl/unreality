@@ -63,6 +63,9 @@ public final class CaptureRecorder {
     private var subscription: CaptureStateSubscription?
     /// Bumped by every pause, resume, start and stop.
     private var generation = 0
+    /// Bumped by every ``start(_:)``, so a frame from an earlier session is
+    /// never reported to a later sink.
+    private var session = 0
     private var pending: [Int: Task<Void, Never>] = [:]
     private var nextTaskID = 0
 
@@ -84,11 +87,13 @@ public final class CaptureRecorder {
         guard !isActive else { return }
         isActive = true
         generation += 1
+        session += 1
         subscription = captureState.onChange { [weak self] _ in self?.generation += 1 }
     }
 
     /// Stops accepting frames; frames still being read are dropped and not
-    /// reported.
+    /// reported. A frame already being written is deleted again once the
+    /// write returns; call ``waitForPending()`` to wait for that.
     public func stop() {
         guard isActive else { return }
         isActive = false
@@ -101,7 +106,7 @@ public final class CaptureRecorder {
     /// Takes the controller's outcomes (`ScreenCaptureController.start`).
     public func receive(_ outcome: ScreenCaptureOutcome) {
         guard isActive, !captureState.isPaused, case let .captured(frame, sample) = outcome else { return }
-        let ticket = Ticket(generation: generation, blocklist: filter.rules.blocklist)
+        let ticket = Ticket(generation: generation, session: session, blocklist: filter.rules.blocklist)
         let work = Work(recognizer: recognizer, encoder: encoder, keepsFullSize: keepsFullSize)
         nextTaskID += 1
         let id = nextTaskID
@@ -121,6 +126,7 @@ public final class CaptureRecorder {
 
     private struct Ticket {
         let generation: Int
+        let session: Int
         let blocklist: Blocklist
     }
 
@@ -130,30 +136,30 @@ public final class CaptureRecorder {
     }
 
     private func finish(_ prepared: Result<PreparedCapture, CaptureRecordDropReason>, ticket: Ticket) async {
-        guard isCurrent(ticket) else { return report(.dropped(.superseded)) }
+        guard isCurrent(ticket) else { return report(.dropped(.superseded), ticket) }
         let images: PreparedCapture
         switch prepared {
         case let .success(value): images = value
-        case let .failure(reason): return report(.dropped(reason))
+        case let .failure(reason): return report(.dropped(reason), ticket)
         }
         guard let capture = filter.capture(images.text, thumbnail: images.thumbnail, fullSize: images.fullSize) else {
-            return report(.dropped(.excludedApp))
+            return report(.dropped(.excludedApp), ticket)
         }
         let repository = repository
         guard let stored = await Task.detached(operation: { try? repository.insert(capture) }).value else {
-            return report(.dropped(.storageFailed))
+            return report(.dropped(.storageFailed), ticket)
         }
         // A pause, stop or blocklist change while it was written, including
         // while it waited for another database write: undo it.
         guard isCurrent(ticket) else {
             _ = await Task.detached { try? repository.deleteCapture(id: stored.id) }.value
-            return report(.dropped(.superseded))
+            return report(.dropped(.superseded), ticket)
         }
-        report(.stored(stored))
+        report(.stored(stored), ticket)
     }
 
-    private func report(_ outcome: CaptureRecordOutcome) {
-        guard isActive else { return }
+    private func report(_ outcome: CaptureRecordOutcome, _ ticket: Ticket) {
+        guard isActive, ticket.session == session else { return }
         sink?(outcome)
     }
 }
@@ -166,6 +172,10 @@ private struct PreparedCapture: Sendable {
 }
 
 /// The off-main-actor part of ``CaptureRecorder``: OCR and encoding.
+/// `prepare` is a nonisolated `async` method of a non-actor type, so in this
+/// package's Swift 6 mode it runs on the global executor, not the caller's
+/// main actor. If `NonisolatedNonsendingByDefault` is ever enabled, mark it
+/// `@concurrent` to keep the encoding off the main actor.
 private struct Work: Sendable {
     let recognizer: FrameTextRecognizer
     let encoder: any CaptureImageEncoder

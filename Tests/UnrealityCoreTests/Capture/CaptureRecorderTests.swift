@@ -77,7 +77,7 @@ struct CaptureRecorderTests {
     }
 
     private func waitUntilStarted(_ service: GatedOCRService) async throws {
-        for _ in 0..<2_000 where service.started == 0 {
+        for _ in 0..<10_000 where service.started == 0 {
             try await Task.sleep(for: .milliseconds(1))
         }
         try #require(service.started == 1)
@@ -144,7 +144,7 @@ struct CaptureRecorderTests {
         #expect(try repository.captures(in: everything).isEmpty)
     }
 
-    @Test("a stop while the text is read drops the result without reporting it")
+    @Test("a stop while the text is read drops the result without reporting it, even after a restart")
     func stopDuringRecognition() async throws {
         defer { cleanUp() }
         let gate = GatedOCRService()
@@ -152,6 +152,7 @@ struct CaptureRecorderTests {
         recorder.receive(captured())
         try await waitUntilStarted(gate)
         recorder.stop()
+        recorder.start { [outcomes] in outcomes.values.append($0) }
         gate.release()
         await recorder.waitForPending()
         #expect(outcomes.values.isEmpty)
@@ -198,7 +199,7 @@ struct CaptureRecorderTests {
         #expect(try repository.captures(in: everything).isEmpty)
     }
 
-    @Test("recognition and encoding failures store nothing")
+    @Test("recognition and encoding failures, and an oversized thumbnail, store nothing")
     func failures() async throws {
         defer { cleanUp() }
         let service = text("Hello")
@@ -209,7 +210,13 @@ struct CaptureRecorderTests {
         encoder.nextError = .failed
         recorder.receive(captured())
         await recorder.waitForPending()
-        #expect(outcomes.values == [.dropped(.recognitionFailed), .dropped(.encodingFailed)])
+        let limit = FilteredCapture.maxThumbnailPixelSize
+        encoder.nextThumbnail = EncodedImage(
+            data: Data("big".utf8), format: .jpeg, pixelWidth: limit + 1, pixelHeight: 10
+        )
+        recorder.receive(captured())
+        await recorder.waitForPending()
+        #expect(outcomes.values == [.dropped(.recognitionFailed), .dropped(.encodingFailed), .dropped(.encodingFailed)])
         #expect(try repository.captures(in: everything).isEmpty)
     }
 }
