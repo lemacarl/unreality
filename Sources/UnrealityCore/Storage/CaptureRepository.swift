@@ -5,8 +5,8 @@ import GRDB
 /// the database, and the full-size image as a tracked file in the
 /// raw-capture folder. Calls are synchronous and thread-safe; call them off
 /// the main actor. Deleting is built for retention (#27) and delete-all
-/// (#43): every delete removes files first, then rows, then truncates the
-/// write-ahead log, as ``ActivityRepository`` does.
+/// (#43): a file's row is deleted only after the file, and every delete
+/// ends by truncating the write-ahead log, as ``ActivityRepository`` does.
 public protocol CaptureRepository: Sendable {
     /// Stores `capture` and returns the row as read back (dates at the
     /// stored millisecond precision). Takes only a
@@ -42,16 +42,19 @@ public protocol CaptureRepository: Sendable {
     /// Retention hook for thumbnails and text: deletes the captures taken
     /// strictly before `cutoff`, then every full-size image taken before it
     /// (``deleteRawCaptures(capturedBefore:)``), including one whose capture
-    /// was inserted while this ran. Delete-all (#43) passes a future cutoff;
-    /// stop capture first, or a capture taken after the cutoff survives.
+    /// was inserted while this ran. Delete-all (#43) passes a future cutoff
+    /// and must stop capture first: a capture inserted after the capture
+    /// rows were deleted keeps its row.
     /// Capture rows are deleted even when a file cannot be; that error is
     /// thrown afterwards and the file stays tracked for the next run.
     /// - Returns: the number of captures deleted.
     @discardableResult
     func deleteCaptures(capturedBefore cutoff: Date) throws -> Int
 
-    /// Deletes one capture: its full-size file first, then its rows, then
-    /// truncates the write-ahead log. An unknown id is not an error.
+    /// Deletes one capture: its full-size file, then its rows, then
+    /// truncates the write-ahead log. If the file cannot be deleted, the
+    /// capture row still is, the file stays tracked for raw retention, and
+    /// the error is thrown afterwards. An unknown id is not an error.
     /// - Returns: whether a capture was deleted.
     @discardableResult
     func deleteCapture(id: Int64) throws -> Bool
@@ -90,6 +93,7 @@ struct GRDBCaptureRepository: CaptureRepository {
 
     func insert(_ capture: FilteredCapture) throws -> StoredCapture {
         let fileName = capture.fullSize.map { RawCaptureFolder.newFileName(for: $0.format) }
+        let created = Flag()
         do {
             return try writer.write { database in
                 var rawID: Int64?
@@ -97,6 +101,7 @@ struct GRDBCaptureRepository: CaptureRepository {
                     let raw = try RawCaptureInsertRecord(id: nil, capturedAt: capture.capturedAt, fileName: fileName)
                         .inserted(database)
                     rawID = raw.id ?? database.lastInsertedRowID
+                    created.set()
                     try folder.write(fullSize.data, named: fileName)
                     try afterFileWrite()
                 }
@@ -108,8 +113,10 @@ struct GRDBCaptureRepository: CaptureRepository {
                 return stored
             }
         } catch {
-            // The transaction rolled back; do not leave its file behind.
-            if let fileName { try? folder.remove(fileName) }
+            // The transaction rolled back; do not leave its file behind. Only
+            // once the write was attempted: an open that failed because
+            // something already had the name never removes that entry.
+            if let fileName, created.isSet, !Self.isExistingEntry(error) { try? folder.remove(fileName) }
             throw error
         }
     }
@@ -183,9 +190,14 @@ struct GRDBCaptureRepository: CaptureRepository {
             try StoredCapture.filter(Columns.capturedAt < cutoff).deleteAll(database)
         }
         // After the rows, so a raw capture whose row was inserted meanwhile
-        // (and just deleted) is caught too. It truncates the log itself;
-        // this truncates it when it had nothing to delete.
-        _ = try deleteRawCaptures(capturedBefore: cutoff)
+        // (and just deleted) is caught too. The log is truncated whatever
+        // the raw step does.
+        do {
+            _ = try deleteRawCaptures(capturedBefore: cutoff)
+        } catch {
+            try writer.truncateWriteAheadLog()
+            throw error
+        }
         try writer.truncateWriteAheadLog()
         return deleted
     }
@@ -196,13 +208,19 @@ struct GRDBCaptureRepository: CaptureRepository {
             guard let rawID = try Int64.fetchOne(database, sql: sql, arguments: [id]) else { return nil }
             return try RawCaptureFile.fetchOne(database, key: rawID)
         }
-        if let raw { try folder.remove(raw.fileName) }
+        // As in `deleteCaptures`: the capture row goes even when its file
+        // cannot; the file then stays tracked for raw retention.
+        var fileError: (any Error)?
+        if let raw {
+            do { try folder.remove(raw.fileName) } catch { fileError = error }
+        }
         let deleted = try writer.write { database in
             let deleted = try StoredCapture.deleteOne(database, key: id)
-            if let raw { _ = try RawCaptureFile.deleteOne(database, key: raw.id) }
+            if let raw, fileError == nil { _ = try RawCaptureFile.deleteOne(database, key: raw.id) }
             return deleted
         }
         try writer.truncateWriteAheadLog()
+        if let fileError { throw fileError }
         return deleted
     }
 
@@ -219,4 +237,19 @@ struct GRDBCaptureRepository: CaptureRepository {
             return removed
         }
     }
+
+    /// Whether `error` is the exclusive open finding an entry already there.
+    private static func isExistingEntry(_ error: any Error) -> Bool {
+        guard let posix = error as? POSIXError else { return false }
+        return posix.code == .EEXIST || posix.code == .ELOOP
+    }
+}
+
+/// A thread-safe flag, set inside a write transaction and read after it.
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
 }

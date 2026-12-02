@@ -95,11 +95,14 @@ public final class DatabaseManager: Sendable {
 
     /// Capture repository keeping full-size images in `rawDirectory`, which
     /// is created if needed, made owner-only (0700) and excluded from
-    /// backups. For tests and in-memory databases; it must not be the
-    /// database's own folder (`CocoaError(.fileWriteNoPermission)`).
-    public func captureRepository(rawDirectory: URL) throws -> any CaptureRepository {
-        if let directory, directory.standardizedFileURL.path() == rawDirectory.standardizedFileURL.path() {
-            throw CocoaError(.fileWriteNoPermission)
+    /// backups. Internal: for tests (in-memory databases, temporary
+    /// folders). It refuses the database's own folder and any folder that
+    /// contains it (`CocoaError(.fileWriteNoPermission)`).
+    func captureRepository(rawDirectory: URL) throws -> any CaptureRepository {
+        if let directory {
+            let database = directory.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+            let raw = rawDirectory.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+            if database.starts(with: raw) { throw CocoaError(.fileWriteNoPermission) }
         }
         let folder = RawCaptureFolder(directory: rawDirectory)
         try folder.prepare()

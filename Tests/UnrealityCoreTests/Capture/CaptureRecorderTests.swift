@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import UnrealityCore
+@testable import UnrealityCore
 
 /// An OCR service that holds every call until ``release()``, so a test can
 /// change state while recognition is in progress.

@@ -27,7 +27,13 @@ struct CaptureRepositoryFailureTests {
         let folder = RawCaptureFolder(directory: rawDirectory)
         try folder.prepare()
         let failing = GRDBCaptureRepository(
-            writer: manager.writer, folder: folder, afterFileWrite: { throw Injected() }
+            writer: manager.writer, folder: folder, afterFileWrite: { [rawDirectory] in
+                // The file exists when the later step fails.
+                let path = rawDirectory.path(percentEncoded: false)
+                let written = try FileManager.default.contentsOfDirectory(atPath: path)
+                guard written.count == 1 else { throw CocoaError(.fileNoSuchFile) }
+                throw Injected()
+            }
         )
         #expect(throws: Injected.self) { try failing.insert(TestCaptures.capture(at: base)) }
         #expect(try rawFiles().isEmpty)
@@ -86,6 +92,9 @@ struct CaptureRepositoryFailureTests {
         defer { try? files.removeItem(at: directory) }
         let manager = try DatabaseManager.open(in: directory)
         #expect(throws: (any Error).self) { try manager.captureRepository(rawDirectory: directory) }
+        #expect(throws: (any Error).self) {
+            try manager.captureRepository(rawDirectory: directory.deletingLastPathComponent())
+        }
         #expect(throws: (any Error).self) { try DatabaseManager.inMemory().captureRepository() }
 
         let stored = try manager.captureRepository().insert(TestCaptures.capture(at: base))
@@ -116,5 +125,18 @@ struct CaptureRepositoryFailureTests {
         let stored = try repository.insert(TestCaptures.capture(at: base + 0.123_456, fullSize: false))
         #expect(try repository.captures(in: everything) == [stored])
         #expect(abs(stored.capturedAt.timeIntervalSince(base) - 0.123) < 0.000_5)
+    }
+
+    @Test("raw retention past one delete chunk deletes every file and row")
+    func manyRawCaptures() throws {
+        defer { try? files.removeItem(at: rawDirectory) }
+        let repository = try DatabaseManager.inMemory().captureRepository(rawDirectory: rawDirectory)
+        let count = GRDBCaptureRepository.deleteChunkSize + 1
+        for offset in 0..<count {
+            try repository.insert(TestCaptures.capture(at: base + Double(offset)))
+        }
+        #expect(try repository.deleteRawCaptures(capturedBefore: base + Double(count)) == count)
+        #expect(try rawFiles().isEmpty)
+        #expect(try repository.captures(in: everything).allSatisfy { $0.rawCaptureID == nil })
     }
 }

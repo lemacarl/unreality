@@ -12,7 +12,8 @@ public enum CaptureRecordDropReason: String, Error, Sendable, Equatable, CaseIte
     case excludedApp
     /// Text recognition failed.
     case recognitionFailed
-    /// Encoding the thumbnail or full-size image failed.
+    /// Encoding the thumbnail or full-size image failed, or the thumbnail
+    /// came out larger than the store accepts.
     case encodingFailed
     /// Writing to the capture store failed.
     case storageFailed
@@ -164,6 +165,11 @@ private struct Work: Sendable {
         }
         do {
             let thumbnail = try encoder.thumbnail(of: frame.image, maxPixelSize: CaptureRecorder.thumbnailMaxPixelSize)
+            // An oversized thumbnail is an encoder bug, not a privacy drop.
+            guard max(thumbnail.pixelWidth, thumbnail.pixelHeight) <= FilteredCapture.maxThumbnailPixelSize,
+                  thumbnail.data.count <= FilteredCapture.maxThumbnailBytes else {
+                return .failure(.encodingFailed)
+            }
             let fullSize = try keepsFullSize ? encoder.fullSize(of: frame.image) : nil
             return .success(PreparedCapture(text: text, thumbnail: thumbnail, fullSize: fullSize))
         } catch {

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import UnrealityCore
+@testable import UnrealityCore
 
 @Suite("CaptureRepository (GRDB, in-memory database, temporary raw folder)")
 struct CaptureRepositoryTests {
