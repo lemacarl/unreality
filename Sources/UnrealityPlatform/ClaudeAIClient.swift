@@ -152,7 +152,7 @@ public final class ClaudeAIClient: AIClient {
     }
 
     static func decode(_ data: Data) throws(AIClientError) -> AIResponse {
-        guard let body = try? JSONDecoder().decode(ClaudeResponseBody.self, from: data) else {
+        guard let body = try? ClaudeResponseBody.decoder().decode(ClaudeResponseBody.self, from: data) else {
             throw .invalidResponse
         }
         let stop: AIStopReason
@@ -171,16 +171,12 @@ public final class ClaudeAIClient: AIClient {
     }
 
     static func statusError(_ http: HTTPURLResponse, body: Data) -> AIClientError {
-        let apiError = (try? JSONDecoder().decode(ClaudeErrorBody.self, from: body))?.error
+        let apiError = (try? ClaudeResponseBody.decoder().decode(ClaudeErrorBody.self, from: body))?.error
         let retryAfter = http.value(forHTTPHeaderField: "retry-after").flatMap { TimeInterval($0) }
             .map { max(0, $0) }
+        if let fixed = fixedStatusErrors[http.statusCode] { return fixed }
         switch http.statusCode {
         case 400: return .badRequest(errorType: apiError?.type)
-        case 401: return .invalidAPIKey
-        case 402: return .billing
-        case 403: return .permissionDenied
-        case 404: return .notFound
-        case 413: return .requestTooLarge
         case 429:
             if apiError?.details?.errorCode == "enforced_spend_limit_reached" { return .spendLimitReached }
             return .rateLimited(retryAfter: retryAfter)
@@ -189,6 +185,10 @@ public final class ClaudeAIClient: AIClient {
         default: return .unexpectedStatus(http.statusCode)
         }
     }
+
+    private static let fixedStatusErrors: [Int: AIClientError] = [
+        401: .invalidAPIKey, 402: .billing, 403: .permissionDenied, 404: .notFound, 413: .requestTooLarge
+    ]
 
     static func transportError(_ error: any Error) -> AIClientError {
         if error is CancellationError { return .cancelled }

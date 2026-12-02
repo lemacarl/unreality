@@ -60,11 +60,6 @@ struct ClaudeResponseBody: Decodable {
     struct Usage: Decodable {
         let inputTokens: Int
         let outputTokens: Int
-
-        enum CodingKeys: String, CodingKey {
-            case inputTokens = "input_tokens"
-            case outputTokens = "output_tokens"
-        }
     }
 
     let model: String
@@ -72,9 +67,11 @@ struct ClaudeResponseBody: Decodable {
     let stopReason: String?
     let usage: Usage
 
-    enum CodingKeys: String, CodingKey {
-        case model, content, usage
-        case stopReason = "stop_reason"
+    /// Response and error bodies use snake_case keys.
+    static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
     }
 }
 
@@ -84,10 +81,6 @@ struct ClaudeResponseBody: Decodable {
 struct ClaudeErrorBody: Decodable {
     struct Details: Decodable {
         let errorCode: String?
-
-        enum CodingKeys: String, CodingKey {
-            case errorCode = "error_code"
-        }
     }
 
     struct APIError: Decodable {
