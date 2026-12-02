@@ -17,12 +17,17 @@ import Foundation
 ///   The process ID and display name are not stored and do not split spans.
 /// - A boundary ends the open span (activity or idle) and the session, and
 ///   forgets the frontmost app: nothing is attributed until the next sample.
-/// - `idleStarted` ends the open activity span and the session and opens an
-///   idle span. It is ignored unless an activity span is open, so idle is
-///   never stored for time after a boundary (paused, stopped or in an
-///   excluded app). `idleEnded` ends it and, if an app was frontmost when idle
-///   began, resumes that app in a new session. A sample while idle ends the
-///   idle span (the user is evidently back).
+/// - `idleStarted` marks the user idle until `idleEnded` (repeats of either
+///   are ignored). If an activity span is open, it ends that span and the
+///   session and opens an idle span; otherwise (after a boundary: paused,
+///   stopped or in an excluded app) it opens nothing, so idle is never
+///   stored for that time. `idleEnded` ends the idle span and resumes the
+///   app frontmost at that moment, if any, in a new session.
+/// - A sample while the user is idle does not end idle: it only changes
+///   which app resumes (an app can come to the front without input, for
+///   example when another quits). If no span is open (the sample follows a
+///   boundary), an idle span opens at the sample, so idle reported during
+///   paused or excluded time starts counting only once tracking resumes.
 /// - Spans are split at local midnight (per `calendar`), so every emitted
 ///   span lies within one calendar day. Sessions are not split.
 /// - Zero-length spans are never emitted. An input timestamped earlier than
@@ -56,8 +61,10 @@ public struct SpanAggregator: Sendable {
 
     private let calendar: Calendar
     private var open: OpenSpan?
-    /// The app frontmost when idle began, resumed when idle ends.
+    /// The app frontmost now, resumed when idle ends.
     private var frontmost: ActivitySample?
+    /// Between `idleStarted` and `idleEnded`, whether or not an idle span is open.
+    private var userIdle = false
     /// Start of the current session, if one is open.
     private var sessionStart: Date?
     /// Whether `sessionStarted` was emitted for the current session.
@@ -95,6 +102,8 @@ public struct SpanAggregator: Sendable {
             frontmost = nil
         case let .idleStarted(date):
             let time = advance(to: date)
+            guard !userIdle else { break }
+            userIdle = true
             // Only from tracked activity: never inside paused, stopped or excluded time.
             guard case .activity = open else { break }
             closeOpenSpan(at: time, into: &outputs)
@@ -102,6 +111,8 @@ public struct SpanAggregator: Sendable {
             open = .idle(since: time)
         case let .idleEnded(date):
             let time = advance(to: date)
+            guard userIdle else { break }
+            userIdle = false
             guard case .idle = open else { break }
             closeOpenSpan(at: time, into: &outputs)
             if var resumed = frontmost {
@@ -113,6 +124,11 @@ public struct SpanAggregator: Sendable {
     }
 
     private mutating func receive(_ sample: ActivitySample, into outputs: inout [Output]) {
+        if userIdle {
+            frontmost = sample
+            if open == nil { open = .idle(since: sample.timestamp) }
+            return
+        }
         if case let .activity(current) = open, Self.sameContent(current, sample) {
             frontmost = current
             return

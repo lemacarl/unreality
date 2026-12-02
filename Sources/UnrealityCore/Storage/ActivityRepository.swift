@@ -119,6 +119,24 @@ struct GRDBActivityRepository: ActivityRepository {
         return deleted
     }
 
+    /// Closes every open session at the end of its last event, and deletes
+    /// open sessions without events. See `DatabaseManager.repairOpenSessions()`.
+    func repairOpenSessions() throws -> Int {
+        let repaired = try writer.write { database in
+            // Dates are stored as fixed-format text, so max() orders them.
+            try database.execute(sql: """
+                UPDATE sessions
+                SET ended_at = max(started_at, (SELECT max(ended_at) FROM events WHERE session_id = sessions.id))
+                WHERE ended_at IS NULL AND EXISTS (SELECT 1 FROM events WHERE session_id = sessions.id)
+                """)
+            let closed = database.changesCount
+            try database.execute(sql: "DELETE FROM sessions WHERE ended_at IS NULL")
+            return closed + database.changesCount
+        }
+        if repaired > 0 { try truncateWriteAheadLog() }
+        return repaired
+    }
+
     /// `secure_delete` zeroes deleted rows only in the main file; automatic
     /// (PASSIVE) checkpoints leave their copies in `-wal`. A TRUNCATE
     /// checkpoint copies the log back and empties it. The barrier waits for

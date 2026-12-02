@@ -59,6 +59,18 @@ public final class DatabaseManager: Sendable {
         try writer.read { try Migrations.migrator.appliedMigrations($0) }
     }
 
+    /// Repairs sessions left open by a crash (or by a close that never
+    /// succeeded): each is closed at the end of its last stored event, and
+    /// one without events is deleted. Otherwise the timeline would stretch
+    /// it to now on every later day. Run it once per launch, before capture
+    /// opens a session, because it also closes a session that is still in
+    /// use.
+    /// - Returns: the number of sessions closed or deleted.
+    @discardableResult
+    public func repairOpenSessions() throws -> Int {
+        try GRDBActivityRepository(writer: writer).repairOpenSessions()
+    }
+
     /// Repository over this database.
     public func activityRepository() -> any ActivityRepository {
         GRDBActivityRepository(writer: writer)

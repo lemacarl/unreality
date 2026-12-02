@@ -19,7 +19,8 @@ public protocol ActivityRecordWriter: Sendable {
 }
 
 /// Connects capture to storage: feeds ``ActivitySignal``s (from
-/// `ActivityCoordinator.startSignals(_:)`) and idle transitions into a
+/// `ActivityCoordinator.startSignals(_:)`) and idle transitions (from
+/// ``IdleMonitor``) into a
 /// ``SpanAggregator`` and writes the completed spans and sessions.
 ///
 /// Events are built when a span is complete, through the app's single
@@ -77,6 +78,14 @@ public final class ActivityPipeline {
 
     /// The user is back at `date`.
     public func idleEnded(at date: Date) { consume(.idleEnded(date)) }
+
+    /// Feeds a transition from ``IdleMonitor``.
+    public func receive(_ transition: IdleTransition) {
+        switch transition {
+        case let .started(date): idleStarted(at: date)
+        case let .ended(date): idleEnded(at: date)
+        }
+    }
 
     /// Ends and writes whatever is open at `date`, for example at quit.
     public func finish(at date: Date) { consume(.boundary(ActivityBoundary(timestamp: date))) }
