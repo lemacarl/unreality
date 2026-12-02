@@ -43,10 +43,10 @@ struct AIClientTypesTests {
         #expect(AIClientError.rateLimited(retryAfter: nil).isRetryable)
         #expect(AIClientError.overloaded(retryAfter: 3).isRetryable)
         #expect(AIClientError.server(status: 500).isRetryable)
-        #expect(AIClientError.network(code: URLError.Code.networkConnectionLost.rawValue).isRetryable)
-        #expect(!AIClientError.network(code: URLError.Code.notConnectedToInternet.rawValue).isRetryable)
-        // A timed-out reply may still be generated and billed; not retried.
-        #expect(!AIClientError.network(code: URLError.Code.timedOut.rawValue).isRetryable)
+        // Every network error is worth rescheduling (offline at the top of
+        // the hour); the client retries only some at once (platform tests).
+        #expect(AIClientError.network(code: URLError.Code.notConnectedToInternet.rawValue).isRetryable)
+        #expect(AIClientError.network(code: URLError.Code.timedOut.rawValue).isRetryable)
         for error: AIClientError in [
             .disabled, .missingAPIKey, .invalidAPIKey, .spendLimitReached, .badRequest(errorType: nil),
             .refused, .cancelled, .invalidResponse, .requestTooLarge, .permissionDenied

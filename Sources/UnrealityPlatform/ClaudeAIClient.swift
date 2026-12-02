@@ -232,9 +232,21 @@ public final class ClaudeAIClient: AIClient {
         return urlError.code == .cancelled ? .cancelled : .network(code: urlError.code.rawValue)
     }
 
+    /// Errors this client retries itself: rate limits, overload, 5xx and a
+    /// dropped connection. Other network errors (offline, DNS, timeout) are
+    /// left to the caller to reschedule: a timed-out reply may still be
+    /// generated and billed.
+    static func retriesAtOnce(_ error: AIClientError) -> Bool {
+        switch error {
+        case .rateLimited, .overloaded, .server: true
+        case let .network(code): code == URLError.Code.networkConnectionLost.rawValue
+        default: false
+        }
+    }
+
     /// How long to wait before retrying `failure`, or `nil` to give up.
     func retryDelay(for failure: Failure, attempt: Int) -> Duration? {
-        guard attempt < retry.maxRetries, failure.error.isRetryable, failure.shouldRetryHeader != false else {
+        guard attempt < retry.maxRetries, Self.retriesAtOnce(failure.error), failure.shouldRetryHeader != false else {
             return nil
         }
         let backoff = retry.baseDelay * (1 << min(attempt, 16))

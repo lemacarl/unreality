@@ -165,18 +165,18 @@ public enum AIClientError: Error, Sendable, Equatable, CustomStringConvertible {
     /// The calling task was cancelled.
     case cancelled
 
-    /// Whether the same request may succeed if sent again later.
+    /// Whether the same request may succeed if sent again later, so a
+    /// scheduler should reschedule it rather than give up: rate limits,
+    /// overload, server errors and every network error (offline, timeout,
+    /// DNS). The client itself retries only some of these at once.
+    /// `.refused` is final for that text: store "no summary" and do not
+    /// resend the same text.
     public var isRetryable: Bool {
         switch self {
-        case .rateLimited, .overloaded, .server: true
-        case let .network(code): Self.retryableNetworkCodes.contains(code)
+        case .rateLimited, .overloaded, .server, .network: true
         default: false
         }
     }
-
-    /// `URLError` codes worth retrying: connection lost. A timeout is not
-    /// retried: the server may still be writing (and billing) that reply.
-    static let retryableNetworkCodes: Set<Int> = [-1005]
 
     public var description: String {
         switch self {
@@ -220,6 +220,11 @@ public enum AIClientError: Error, Sendable, Equatable, CustomStringConvertible {
 /// - Sends text only; never logs the key, the prompt or the reply.
 /// - Throws ``AIClientError`` for every failure. Transient failures may be
 ///   retried a bounded number of times before throwing.
+/// - ``AIClientError/refused`` is final for that text: callers store "no
+///   summary" for it and do not resend the same text.
+/// - One call can take a long time (retries of slow attempts); hourly
+///   callers must not start an overlapping call, or must cancel the
+///   previous one (which throws ``AIClientError/cancelled``).
 /// - A reply cut off at `maxTokens` (``AIStopReason/maxTokens``) or with
 ///   empty text is returned, not thrown; callers must not treat it as a
 ///   complete answer.
