@@ -9,7 +9,7 @@ final class StubURLProtocol: URLProtocol {
         case http(status: Int, headers: [String: String], body: Data)
         case failure(URLError.Code)
         /// A real HTTP redirect, through URLSession's redirect handling.
-        case redirect(status: Int, to: URL)
+        case redirect(status: Int, location: URL)
     }
 
     struct Recorded: Sendable {

@@ -72,19 +72,18 @@ struct ClaudeAIClientRetryTests {
     @Test("turning summaries off or deleting the key during a retry wait stops the retry")
     func regatesRetries() async throws {
         let failing = ClaudeTestSupport.errorBody("api_error")
-        let turnOff: @Sendable (Duration, InMemorySettingsStore, ClaudeTestSupport.CountingSecrets) -> Void = { _, settings, _ in
+        let turnOff: ClaudeTestSupport.SleepHook = { _, settings, _ in
             settings.setValue(false, for: AppSettings.aiSummariesEnabled)
         }
-        let off = ClaudeTestSupport.harness(sleep: turnOff) { _ in .http(status: 500, headers: [:], body: failing) }
+        let fail: @Sendable (Int) -> StubURLProtocol.Reply = { _ in .http(status: 500, headers: [:], body: failing) }
+        let off = ClaudeTestSupport.harness(sleep: turnOff, fail)
         await #expect(throws: AIClientError.disabled) { try await off.client.complete(request) }
         #expect(off.sent.count == 1)
 
-        let deleteKey: @Sendable (Duration, InMemorySettingsStore, ClaudeTestSupport.CountingSecrets) throws -> Void = { _, _, secrets in
+        let deleteKey: ClaudeTestSupport.SleepHook = { _, _, secrets in
             try secrets.removeSecret(for: .claudeAPIKey)
         }
-        let deleted = ClaudeTestSupport.harness(sleep: deleteKey) { _ in
-            .http(status: 500, headers: [:], body: failing)
-        }
+        let deleted = ClaudeTestSupport.harness(sleep: deleteKey, fail)
         await #expect(throws: AIClientError.missingAPIKey) { try await deleted.client.complete(request) }
         #expect(deleted.sent.count == 1)
         #expect(deleted.secrets.reads == 2)
@@ -93,9 +92,9 @@ struct ClaudeAIClientRetryTests {
     @Test("cancellation is not retried")
     func cancellation() async {
         let failing = ClaudeTestSupport.errorBody("api_error")
-        let waiting = ClaudeTestSupport.harness(sleep: { _, _, _ in throw CancellationError() }) { _ in
-            .http(status: 500, headers: [:], body: failing)
-        }
+        let cancel: ClaudeTestSupport.SleepHook = { _, _, _ in throw CancellationError() }
+        let fail: @Sendable (Int) -> StubURLProtocol.Reply = { _ in .http(status: 500, headers: [:], body: failing) }
+        let waiting = ClaudeTestSupport.harness(sleep: cancel, fail)
         await #expect(throws: AIClientError.cancelled) { try await waiting.client.complete(request) }
         #expect(waiting.sent.count == 1)
 
@@ -169,7 +168,7 @@ struct ClaudeAIClientRetryTests {
     func redirectEndToEnd() async throws {
         let other = StubURLProtocol.register { _ in .http(status: 200, headers: [:], body: ClaudeTestSupport.okBody) }
         let target = try #require(other)
-        let stub = ClaudeTestSupport.harness { _ in .redirect(status: 307, to: target) }
+        let stub = ClaudeTestSupport.harness { _ in .redirect(status: 307, location: target) }
         do {
             _ = try await stub.client.complete(request)
             Issue.record("a redirect must not succeed")

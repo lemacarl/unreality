@@ -5,6 +5,9 @@ import UnrealityCore
 /// Fixtures and a stubbed client shared by the `ClaudeAIClient` suites.
 /// Everything runs against `StubURLProtocol`; nothing reaches the real API.
 enum ClaudeTestSupport {
+    /// Runs in place of each retry wait, with the client's stores.
+    typealias SleepHook = @Sendable (Duration, InMemorySettingsStore, CountingSecrets) async throws -> Void
+
     static let key = "test-api-key-not-a-secret"
     static let request = AIRequest(
         system: "Summarise.", messages: [AIMessage(role: .user, text: "Edited README in Xcode")], maxTokens: 500
@@ -72,7 +75,7 @@ enum ClaudeTestSupport {
         enabled: Bool = true,
         key: String? = ClaudeTestSupport.key,
         keychainFailure: SecretStoreError? = nil,
-        sleep: (@Sendable (Duration, InMemorySettingsStore, CountingSecrets) async throws -> Void)? = nil,
+        sleep: SleepHook? = nil,
         _ handler: @escaping @Sendable (Int) -> StubURLProtocol.Reply
     ) -> Harness {
         let endpoint = StubURLProtocol.register(handler)
