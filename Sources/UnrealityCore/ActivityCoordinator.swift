@@ -22,7 +22,11 @@ public protocol ActivitySampleFilter: AnyObject {
 /// - Window titles need Accessibility permission. The trust state is
 ///   re-checked on every sample (event driven, no polling) and published as
 ///   `accessibilityTrust`; without it, samples are app-only (title `nil`)
-///   and title-change samples are dropped. The coordinator never prompts.
+///   and title-change samples are dropped, except a known browser's: it is
+///   passed on app-only, so screen capture sees that the site can no longer
+///   be checked and stops (fail closed, #108). When trust is lost while
+///   running (``refreshAccessibilityTrust()``), the source is restarted so a
+///   fresh, app-only snapshot follows at once. The coordinator never prompts.
 /// - Titles are never read for a process without a bundle ID (no filter
 ///   could match it) or for Unreality's own processes: its own process ID,
 ///   or any bundle ID that ``AppIdentity/isOwnBundle(_:)`` matches (future
@@ -113,14 +117,16 @@ public final class ActivityCoordinator {
     }
 
     /// Re-reads the trust state, for example when the app becomes active
-    /// after the user changed it in System Settings. Never prompts. If trust
-    /// was just granted while active and running, the source is restarted
-    /// (with a fresh snapshot) so titles of the app that is already
-    /// frontmost start now rather than at the next app switch.
+    /// after the user changed it in System Settings, or on every screen
+    /// capture tick. Never prompts. If trust was just granted or lost while
+    /// active and running, the source is restarted (with a fresh snapshot):
+    /// on a grant, titles of the app already frontmost start now rather than
+    /// at the next app switch; on a loss, the snapshot is app-only, so a
+    /// browser in front stops being screenshotted at once (#108).
     public func refreshAccessibilityTrust() {
         let previous = accessibilityTrust
         updateTrust()
-        if previous != .trusted, accessibilityTrust == .trusted, isActive, !captureState.isPaused {
+        if (previous == .trusted) != (accessibilityTrust == .trusted), isActive, !captureState.isPaused {
             startSource()
         }
     }
@@ -163,7 +169,10 @@ public final class ActivityCoordinator {
         var sample = sample
         // Defence in depth: do not rely on the source honouring the policy.
         if !mayReadTitle(of: sample.app) {
-            if sample.trigger == .titleChanged { return }
+            // A browser's title change without trust may be a navigation to an
+            // excluded site: pass it on app-only so capture stops (fail closed).
+            if sample.trigger == .titleChanged,
+               accessibilityTrust == .trusted || !KnownBrowser.isBrowser(sample.app) { return }
             sample.windowTitle = nil
             sample.browserURL = nil
         }
