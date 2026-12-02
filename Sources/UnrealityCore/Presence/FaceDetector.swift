@@ -24,9 +24,11 @@ public enum FaceDetectionError: Error, Sendable, Equatable {
     /// laptop with its lid closed on an external display).
     case noCamera
     /// A camera exists but could not be opened (for example another app
-    /// holds it exclusively).
+    /// holds it exclusively, a check is already running, or no usable frame
+    /// arrived in time).
     case cameraUnavailable
-    /// Any other failure, by the error's domain and code only.
+    /// Any other failure, by the underlying error's `domain` and `code`
+    /// only (never its message or user info).
     case failed(domain: String, code: Int)
 }
 
@@ -38,7 +40,8 @@ public enum FaceDetectionError: Error, Sendable, Equatable {
 /// A failed check produces no sample: "unknown" is the absence of a sample,
 /// never `isPresent == false`.
 public struct PresenceSample: Sendable, Hashable {
-    /// When the camera frame was taken.
+    /// When the check started (the detector's clock when it was asked), not
+    /// when the analysed frame arrived, which is at most a few seconds later.
     public let sampledAt: Date
     /// Whether at least one face was detected in that frame.
     public let isPresent: Bool
@@ -59,15 +62,26 @@ public struct PresenceSample: Sendable, Hashable {
 ///   call it only from an explicit user action.
 /// - ``detectPresence()`` never prompts: without permission it throws
 ///   ``FaceDetectionError/permissionDenied`` and does not open the camera.
-/// - Each call opens the camera, takes one frame, runs face detection on
-///   this Mac and releases the camera before returning, whether it succeeds
-///   or fails. The camera is never kept open between calls.
-/// - The frame never leaves the implementation: it is never returned,
-///   written to disk, logged or sent anywhere, and is released as soon as
+/// - Each call opens the camera, drops the frames delivered while it warms
+///   up unread, runs face detection on this Mac on at most one frame, and
+///   releases the camera before returning, whether it succeeds, fails or
+///   its task is cancelled. The camera is never kept open between calls.
+/// - A call is bounded in time: if no usable frame arrives within a few
+///   seconds, the camera is released and the call throws
+///   ``FaceDetectionError/cameraUnavailable``.
+/// - One call at a time: a call made while another is running throws
+///   ``FaceDetectionError/cameraUnavailable`` without opening the camera
+///   (or waits for it), so the camera is never opened twice at once.
+/// - The frame, and anything derived from it other than the yes/no flag
+///   (face count, positions, sizes, confidences, landmarks, image
+///   quality), never leaves the implementation: it is never returned,
+///   written to disk, logged or sent anywhere, and is discarded as soon as
 ///   detection finishes. The only output is a ``PresenceSample``.
-/// - Errors carry no image data.
-/// - Not cancellable. A caller that paused or stopped meanwhile must drop
-///   the result.
+/// - Errors carry no image data and nothing derived from the frame.
+/// - If the calling task is cancelled, the implementation should release
+///   the camera promptly and throw ``FaceDetectionError/cameraUnavailable``.
+///   Either way, a caller that paused or stopped meanwhile must drop any
+///   result.
 public protocol FaceDetector: Sendable {
     /// The current camera permission. Never prompts.
     func permission() -> CameraPermission
@@ -81,7 +95,8 @@ public protocol FaceDetector: Sendable {
 }
 
 /// Test double for ``FaceDetector``. Reports ``isPresent`` dated by `clock`
-/// at the start of each check, or throws ``nextError`` (once).
+/// at the start of each check, or throws ``nextError`` (once). Refuses a
+/// check while another runs, like the real one. Ignores cancellation.
 /// Thread-safe.
 public final class FakeFaceDetector: FaceDetector, @unchecked Sendable {
     private let clock: any WallClock
@@ -133,9 +148,9 @@ public final class FakeFaceDetector: FaceDetector, @unchecked Sendable {
         set { lock.withLock { present = newValue } }
     }
 
-    /// Thrown by the next check that opens the camera instead of returning a
-    /// sample (the camera is still opened and released for it, as on the
-    /// real detector). A check refused for missing permission leaves it set.
+    /// Thrown by the next check that passes the permission gate, instead of
+    /// returning a sample. That check is still listed in ``cameraOpenings``.
+    /// A check refused for missing permission or overlap leaves it set.
     public var nextError: FaceDetectionError? {
         get { lock.withLock { error } }
         set { lock.withLock { error = newValue } }
@@ -148,8 +163,10 @@ public final class FakeFaceDetector: FaceDetector, @unchecked Sendable {
         set { lock.withLock { during = newValue } }
     }
 
-    /// The clock time of each check that opened the camera, in order.
-    /// Checks refused for missing permission are not listed.
+    /// The clock time of each check that tried to open the camera (passed
+    /// the permission gate and did not overlap another), in order, whether
+    /// or not it then failed. Checks refused for missing permission or
+    /// overlap are not listed.
     public var cameraOpenings: [Date] { lock.withLock { opened } }
     /// Whether a check holds the camera right now.
     public var isCameraOpen: Bool { lock.withLock { openNow > 0 } }
@@ -169,13 +186,14 @@ public final class FakeFaceDetector: FaceDetector, @unchecked Sendable {
 
     public func detectPresence() async throws(FaceDetectionError) -> PresenceSample {
         let now = clock.now()
-        let granted = lock.withLock {
-            guard storedPermission == .granted else { return false }
+        let refusal: FaceDetectionError? = lock.withLock {
+            guard storedPermission == .granted else { return .permissionDenied }
+            guard openNow == 0 else { return .cameraUnavailable }
             opened.append(now)
             openNow += 1
-            return true
+            return nil
         }
-        guard granted else { throw .permissionDenied }
+        if let refusal { throw refusal }
         let during = lock.withLock { self.during }
         await during?()
         let (error, present) = lock.withLock {

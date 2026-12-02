@@ -109,6 +109,14 @@ struct FaceDetectorTests {
         #expect(fake.permissionRequests == 1)
     }
 
+    @Test("after the user allows the camera, a check succeeds")
+    func fakeRequestThenDetect() async throws {
+        let fake = FakeFaceDetector(clock: FakeTime(start: Self.start), permission: .notDetermined)
+        await #expect(throws: FaceDetectionError.permissionDenied) { try await fake.detectPresence() }
+        #expect(await fake.requestPermission() == .granted)
+        #expect(try await fake.detectPresence() == PresenceSample(sampledAt: Self.start, isPresent: true))
+    }
+
     @Test("reading the permission never requests it")
     func permissionReadDoesNotRequest() {
         let fake = FakeFaceDetector(clock: FakeTime(), permission: .notDetermined)
@@ -129,5 +137,17 @@ struct FaceDetectorTests {
         #expect(sample.sampledAt == Self.start)
         #expect(!fake.isCameraOpen)
         #expect(time.now() == Self.start.addingTimeInterval(2))
+    }
+
+    @Test("a check while another runs is refused without opening the camera")
+    func fakeRefusesOverlap() async throws {
+        let fake = FakeFaceDetector(clock: FakeTime(start: Self.start))
+        fake.nextError = .noCamera
+        fake.whileDetecting = { [fake] in
+            await #expect(throws: FaceDetectionError.cameraUnavailable) { try await fake.detectPresence() }
+        }
+        await #expect(throws: FaceDetectionError.noCamera) { try await fake.detectPresence() }
+        #expect(fake.cameraOpenings == [Self.start])
+        #expect(!fake.isCameraOpen)
     }
 }
