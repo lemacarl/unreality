@@ -1,6 +1,6 @@
 # Architecture
 
-Stack: native Swift ([ADR 0001](decisions/0001-technology-stack.md)). Status: scaffold plus a menu-bar status item and popover driven by `CaptureStateStore` (#12), the Keychain secret store (#14), the SQLite storage layer (#16), a global pause hotkey (#15), a settings window backed by `SettingsStore` (#13), the frontmost app / window title activity source (#17) with browser URL capture (#19) and idle detection (#18), none wired into the app yet, the privacy filter in front of storage (#20), session aggregation of samples into stored events and sessions (#21, not yet wired into the app), launch at login via `SMAppService` (#56), a day timeline window over stored sessions (#22), the screen capture controller with its `ScreenCapturer` protocol (#23, not wired into the app yet), duplicate-frame detection (#24, not wired in yet) and the `FaceDetector` presence protocol with its fake (#30, no camera implementation yet); no capture is recorded yet, so the timeline shows its empty state.
+Stack: native Swift ([ADR 0001](decisions/0001-technology-stack.md)). Status: scaffold plus a menu-bar status item and popover driven by `CaptureStateStore` (#12), the Keychain secret store (#14), the SQLite storage layer (#16), a global pause hotkey (#15), a settings window backed by `SettingsStore` (#13), the frontmost app / window title activity source (#17) with browser URL capture (#19) and idle detection (#18), none wired into the app yet, the privacy filter in front of storage (#20), session aggregation of samples into stored events and sessions (#21, not yet wired into the app), launch at login via `SMAppService` (#56), a day timeline window over stored sessions (#22), the screen capture controller with its `ScreenCapturer` protocol (#23, not wired into the app yet), duplicate-frame detection (#24, not wired in yet) the `FaceDetector` presence protocol with its fake (#30, no camera implementation yet) and the `AIClient` protocol with its Claude Messages API client (#34, not wired into the app yet); no capture is recorded yet, so the timeline shows its empty state.
 
 ```mermaid
 flowchart LR
@@ -101,6 +101,27 @@ Frontmost app and focused window title (#17). Protocols and fakes in UnrealityCo
 - `sampledAt` is the detector clock at the start of the check. Cancelling the calling task should release the camera promptly (`cameraUnavailable`); a caller that paused or stopped meanwhile drops any result (#32).
 - Tests (`FaceDetectorTests`): sample and error payload shapes, the protocol's result, the fake's dating, permission gate (camera never opened without a grant), request semantics, one-shot errors, the camera-open window and overlap refusal.
 
+## AI client (#34)
+Protocol and value types in UnrealityCore (`AI/AIClient.swift`), the real client in UnrealityPlatform. Summaries (#35, #36) build the prompt; the client only sends it.
+
+| Type | Module | Role |
+|---|---|---|
+| `AIClient` | core | `complete(_:) async throws(AIClientError) -> AIResponse`; `Sendable` |
+| `AIRequest`, `AIMessage`, `AIRole` | core | Optional system prompt, user/assistant turns of **text only** (no image, document or binary field exists), `maxTokens` (1–16,000; requests are not streamed). `isValid`: first turn from the user, no empty text. `description`/`dump` show counts, never text |
+| `AIResponse`, `AIStopReason` | core | Joined text blocks, stop reason (`endTurn`, `maxTokens`, `stopSequence`, `other`), answering model, token usage. Redacted like the request |
+| `AIClientError` | core | One case per failure (disabled, missing key, Keychain error, HTTP 400/401/402/403/404/413/429/529/5xx, spend limit, refusal, network by `URLError` code, unreadable body, cancelled) and `isRetryable`. Carries status codes, API error type names and retry delays only, never the key, prompt, reply or the API's error message |
+| `FakeAIClient` | core | Scripted results, records requests; for #35+ fixture tests |
+| `ClaudeAIClient` | platform | `POST https://api.anthropic.com/v1/messages` over plain `URLSession` (no SDK, no new dependency) |
+
+`ClaudeAIClient`:
+- **Gates, every call, in order:** `settings_aiSummariesEnabled` must be on (`.disabled` otherwise), the request must be valid, and the Keychain must hold `claude-api-key` (`.missingAPIKey`); only then is anything sent. The Keychain read is synchronous and may block on an access prompt; `complete` is `async` and nonisolated, so it runs off the main actor.
+- **Request:** headers `x-api-key` (from `SecretValue.reveal()`, only here), `anthropic-version: 2026-10-21`, `anthropic-beta: server-side-fallback-2026-07-01`; body `model` (default `claude-opus-5-5`, injectable), `max_tokens`, optional `system`, `messages` whose content is only `{"type": "text"}` blocks, and `fallbacks: "default"` (if the model declines, the API reruns the request on another Claude model it picks). Thinking and effort are left at the model's defaults.
+- **Session:** an ephemeral `URLSessionConfiguration` with no cookie, cache or credential storage; the endpoint must be HTTPS (precondition). A task delegate refuses every redirect, so the key header never follows one to another host; the 3xx then surfaces as `.unexpectedStatus`.
+- **Retries:** up to 2 retries for 429 (not the spend-limit 429), 529, 5xx, timeouts and dropped connections, unless the response says `x-should-retry: false`. The wait is `retry-after` when given, else 1 s, 2 s; a `retry-after` over 30 s is thrown for the caller to reschedule instead of waited out. The sleep function is injected for tests.
+- **Responses:** text blocks are joined; thinking blocks are ignored; `stop_reason: refusal` throws `.refused`; anything undecodable throws `.invalidResponse`. Error bodies are read for their `type` and spend-limit code only.
+- **No logging** of any kind in the client.
+- Tests run against a host-keyed stub `URLProtocol` (`StubURLProtocol` in the platform tests), never the real API, and need no key. A real-key check comes with the key settings UI (#39).
+
 ## Repository layout
 | Path | Contents |
 |---|---|
@@ -141,6 +162,7 @@ Contract (unset reads as default, set replaces, remove restores the default and 
 | `settings_rawCaptureRetentionHours` | 24 | 1–24 | raw-capture retention job (#27), which sets the final default; placeholder, not enforced |
 | `settings_contentRetentionDays` | 30 | 1–365 | capture store / retention (#26), which sets the final default; placeholder, not enforced |
 | `settings_duplicateFrameTolerancePermille` | 5 | 0–50 | `DuplicateFrameDetector` (#24), on every check: thousandths of the screen that may change for a screenshot to be skipped |
+| `settings_aiSummariesEnabled` | false | Bool | `ClaudeAIClient` (#34), before every request: off sends nothing. Shown in the AI tab from #39 |
 
 The window is a SwiftUI `Settings` scene (`App/Sources/SettingsView.swift`) with tabs General (launch at login; pause shortcut, read-only, and whether it registered; rebinding is not built), Capture (idle threshold; duplicate-screenshot threshold, shown as a percentage), Privacy (retention windows; blocklist stub) and AI (stub; the API key will go to the Keychain, never settings). `AppModel` owns the `SettingsModel`.
 
