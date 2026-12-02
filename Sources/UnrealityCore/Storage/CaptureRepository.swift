@@ -34,8 +34,13 @@ public protocol CaptureRepository: Sendable {
     /// strictly before `cutoff`, then their rows (the captures keep their
     /// thumbnail and text, with no raw capture). A file that cannot be
     /// deleted keeps its row, so a later run retries it; the first such
-    /// error is thrown after the others are done.
-    /// - Returns: the number of raw captures deleted.
+    /// error is thrown after the others are done. A row whose file name the
+    /// folder refuses (not one the store creates) is deleted without
+    /// touching any file and reported as
+    /// ``StorageError/invalidRawFileNames(_:)`` when nothing else failed.
+    /// When it throws, the deletes that succeeded are still committed.
+    /// - Returns: the number of raw captures deleted (only when none was
+    ///   refused and nothing failed).
     @discardableResult
     func deleteRawCaptures(capturedBefore cutoff: Date) throws -> Int
 
@@ -54,7 +59,8 @@ public protocol CaptureRepository: Sendable {
     /// Deletes one capture: its full-size file, then its rows, then
     /// truncates the write-ahead log. If the file cannot be deleted, the
     /// capture row still is, the file stays tracked for raw retention, and
-    /// the error is thrown afterwards. An unknown id is not an error.
+    /// the error is thrown afterwards, in preference to
+    /// ``StorageError/wipePending``. An unknown id is not an error.
     /// - Returns: whether a capture was deleted.
     @discardableResult
     func deleteCapture(id: Int64) throws -> Bool
@@ -62,11 +68,18 @@ public protocol CaptureRepository: Sendable {
     /// Deletes every capture file (`<UUID>.<image extension>`, regular
     /// files only) in the raw-capture folder that no `raw_captures` row
     /// tracks: left by a crash between writing a file and committing its
-    /// row. Anything else in the folder is left alone. Run it once per
-    /// launch, before capture starts.
+    /// row. Anything else in the folder is left alone. Safe while capture
+    /// runs: the folder is listed inside a write, so no insert is between
+    /// its file and its row. `RetentionJob` runs it on every run.
     /// - Returns: the number of files deleted.
     @discardableResult
     func removeUntrackedRawFiles() throws -> Int
+
+    /// Truncates the write-ahead log, so pages deleted earlier leave `-wal`
+    /// too. The deletes above do this themselves; retention calls it again
+    /// at the end of every run to retry a truncation that failed
+    /// (``StorageError/wipePending``).
+    func finishPendingWipe() throws
 }
 
 /// GRDB-backed ``CaptureRepository``. Created by `DatabaseManager`.
@@ -163,11 +176,17 @@ struct GRDBCaptureRepository: CaptureRepository {
         }
         guard !expired.isEmpty else { return 0 }
         var removed: [Int64] = []
+        var refused = 0
         var firstError: (any Error)?
         for raw in expired {
             do {
                 try folder.remove(raw.fileName)
                 removed.append(raw.id)
+            } catch RawCaptureFolder.NameError.invalidFileName {
+                // The folder never touches such a name, so no later run
+                // could delete a file for it: drop the row, keep the run going.
+                removed.append(raw.id)
+                refused += 1
             } catch {
                 firstError = firstError ?? error
             }
@@ -180,8 +199,9 @@ struct GRDBCaptureRepository: CaptureRepository {
             }
             return count
         }
-        try writer.truncateWriteAheadLog()
+        do { try writer.truncateWriteAheadLog() } catch { firstError = firstError ?? error }
         if let firstError { throw firstError }
+        if refused > 0 { throw StorageError.invalidRawFileNames(refused) }
         return deleted
     }
 
@@ -219,7 +239,7 @@ struct GRDBCaptureRepository: CaptureRepository {
             if let raw, fileError == nil { _ = try RawCaptureFile.deleteOne(database, key: raw.id) }
             return deleted
         }
-        try writer.truncateWriteAheadLog()
+        do { try writer.truncateWriteAheadLog() } catch { fileError = fileError ?? error }
         if let fileError { throw fileError }
         return deleted
     }
@@ -236,6 +256,10 @@ struct GRDBCaptureRepository: CaptureRepository {
             }
             return removed
         }
+    }
+
+    func finishPendingWipe() throws {
+        try writer.truncateWriteAheadLog()
     }
 
     /// Whether `error` is the exclusive open finding an entry already there.

@@ -32,6 +32,7 @@ private final class GatedInsertRepository: CaptureRepository, @unchecked Sendabl
     func deleteCaptures(capturedBefore cutoff: Date) throws -> Int { try base.deleteCaptures(capturedBefore: cutoff) }
     func deleteCapture(id: Int64) throws -> Bool { try base.deleteCapture(id: id) }
     func removeUntrackedRawFiles() throws -> Int { try base.removeUntrackedRawFiles() }
+    func finishPendingWipe() throws { try base.finishPendingWipe() }
 }
 
 @MainActor
