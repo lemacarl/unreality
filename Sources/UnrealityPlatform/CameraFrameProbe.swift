@@ -14,7 +14,9 @@ import UnrealityCore
 final class CameraFrameProbe: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     typealias Answer = Result<Bool, FaceDetectionError>
 
-    private let session = AVCaptureSession()
+    /// Created in ``open()`` once the gates pass, so a check that ends early
+    /// never touches AVFoundation's capture stack. Only used on `sessionQueue`.
+    private var session: AVCaptureSession?
     private let sessionQueue = DispatchQueue(label: "com.lemacarl.unreality.camera.session")
     private let frameQueue = DispatchQueue(label: "com.lemacarl.unreality.camera.frames")
     private let warmUpFrames: Int
@@ -69,6 +71,8 @@ final class CameraFrameProbe: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             return finish(.failure(.permissionDenied))
         }
         guard let device = Self.builtInCamera() else { return finish(.failure(.noCamera)) }
+        let session = AVCaptureSession()
+        self.session = session
         do {
             let input = try AVCaptureDeviceInput(device: device)
             let output = AVCaptureVideoDataOutput()
@@ -130,12 +134,15 @@ final class CameraFrameProbe: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         }
         guard first else { return }
         sessionQueue.async { [self] in
-            session.stopRunning()
-            for case let output as AVCaptureVideoDataOutput in session.outputs {
-                output.setSampleBufferDelegate(nil, queue: nil)
+            if let session {
+                session.stopRunning()
+                for case let output as AVCaptureVideoDataOutput in session.outputs {
+                    output.setSampleBufferDelegate(nil, queue: nil)
+                }
+                session.inputs.forEach(session.removeInput)
+                session.outputs.forEach(session.removeOutput)
+                self.session = nil
             }
-            session.inputs.forEach(session.removeInput)
-            session.outputs.forEach(session.removeOutput)
             let (observer, waiting) = lock.withLock {
                 defer { errorObserver = nil; continuation = nil }
                 return (errorObserver, continuation)
