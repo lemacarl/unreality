@@ -19,7 +19,8 @@ public protocol ActivityRecordWriter: Sendable {
 }
 
 /// Connects capture to storage: feeds ``ActivitySignal``s (from
-/// `ActivityCoordinator.startSignals(_:)`) and idle transitions into a
+/// `ActivityCoordinator.startSignals(_:)`) and idle transitions (from
+/// ``IdleMonitor``) into a
 /// ``SpanAggregator`` and writes the completed spans and sessions.
 ///
 /// Events are built when a span is complete, through the app's single
@@ -78,6 +79,14 @@ public final class ActivityPipeline {
     /// The user is back at `date`.
     public func idleEnded(at date: Date) { consume(.idleEnded(date)) }
 
+    /// Feeds a transition from ``IdleMonitor``.
+    public func receive(_ transition: IdleTransition) {
+        switch transition {
+        case let .started(date): idleStarted(at: date)
+        case let .ended(date): idleEnded(at: date)
+        }
+    }
+
     /// Ends and writes whatever is open at `date`, for example at quit.
     public func finish(at date: Date) { consume(.boundary(ActivityBoundary(timestamp: date))) }
 
@@ -122,9 +131,9 @@ public final class ActivityPipeline {
 /// without a session. If closing one fails, the close is kept and retried
 /// before the next commands (not retried when the session no longer
 /// exists). A session left open anyway (a crash, or a close still failing
-/// at quit) keeps its row and its events' session IDs, which is what a
-/// repair on launch needs; that repair belongs to app integration and
-/// retention (#27). Errors go to `onError`, once per failure (not per
+/// at quit) keeps its row and its events' session IDs, which is what
+/// `DatabaseManager.repairOpenSessions()` needs to close it on a later
+/// launch (#18). Errors go to `onError`, once per failure (not per
 /// retry), which runs on the queue; they
 /// come from SQLite, whose messages never include stored values
 /// (`publicStatementArguments` is off), but do not log more than the error.

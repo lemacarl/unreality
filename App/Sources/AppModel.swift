@@ -38,7 +38,16 @@ final class AppModel {
         loginItems: any LoginItemService = SMAppServiceLoginItemService(),
         activation: AppKitAppActivation = AppKitAppActivation(),
         timelineReader: any TimelineReader = RepositoryTimelineReader {
-            try DatabaseManager.open(in: DatabaseManager.defaultDirectory()).activityRepository()
+            let database = try DatabaseManager.open(in: DatabaseManager.defaultDirectory())
+            // First open in this process, so no session is in use yet. Capture
+            // wiring must open the database here too and start after it (#18, #27).
+            do {
+                try database.repairOpenSessions()
+            } catch {
+                Logger(subsystem: AppIdentity.bundleIdentifier, category: "storage")
+                    .error("Repairing open sessions failed: \(String(describing: error), privacy: .public)")
+            }
+            return database.activityRepository()
         }
     ) {
         settings = SettingsModel(store: settingsStore)

@@ -159,13 +159,14 @@ struct SpanAggregatorTests {
         ])
     }
 
-    @Test("a sample while idle ends the idle span")
+    @Test("a sample while idle keeps idle going and changes which app resumes")
     func sampleWhileIdle() {
+        // An app can come to the front without input (another one quit): still idle.
         #expect(Fixture.run([
             Fixture.sample("com.a", at: 0), Fixture.idleStarted(at: 10), Fixture.sample("com.b", at: 30),
-            Fixture.idleEnded(at: 40) // already ended by the sample: ignored
+            Fixture.idleEnded(at: 40)
         ], endingAt: 50) == [
-            "+s 0", "app com.a 0-10", "-s 10", "idle 10-30", "+s 30", "app com.b 30-50", "-s 50"
+            "+s 0", "app com.a 0-10", "-s 10", "idle 10-40", "+s 40", "app com.b 40-50", "-s 50"
         ])
         // Idle before any tracked activity is ignored: nothing is stored.
         #expect(Fixture.run([Fixture.idleStarted(at: 0), Fixture.idleEnded(at: 30)], endingAt: 40).isEmpty)
@@ -197,6 +198,39 @@ struct SpanAggregatorTests {
             Fixture.sample("com.a", at: 0), Fixture.idleStarted(at: 10), Fixture.boundary(at: 30),
             Fixture.idleEnded(at: 50)
         ], endingAt: 60) == ["+s 0", "app com.a 0-10", "-s 10", "idle 10-30"])
+    }
+
+    @Test("idle reported while paused stores nothing for the paused time; idle counts from the resume")
+    func idleDuringPause() {
+        // Pause at 10, idle at 15, resume at 115 with input at 115: nothing in 10-115.
+        #expect(Fixture.run([
+            Fixture.sample("com.a", at: 0), Fixture.boundary(at: 10), Fixture.idleStarted(at: 15),
+            Fixture.sample("com.a", at: 115, trigger: .snapshot), Fixture.idleEnded(at: 115)
+        ], endingAt: 120) == ["+s 0", "app com.a 0-10", "-s 10", "+s 115", "app com.a 115-120", "-s 120"])
+        // Still idle when tracking resumes: idle from the resume, not from the report.
+        #expect(Fixture.run([
+            Fixture.sample("com.a", at: 0), Fixture.boundary(at: 10), Fixture.idleStarted(at: 15),
+            Fixture.sample("com.a", at: 115, trigger: .snapshot), Fixture.idleEnded(at: 200)
+        ], endingAt: 210) == [
+            "+s 0", "app com.a 0-10", "-s 10", "idle 115-200", "+s 200", "app com.a 200-210", "-s 210"
+        ])
+        // Idle ended during the pause: the resume is ordinary activity.
+        #expect(Fixture.run([
+            Fixture.sample("com.a", at: 0), Fixture.boundary(at: 10), Fixture.idleStarted(at: 15),
+            Fixture.idleEnded(at: 50), Fixture.sample("com.a", at: 115, trigger: .snapshot)
+        ], endingAt: 120) == ["+s 0", "app com.a 0-10", "-s 10", "+s 115", "app com.a 115-120", "-s 120"])
+    }
+
+    @Test("idle dated before an excluded-app boundary opens nothing; a later tracked app without input counts as idle")
+    func idleAcrossExcludedApp() {
+        // The monitor dates idle to the last input, which can be before the boundary. It is clamped
+        // to the boundary, so 20-50 (no input, before the switch to the excluded app) stays app time.
+        #expect(Fixture.run([
+            Fixture.sample("com.a", at: 0), Fixture.boundary(at: 50), Fixture.idleStarted(at: 20),
+            Fixture.sample("com.b", at: 200), Fixture.idleEnded(at: 300)
+        ], endingAt: 310) == [
+            "+s 0", "app com.a 0-50", "-s 50", "idle 200-300", "+s 300", "app com.b 300-310", "-s 310"
+        ])
     }
 
     @Test("pause and resume: the paused time is attributed to nothing")

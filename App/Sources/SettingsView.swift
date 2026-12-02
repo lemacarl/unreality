@@ -112,7 +112,10 @@ private struct CaptureSettingsTab: View {
             } header: {
                 Text("Idle detection")
             } footer: {
-                Text("Placeholder: no idle detection exists yet. It will use this value when it arrives.")
+                Text(
+                    "Time without keyboard, mouse or trackpad input before you count as idle. "
+                        + "Idle time is recorded without an app or window. Activity capture is not switched on yet."
+                )
                     .foregroundStyle(.secondary)
             }
             Section("Screen capture") {

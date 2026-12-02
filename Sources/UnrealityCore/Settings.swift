@@ -107,7 +107,7 @@ public enum AppSettings {
     public static let namespace = "settings_"
 
     /// Minutes without input after which the user counts as idle. Read by
-    /// idle detection (#18); not used yet.
+    /// `IdleMonitor` on every poll (#18).
     public static let idleThresholdMinutes = SettingKey<Int>(
         namespace + "idleThresholdMinutes", default: 5, range: idleThresholdRange
     )
