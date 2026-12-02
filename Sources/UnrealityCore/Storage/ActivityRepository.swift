@@ -34,6 +34,11 @@ public protocol ActivityRepository: Sendable {
     /// the future), oldest first.
     func sessions(overlapping interval: DateInterval) throws -> [ActivitySession]
 
+    /// Sessions and events (without titles or URLs) overlapping `interval`,
+    /// for the timeline. The default makes two reads; the GRDB repository
+    /// reads both in one transaction.
+    func timelineRecords(overlapping interval: DateInterval) throws -> TimelineRecords
+
     /// Retention hook: deletes events whose end is strictly before `cutoff`
     /// (an event spanning the cutoff stays), then truncates the write-ahead
     /// log so no copy of the deleted rows stays on disk.
