@@ -122,7 +122,7 @@ struct PresenceSchedulerTests {
         power.state = .externalPower
         await tick(scheduler)
         #expect(log.entries == [
-            "screenLocked", "idle", "permissionNotGranted", "cameraInUse", "lowPower", "present 1800",
+            "screenLocked", "idle", "permissionNotGranted", "cameraInUse", "lowPower", "present 1800"
         ])
         #expect(detector.cameraOpenings == [at(1800)])
         #expect(detector.permissionRequests == 0)
