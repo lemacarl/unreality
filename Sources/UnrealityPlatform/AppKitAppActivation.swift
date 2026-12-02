@@ -1,4 +1,5 @@
 import AppKit
+import os
 import UnrealityCore
 
 /// `AppActivation` backed by `NSApplication` (#66). Also reports when the
@@ -19,6 +20,7 @@ public final class AppKitAppActivation: AppActivation {
     public var onSettingsWindowClose: (@MainActor () -> Void)?
     private let application: NSApplication
     private let isSettingsWindow: @MainActor (NSWindow) -> Bool
+    private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "settings-window")
     // `nonisolated(unsafe)` only so `deinit` can remove it: it is set once
     // in `init`, and deinit has exclusive access.
     nonisolated(unsafe) private var closeObserver: NSObjectProtocol?
@@ -35,9 +37,8 @@ public final class AppKitAppActivation: AppActivation {
             queue: .main
         ) { [weak self] notification in
             // Delivered on the main queue, so the window is only touched on
-            // the main thread; `nonisolated(unsafe)` only lets it cross into
-            // the main-actor closure below.
-            nonisolated(unsafe) let window = notification.object as? NSWindow
+            // the main thread.
+            let window = notification.object as? NSWindow
             MainActor.assumeIsolated {
                 guard let self, let window, self.isSettingsWindow(window) else { return }
                 self.onSettingsWindowClose?()
@@ -67,7 +68,10 @@ public final class AppKitAppActivation: AppActivation {
 
     @discardableResult
     public func orderSettingsWindowFront() -> Bool {
-        guard let window = application.windows.first(where: isSettingsWindow) else { return false }
+        guard let window = application.windows.first(where: isSettingsWindow) else {
+            logger.notice("No settings window found to order front")
+            return false
+        }
         window.makeKeyAndOrderFront(nil)
         // Also works when macOS declined to activate the app.
         window.orderFrontRegardless()

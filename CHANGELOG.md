@@ -34,11 +34,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/).
 - `SettingKey<Int>.range` exposes the range an integer setting clamps to; `AppSettings.namespace` (#66).
 
 ### Changed
-- Setting storage names are namespaced under `settings.` (for example `settings.idleThresholdMinutes`), so they cannot collide with keys macOS writes into the app's defaults domain. Nothing had shipped, so no migration (#66).
+- Setting storage names are namespaced under `settings_` (for example `settings_idleThresholdMinutes`; no dot, so KVO and `@AppStorage` can observe them), so they cannot collide with keys macOS writes into the app's defaults domain. Nothing had shipped, so no migration (#66).
+- The CI compiler import backstop (`scripts/ci/check-core-imports.py`) also checks `Tests/UnrealityCoreTests` against the `core_tests_no_os_imports` allow-list (direct imports, debug and release), with self-test cases for comment-hidden, release-only and GRDB imports (#60).
 - `ActivityCoordinator.init` takes a `WallClock`, for the time of pause and stop boundaries (#21).
 - `ActivityRepository.insert(_:)` now takes a `FilteredEvent`, so excluded or unredacted activity cannot be stored by construction. `ActivityEvent` is read-only (no longer persistable) and redacts its window title and URL (as does `ActivitySample`) in `description`, `debugDescription` and `dump`. GRDB `publicStatementArguments` is set off explicitly, with a test (#20).
 - `CaptureStateStore` is now owned by an `AppModel` held by the app delegate instead of the SwiftUI `App` struct (#15).
 
 ### Fixed
-- The Settings window could open behind other apps from the menu-bar popover. `SettingsWindowPresenter` (core, over an `AppActivation` protocol with `AppKitAppActivation` and `FakeAppActivation`) switches the app to the regular activation policy while settings are open, activates it and orders the window front on the next run-loop turn, and restores the menu-bar-only policy when the window closes (#66).
+- The Settings window could open behind other apps from the menu-bar popover. `SettingsWindowPresenter` (core, over an `AppActivation` protocol with `AppKitAppActivation` and `FakeAppActivation`) switches the app to the regular activation policy while settings are open, activates it and orders the window front on the next run-loop turn (retrying for up to three turns, and logging if no window is found), and restores the menu-bar-only policy when the window closes (#66).
 - Popover buttons have accessibility hints and the Pause/Resume button an accessibility value; settings tests delete the plist their throwaway defaults suite leaves in ~/Library/Preferences (#66).

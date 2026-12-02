@@ -33,11 +33,15 @@ public protocol AppActivation: AnyObject, Sendable {
 /// app's windows. While the window is open the presenter switches the app to
 /// ``AppActivationPolicy/regular`` (which an accessory app needs to take
 /// focus reliably), activates it, and on the next run-loop turn, when the
-/// window exists, activates again and orders the window front explicitly.
+/// window exists, activates again and orders the window front explicitly
+/// (retrying on later turns, up to ``maxOrderFrontAttempts`` in all, while
+/// the window does not exist yet).
 /// When the window closes it restores the accessory policy, so the Dock icon
 /// only shows while settings are open.
 @MainActor
 public final class SettingsWindowPresenter {
+    /// Run-loop turns to try ordering the window front before giving up.
+    public static let maxOrderFrontAttempts = 3
     private let activation: any AppActivation
     /// True while the window is open and the presenter switched the policy.
     public private(set) var didPromoteToRegular = false
@@ -55,9 +59,16 @@ public final class SettingsWindowPresenter {
         }
         activation.activate()
         openWindow()
-        activation.onNextRunLoopTurn { [activation] in
+        orderFront(attemptsLeft: Self.maxOrderFrontAttempts)
+    }
+
+    private func orderFront(attemptsLeft: Int) {
+        // Strong capture: the closure only lives until that turn runs.
+        activation.onNextRunLoopTurn { [self] in
             activation.activate()
-            activation.orderSettingsWindowFront()
+            if !activation.orderSettingsWindowFront(), attemptsLeft > 1 {
+                orderFront(attemptsLeft: attemptsLeft - 1)
+            }
         }
     }
 

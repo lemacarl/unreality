@@ -102,8 +102,9 @@ extension SettingKey where Value == Int {
 /// non-captured configuration. Values are placeholders until the features
 /// that read them land; see docs/ARCHITECTURE.md, "Settings".
 public enum AppSettings {
-    /// Prefix of every app setting's storage name.
-    public static let namespace = "settings."
+    /// Prefix of every app setting's storage name. No dot: KVO and
+    /// `@AppStorage` would read a dot as a key path.
+    public static let namespace = "settings_"
 
     /// Minutes without input after which the user counts as idle. Read by
     /// idle detection (#18); not used yet.

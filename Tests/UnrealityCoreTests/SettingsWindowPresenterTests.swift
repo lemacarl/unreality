@@ -73,14 +73,29 @@ struct SettingsWindowPresenterTests {
         #expect(activation.calls.isEmpty)
     }
 
-    @Test("a missing window is tolerated")
-    func missingWindow() {
+    @Test("retries on later turns until the window exists")
+    func retriesUntilWindowExists() {
         let activation = FakeAppActivation()
         activation.settingsWindowExists = false
         let presenter = SettingsWindowPresenter(activation: activation)
         presenter.open {}
         activation.runPendingWork()
-        #expect(activation.calls.last == .orderSettingsWindowFront)
+        #expect(activation.pendingWorkCount == 1)
+        activation.settingsWindowExists = true
+        activation.runPendingWork()
         #expect(activation.pendingWorkCount == 0)
+        #expect(activation.calls.filter { $0 == .orderSettingsWindowFront }.count == 2)
+    }
+
+    @Test("gives up after a bounded number of turns if the window never appears")
+    func givesUp() {
+        let activation = FakeAppActivation()
+        activation.settingsWindowExists = false
+        let presenter = SettingsWindowPresenter(activation: activation)
+        presenter.open {}
+        for _ in 0..<10 { activation.runPendingWork() }
+        #expect(activation.pendingWorkCount == 0)
+        let attempts = activation.calls.filter { $0 == .orderSettingsWindowFront }.count
+        #expect(attempts == SettingsWindowPresenter.maxOrderFrontAttempts)
     }
 }

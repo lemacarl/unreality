@@ -90,9 +90,9 @@ struct SettingKeyTests {
 
     @Test("app settings are named under the settings namespace")
     func namespaced() {
-        #expect(AppSettings.namespace == "settings.")
-        #expect(AppSettings.idleThresholdMinutes.name == "settings.idleThresholdMinutes")
-        #expect(AppSettings.allNames.allSatisfy { $0.hasPrefix(AppSettings.namespace) })
+        #expect(AppSettings.namespace == "settings_")
+        #expect(AppSettings.idleThresholdMinutes.name == "settings_idleThresholdMinutes")
+        #expect(AppSettings.allNames.allSatisfy { $0.hasPrefix(AppSettings.namespace) && !$0.contains(".") })
     }
 
     @Test("integer keys expose the range they clamp to")

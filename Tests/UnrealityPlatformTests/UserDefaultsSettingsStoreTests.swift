@@ -82,6 +82,14 @@ struct UserDefaultsSettingsStoreTests {
             let defaults = try suite.makeDefaults()
             UserDefaultsSettingsStore(defaults: defaults).setValue(9, for: threshold)
             defaults.synchronize()
+            // cfprefsd writes the file asynchronously; wait (bounded) so the
+            // test proves deletion rather than a file that never existed.
+            let path = suite.plistURL.path(percentEncoded: false)
+            let deadline = Date().addingTimeInterval(5)
+            while !FileManager.default.fileExists(atPath: path), Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            try #require(FileManager.default.fileExists(atPath: path))
             return suite.plistURL
         }()
         #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))

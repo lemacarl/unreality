@@ -71,7 +71,7 @@ jobs:
       - name: Unit tests
         run: swift test
 
-      - name: Check UnrealityCore imports (compiler backstop)
+      - name: Check UnrealityCore and UnrealityCoreTests imports (compiler backstop)
         run: python3 scripts/ci/check-core-imports.py
 
       # After SwiftLint (so a plain lint error is reported there) and after
