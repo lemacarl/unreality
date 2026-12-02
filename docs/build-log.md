@@ -44,3 +44,11 @@
 **Waiting on the owner:** three Actions settings from #61 (full-SHA pins, GitHub-owned actions only, fork-PR approval), added to #50; the real-Keychain suite for #79 (`needs-manual-test`).
 
 **Follow-ups filed:** #85 (import backstop polish), #86 (track pause persistence, toggle feedback and hotkey rebinding), #89 (SecretStore hardening for M5 callers).
+
+## 2026-12-02 — Privacy filter review follow-ups (#68)
+**Merged:** #92 (squash, after independent code, functional and privacy/security reviews, two rounds). Bracketed hosts must be IPv6 addresses (optional `%25` zone ID); bare IPv6 is taken undecoded; hosts are decoded once, NFKC-mapped with ideographic and fullwidth full stops as `.`, and fail closed on default-ignorable code points; URLs with a host and an unknown scheme (`ftp:`, `wss:`, `devtools:`) fail closed; browser-internal password and wallet pages are recognised in canonical form. Adversarial tests for double encoding, encoded scheme separators and fullwidth/ideographic dots. The backslash item had already been fixed by #71.
+
+**What review caught:** the sensitive-page check compared the raw host while the stored host was canonical, so `chrome://wallet./` or `chrome://password%2Dmanager/` were kept with their title (older gap, widened by the new mapping); bare `%3A%3A1` was decoded while bracketed hosts were not; docs overstated the match with browsers' UTS 46 mapping; the CHANGELOG contradicted the #19 entry. CI caught a SwiftLint cyclomatic-complexity violation.
+
+**Follow-ups filed:** #94 (settings path and `about:` page decoding, M6 entry validation).
+
