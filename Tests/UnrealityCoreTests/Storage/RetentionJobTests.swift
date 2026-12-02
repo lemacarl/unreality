@@ -147,7 +147,7 @@ struct RetentionJobTests {
         time.advance(by: .seconds(15 * 60))
         #expect(!FileManager.default.fileExists(atPath: youngFile.path(percentEncoded: false)))
         #expect(try repository.captures(in: everything).allSatisfy { $0.rawCaptureID == nil })
-        #expect(reports.values.allSatisfy(\.failures.isEmpty))
+        #expect(reports.values.allSatisfy { $0.failures.isEmpty })
     }
 }
 
