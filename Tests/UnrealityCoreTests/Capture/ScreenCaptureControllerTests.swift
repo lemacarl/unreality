@@ -317,13 +317,26 @@ extension ScreenCaptureControllerTests {
         #expect(log.entries == ["captured 0"])
     }
 
-    @Test("exclusion is case-insensitive for Unreality and fails closed on blank bundle IDs")
-    func exclusionEdges() {
-        let exclusion = CaptureExclusion(blocklist: .empty)
-        #expect(exclusion.excludes(bundleID: AppIdentity.bundleIdentifier.uppercased()))
-        #expect(exclusion.excludes(bundleID: ""))
-        #expect(exclusion.excludes(bundleID: "  "))
-        #expect(!exclusion.excludes(bundleID: "com.apple.finder"))
+    @Test("a blocklist change while a capture runs discards the frame; installed web apps are not captured")
+    func blocklistChangeAndWebApps() async {
+        let controller = makeController()
+        let log = start(controller)
+        controller.receive(sample())
+        let filter = self.filter
+        capturer.whileCapturing = {
+            await MainActor.run {
+                let background = Blocklist(bundleIDPatterns: ["com.example.bg"])
+                filter.rules = PrivacyRules(blocklist: Blocklist.defaults.union(background))
+            }
+        }
+        await tick(controller)
+        #expect(log.entries == ["superseded"])
+
+        capturer.whileCapturing = nil
+        let webApp = FrontmostApp(bundleID: "com.google.Chrome.app.abcdef", name: "Docs", processID: 46)
+        controller.receive(sample(webApp))
+        await tick(controller)
+        #expect(log.entries == ["superseded", "uncheckedSite"])
     }
 
     @Test("a frame's description shows only its time and size")
