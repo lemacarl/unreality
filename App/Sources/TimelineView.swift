@@ -64,10 +64,20 @@ struct TimelineView: View {
                     }
                 } header: {
                     Text("Tracked: \(Self.duration(day.trackedDuration))")
+                } footer: {
+                    if day.sessions.contains(where: { !$0.presence.isEmpty }) {
+                        Text(Self.presenceNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }
     }
+
+    /// Says what the camera markers can and cannot show (#33).
+    static let presenceNote = "Camera checks: ● someone was in view, ○ no one was. "
+        + "The person in view may not be you, and time between checks is unknown."
 
     static func duration(_ seconds: TimeInterval) -> String {
         Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
@@ -97,6 +107,9 @@ private struct TimelineEntryRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if !session.presence.isEmpty {
+                    PresenceMarkers(samples: session.presence, presentCount: session.presentCount)
+                }
             }
             .padding(.vertical, 2)
         }
@@ -108,5 +121,31 @@ private struct TimelineEntryRow: View {
         let before = session.continuesFromPreviousDay ? "… " : ""
         let after = session.continuesToNextDay ? " …" : session.isOpen ? " (ongoing)" : ""
         return "\(before)\(start) – \(end)\(after)"
+    }
+}
+
+/// One marker per camera check in a session (#33): filled when someone was
+/// in view, hollow when no one was. Shows the time and the flag only.
+private struct PresenceMarkers: View {
+    let samples: [PresenceSample]
+    let presentCount: Int
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(samples.enumerated()), id: \.offset) { _, sample in
+                Image(systemName: sample.isPresent ? "circle.fill" : "circle")
+                    .font(.system(size: 6))
+                    .help(label(sample))
+            }
+            Text("Someone in view at \(presentCount) of \(samples.count) camera checks")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func label(_ sample: PresenceSample) -> String {
+        let time = sample.sampledAt.formatted(date: .omitted, time: .shortened)
+        return sample.isPresent ? "\(time): someone in view" : "\(time): no one in view"
     }
 }
