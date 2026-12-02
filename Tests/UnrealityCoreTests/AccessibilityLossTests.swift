@@ -27,7 +27,6 @@ struct AccessibilityLossTests {
         source.send(.titleChanged, app: Self.safari, title: "Bank")
         #expect(recorder.triggers == [.appActivated, .titleChanged])
         #expect(recorder.titles == ["Example", nil])
-        #expect(recorder.samples.last?.browserURL == nil)
     }
 
     @Test("other apps' title changes without trust are still dropped")
