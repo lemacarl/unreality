@@ -3,11 +3,13 @@ import SwiftUI
 import UnrealityCore
 import UnrealityPlatform
 
-/// Popover shown from the menu-bar status item. "Settings…" opens the
-/// Settings scene (`SettingsView`).
+/// Popover shown from the menu-bar status item. "Timeline…" opens the
+/// timeline window (`TimelineView`); "Settings…" opens the Settings scene
+/// (`SettingsView`).
 struct StatusPopover: View {
     let model: AppModel
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     private var store: CaptureStateStore { model.captureState }
 
     var body: some View {
@@ -42,6 +44,15 @@ struct StatusPopover: View {
             Text(hotkeyCaption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            Button {
+                // Activate first, as for Settings below.
+                NSApplication.shared.activate()
+                openWindow(id: TimelineView.windowID)
+            } label: {
+                Label("Timeline…", systemImage: "calendar.day.timeline.left")
+                    .frame(maxWidth: .infinity)
+            }
 
             Divider()
 
