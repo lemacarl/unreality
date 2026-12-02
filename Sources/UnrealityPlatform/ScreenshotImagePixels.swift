@@ -40,12 +40,16 @@ public enum LuminanceRendering {
     }
 
     /// `image` as luminance, row-major from the top-left pixel, or `nil` if
-    /// it cannot be drawn.
-    public static func render(
-        _ image: CGImage, maxWidth: Int = LuminanceRendering.maxWidth, maxHeight: Int = LuminanceRendering.maxHeight
-    ) -> GrayscaleBitmap? {
+    /// it cannot be drawn. Never larger than ``maxWidth`` x ``maxHeight``.
+    public static func render(_ image: CGImage) -> GrayscaleBitmap? {
+        render(image, maxWidth: maxWidth, maxHeight: maxHeight)
+    }
+
+    /// Smaller limits only: larger ones are clamped to ``maxWidth`` x ``maxHeight``.
+    static func render(_ image: CGImage, maxWidth: Int, maxHeight: Int) -> GrayscaleBitmap? {
         guard let dimensions = size(
-            width: image.width, height: image.height, maxWidth: maxWidth, maxHeight: maxHeight
+            width: image.width, height: image.height, maxWidth: min(maxWidth, Self.maxWidth),
+            maxHeight: min(maxHeight, Self.maxHeight)
         ) else { return nil }
         let (width, height) = dimensions
         var pixels = [UInt8](repeating: 0, count: width * height)
@@ -54,7 +58,7 @@ public enum LuminanceRendering {
                 data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
             ) else { return false }
-            context.interpolationQuality = .medium
+            context.interpolationQuality = .high
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }

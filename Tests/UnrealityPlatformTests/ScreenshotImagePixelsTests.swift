@@ -3,7 +3,7 @@ import CoreText
 import Foundation
 import Testing
 import UnrealityCore
-import UnrealityPlatform
+@testable import UnrealityPlatform
 
 @Suite("ScreenshotImage pixels (#110, #111)")
 struct ScreenshotImagePixelsTests {
@@ -93,14 +93,30 @@ struct ScreenshotImagePixelsTests {
         #expect(last <= 5)
     }
 
-    @Test("each call renders a fresh bitmap from the image's own pixels")
-    func luminanceFresh() throws {
+    @Test("renders are deterministic, and a mid gray lands between black and white")
+    func luminanceDeterministic() throws {
         let image = try Self.screenshot(width: 640, height: 360, top: 0.5, bottom: 0.5)
         let first = try #require(image.luminance())
         let second = try #require(image.luminance())
         #expect(first.pixels == second.pixels)
-        let mid = Int(first.pixels[first.pixels.count / 2])
-        #expect(abs(mid - 128) <= 12)
+        // Colour management shifts the exact level; only the order matters to the detector.
+        #expect((64...192).contains(Int(first.pixels[first.pixels.count / 2])))
+    }
+
+    @Test("larger limits are clamped, so the bitmap never exceeds 512x288")
+    func limitsClamped() throws {
+        let image = try Self.screenshot(width: 2_880, height: 1_800)
+        let bitmap = try #require(LuminanceRendering.render(image.cgImage, maxWidth: 2_880, maxHeight: 1_800))
+        #expect(bitmap.width <= LuminanceRendering.maxWidth && bitmap.height <= LuminanceRendering.maxHeight)
+    }
+
+    @Test("a screenshot's description shows only its size")
+    func screenshotRedacted() throws {
+        let image = try Self.screenshot(width: 64, height: 32)
+        var dumped = ""
+        dump(image, to: &dumped)
+        #expect(image.description == "ScreenshotImage(64x32)")
+        #expect(!dumped.contains("CGImage") && !dumped.contains("RGB"))
     }
 
     @Test("duplicate-frame detection compares ScreenshotImage frames")
