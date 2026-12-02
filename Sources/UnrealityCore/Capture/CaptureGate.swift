@@ -33,10 +33,29 @@ public protocol ScreenLockSource: Sendable {
     func isScreenLocked() -> Bool
 }
 
+/// Locked when any of its sources says so (#119): independent lock signals
+/// are ORed, so a signal that a macOS release drops or renames cannot alone
+/// let a locked screen through. Also used for conditions that block capture
+/// like a lock: the display asleep, a screen saver running.
+public struct AnyScreenLockSource: ScreenLockSource {
+    private let sources: [any ScreenLockSource]
+
+    public init(_ sources: [any ScreenLockSource]) {
+        self.sources = sources
+    }
+
+    /// Asks every source in order and stops at the first that reports locked.
+    public func isScreenLocked() -> Bool {
+        sources.contains { $0.isScreenLocked() }
+    }
+}
+
 /// Decides, on every tick of ``ScreenCaptureController``, whether the
 /// system state allows a screenshot at all (#28). Checked before the
 /// activity rules and again when a capture returns. In order:
-/// 1. Screen locked or session not on screen: ``ScreenCaptureSkipReason/screenLocked``.
+/// 1. Screen locked or session not on screen (in the app also the display
+///    asleep or a screen saver running, through ``AnyScreenLockSource``):
+///    ``ScreenCaptureSkipReason/screenLocked``.
 /// 2. No keyboard, mouse or trackpad input for the idle threshold
 ///    (`AppSettings.idleThresholdMinutes`, read on every tick, the same
 ///    threshold as idle detection): ``ScreenCaptureSkipReason/idle``. A
