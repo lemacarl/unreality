@@ -75,6 +75,19 @@ Frontmost app and focused window title (#17). Protocols and fakes in UnrealityCo
 - Tests (`DuplicateFrameDetectorTests`): fixture screens drawn in code (no real screenshots) for identical frames, a blinking cursor and a menu-bar clock (skipped), a new window and scrolling (kept), changes accumulating word by word, the inclusive tolerance boundary, the live setting and its clamp, luminance noise, size changes, unreadable images, reset, a downscaled rendering matching the full one, odd sizes and padded rows, bitmap validation and redaction.
 - Tests (`ScreenCaptureControllerTests`, fake clock and capturer): interval, gating on samples and boundaries, browsers without a checked site, apps and sites excluded while frontmost, pause/resume and stale ticks, exclusion from live rules and its edge cases, permission missing and revoked (never prompting), failures, superseded (signal, boundary, pause, restart) and overlapping captures, stop.
 
+### OCR (#25)
+`Sources/UnrealityCore/Capture/OCRService.swift`, `FrameText.swift`; `Sources/UnrealityPlatform/VisionOCRService.swift`.
+
+| Protocol (core) | Real (platform) | Fake (core) |
+|---|---|---|
+| `OCRService` (`Sendable`): `recognizeText(in: any CapturedImage) async throws(OCRError) -> OCRResult`; on device only, stores and sends nothing | `VisionOCRService`: `VNRecognizeTextRequest`, `.fast` level and no language correction by default, run on one serial background queue (not cancellable; `revision` not pinned, so output can change across macOS versions); reads images that conform to `CGImageBacked` (platform), and throws `.unsupportedImage` for any other | `FakeOCRService`: settable `result`, `nextError` (once), records each image's size |
+
+- **`OCRResult`** is a list of `OCRLine`s (text, confidence 0...1, `OCRBox` normalised with a bottom-left origin, as Vision reports it). **`OCRError`**: `unsupportedImage` or `failed(domain:code:)`, never text.
+- **`FrameTextRecognizer`** turns a `.captured(frame, during: sample)` outcome into **`FrameText`**: capture time and bundle ID from the (already filtered) sample (no display name, title or URL), and the trimmed lines, dropping blank ones and those below `minimumConfidence` (default 0). It is what #26 stores; wiring it to the controller is part of capture wiring.
+- `OCRLine`, `OCRResult` and `FrameText` never show their text in `description`, `debugDescription` or `dump`.
+- The ScreenCaptureKit capturer's image type conforms to `CGImageBacked` once both have landed.
+- Tests: `OCRTests` (fake, redaction, attribution, cleaning, errors, and fake capturer -> controller -> recognizer), `VisionOCRServiceTests` (Core Text-rendered text recognised at both levels, blank image, unsupported image).
+
 ## Repository layout
 | Path | Contents |
 |---|---|
