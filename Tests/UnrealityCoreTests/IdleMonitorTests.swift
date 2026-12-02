@@ -128,15 +128,16 @@ struct IdleMonitorTests {
         #expect(clock.pendingCount == 1)
     }
 
-    @Test("a poll from a stopped run reports nothing, so nothing arrives after stop() returns")
+    @Test("a poll from an earlier run reports nothing to the current run")
     func stalePoll() throws {
         let scheduler = ManualScheduler()
         let monitor = IdleMonitor(source: source, clock: clock, scheduler: scheduler, settings: settings)
         monitor.start(recorder.record)
-        let poll = try #require(scheduler.last)
+        let oldPoll = try #require(scheduler.last)
         clock.advance(by: .seconds(120))
         monitor.stop()
-        poll() // was in flight when stop() ran
+        monitor.start(recorder.record)
+        oldPoll() // was in flight when stop() ran
         #expect(recorder.transitions.isEmpty)
         #expect(!monitor.isIdle)
     }
@@ -171,6 +172,26 @@ struct IdleMonitorTests {
         clock.advance(by: .seconds(5))
         poll()
         #expect(recorder.transitions == ["started 10", "ended 600"])
+    }
+
+    @Test("a handler that stops the monitor on a caught-up start still gets the end")
+    func missedPollsReentrantStop() throws {
+        let scheduler = ManualScheduler()
+        let monitor = IdleMonitor(source: source, clock: clock, scheduler: scheduler, settings: settings)
+        let recorder = recorder
+        monitor.start { [weak monitor] transition in
+            recorder.record(transition)
+            if case .started = transition { monitor?.stop() }
+        }
+        let poll = try #require(scheduler.last)
+        clock.advance(by: .seconds(10))
+        source.input()
+        poll()
+        clock.advance(by: .seconds(590))
+        source.input()
+        poll()
+        #expect(recorder.transitions == ["started 10", "ended 600"])
+        #expect(!monitor.isIdle)
     }
 
     @Test("an unusable reading is ignored; a negative one counts as input now")

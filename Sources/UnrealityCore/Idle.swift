@@ -58,12 +58,18 @@ public enum IdleTransition: Sendable, Equatable {
 /// the scheduler's thread, or on the caller's for the report from `stop()`;
 /// give a main-queue scheduler and call `stop()` on the main actor for a
 /// main-actor consumer. The handler may call `start` or `stop`, but must
-/// not wait on another thread that does.
+/// not wait on another thread that calls them or `isIdle`; and while it
+/// runs, those calls on other threads wait, so keep it short.
 ///
-/// Missed polls (the Mac slept, or the process was suspended) are caught
-/// up: if the last input moved forward by at least the threshold since the
-/// previous poll without a poll seeing idle, the gap is reported as idle
-/// (`.started` at the previous last input, then `.ended`).
+/// Missed polls are caught up: if the last input moved forward by at least
+/// the threshold since the previous poll without a poll seeing idle (the
+/// Mac slept), the gap is reported as idle (`.started` at the previous last
+/// input, then `.ended`). This cannot tell sleep from a process that did not
+/// run while the user worked (a debugger stop, long App Nap deferral) or a
+/// forward clock step; those err towards idle. Activity reported between
+/// waking and the next poll moves the idle start to it (the aggregator
+/// never goes back in time), so capture wiring still needs sleep and wake
+/// boundaries.
 ///
 /// The monitor does not know about pause or exclusions. That is enforced
 /// downstream: `SpanAggregator` stores no idle time for paused, stopped or
@@ -142,11 +148,15 @@ public final class IdleMonitor: @unchecked Sendable {
             let since = max(seconds, 0)
             let lastInput = clock.now().addingTimeInterval(-since)
             let threshold = TimeInterval(settings.value(for: AppSettings.idleThresholdMinutes) * 60)
-            defer { previousInput = lastInput }
+            defer { if run == generation { previousInput = lastInput } }
             if idleSince == nil, let previousInput, lastInput.timeIntervalSince(previousInput) >= threshold {
-                // No poll ran through a gap of at least the threshold: report it as idle.
+                // No poll ran through a gap of at least the threshold: report it as an idle
+                // episode, so a handler that stops the monitor on `.started` still gets `.ended`.
+                idleSince = previousInput
                 handler(.started(previousInput))
-                if run == generation { handler(.ended(lastInput)) }
+                guard run == generation else { return }
+                idleSince = nil
+                handler(.ended(lastInput))
                 return
             }
             if let idleSince {
