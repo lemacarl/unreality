@@ -26,7 +26,8 @@ public enum ScreenCaptureError: Error, Sendable, Equatable {
 /// Fails closed: an app without a bundle ID cannot be matched against the
 /// blocklist and is always left out, as is Unreality itself (its Timeline
 /// and Settings windows).
-public struct CaptureExclusion: Sendable, Equatable {
+public struct CaptureExclusion: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible,
+    CustomReflectable {
     public var blocklist: Blocklist
     /// Always left out, whatever the blocklist says.
     public var alwaysExcludedBundleIDs: Set<String>
@@ -37,13 +38,23 @@ public struct CaptureExclusion: Sendable, Equatable {
     }
 
     /// Whether every window of the app with this bundle ID (`nil` or empty
-    /// for none) must be left out of the capture.
+    /// for none) must be left out of the capture. Whitespace around it is
+    /// ignored; a blank ID counts as none.
     public func excludes(bundleID: String?) -> Bool {
-        guard let bundleID, !bundleID.isEmpty else { return true }
+        guard let bundleID = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines), !bundleID.isEmpty else {
+            return true
+        }
         let lowered = bundleID.lowercased()
         if alwaysExcludedBundleIDs.contains(where: { $0.lowercased() == lowered }) { return true }
         return blocklist.excludes(bundleID: bundleID)
     }
+
+    /// The user's blocklist is private too; only its size is shown.
+    public var description: String {
+        "CaptureExclusion(\(blocklist.bundleIDs.count + blocklist.bundleIDPrefixes.count) app entries)"
+    }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
 }
 
 /// A captured screen image. The platform layer wraps its native image type;

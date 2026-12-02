@@ -22,9 +22,17 @@ struct ScreenCaptureControllerTests {
         )
     }
 
-    private func sample() -> ActivitySignal {
-        .sample(ActivitySample(timestamp: time.now(), trigger: .appActivated, app: Self.finder, windowTitle: nil))
+    private func sample(
+        _ app: FrontmostApp = ScreenCaptureControllerTests.finder, title: String? = nil, url: BrowserURLReading? = nil
+    ) -> ActivitySignal {
+        .sample(ActivitySample(
+            timestamp: time.now(), trigger: .appActivated, app: app, windowTitle: title, browserURL: url
+        ))
     }
+
+    private static let safari = FrontmostApp(bundleID: "com.apple.Safari", name: "Safari", processID: 43)
+    private static let chrome = FrontmostApp(bundleID: "com.google.Chrome", name: "Chrome", processID: 44)
+    private static let firefox = FrontmostApp(bundleID: "org.mozilla.firefox", name: "Firefox", processID: 45)
 
     private func boundary() -> ActivitySignal {
         .boundary(ActivityBoundary(timestamp: time.now()))
@@ -212,6 +220,109 @@ struct ScreenCaptureControllerTests {
         #expect(capturer.captures.count == 1)
     }
 
+    @Test("a known browser is captured only with a checked site; private windows and unread URLs fail closed")
+    func browsersFailClosed() async {
+        let controller = makeController()
+        let log = start(controller)
+        controller.receive(sample(Self.chrome, url: .unreadable(.privateWindow)))
+        await tick(controller)
+        controller.receive(sample(Self.safari, title: nil, url: nil)) // no Accessibility: URL withheld
+        await tick(controller)
+        controller.receive(sample(Self.firefox, url: .unreadable(.unsupportedBrowser)))
+        await tick(controller)
+        controller.receive(sample(Self.chrome, url: .unreadable(.automationNotDetermined)))
+        await tick(controller)
+        #expect(log.entries == ["uncheckedSite", "uncheckedSite", "uncheckedSite", "uncheckedSite"])
+        #expect(capturer.captures.isEmpty)
+
+        controller.receive(sample(Self.safari, title: "Example", url: .url("https://example.com/page?q=1")))
+        await tick(controller)
+        #expect(log.entries.last == "captured 150")
+        #expect(log.apps == ["com.apple.Safari"])
+    }
+
+    @Test("an app or site excluded while frontmost stops capture at the next tick")
+    func excludedWhileFrontmost() async {
+        let controller = makeController()
+        let log = start(controller)
+        controller.receive(sample(Self.safari, title: "Example", url: .url("https://example.com/")))
+        await tick(controller)
+        filter.rules = PrivacyRules(blocklist: Blocklist.defaults.union(Blocklist(domains: ["example.com"])))
+        await tick(controller)
+        controller.receive(sample())
+        await tick(controller)
+        filter.rules = PrivacyRules(
+            blocklist: Blocklist.defaults.union(Blocklist(bundleIDPatterns: ["com.apple.finder"]))
+        )
+        await tick(controller)
+        #expect(log.entries == ["captured 30", "noTrackedActivity", "captured 90", "noTrackedActivity"])
+        #expect(capturer.captures.count == 2)
+    }
+
+    @Test("a boundary mid-capture (an excluded site came to the front) discards the frame")
+    func boundaryMidCapture() async {
+        let controller = makeController()
+        let log = start(controller)
+        controller.receive(sample())
+        let next = boundary()
+        capturer.whileCapturing = { await MainActor.run { controller.receive(next) } }
+        await tick(controller)
+        #expect(log.entries == ["superseded"])
+    }
+
+    @Test("start again replaces the sink; restart during a capture discards that capture")
+    func restart() async {
+        let controller = makeController()
+        let first = start(controller)
+        let second = start(controller)
+        controller.receive(sample())
+        await tick(controller)
+        #expect(first.entries.isEmpty)
+        #expect(second.entries == ["captured 30"])
+
+        let third = OutcomeLog()
+        let next = sample()
+        capturer.whileCapturing = {
+            await MainActor.run {
+                controller.stop()
+                controller.start { third.record($0) }
+                controller.receive(next)
+            }
+        }
+        await tick(controller)
+        #expect(second.entries == ["captured 30"])
+        #expect(third.entries == ["superseded"])
+    }
+
+    @Test("a tick from a cancelled timer does nothing")
+    func staleTick() async {
+        let scheduler = ManualScheduler()
+        let controller = ScreenCaptureController(
+            capturer: capturer, captureState: state, filter: filter, scheduler: scheduler
+        )
+        let log = start(controller)
+        controller.receive(sample())
+        state.pause()
+        state.resume()
+        controller.receive(sample())
+        #expect(scheduler.actions.count == 2)
+        scheduler.actions[0]()
+        await controller.waitForCapture()
+        #expect(log.entries.isEmpty)
+        scheduler.actions[1]()
+        await controller.waitForCapture()
+        #expect(log.entries == ["captured 0"])
+    }
+
+    @Test("exclusion is case-insensitive for Unreality and fails closed on blank bundle IDs")
+    func exclusionEdges() {
+        let exclusion = CaptureExclusion(blocklist: .empty)
+        #expect(exclusion.excludes(bundleID: AppIdentity.bundleIdentifier.uppercased()))
+        #expect(exclusion.excludes(bundleID: ""))
+        #expect(exclusion.excludes(bundleID: "  "))
+        #expect(!exclusion.excludes(bundleID: "com.apple.finder"))
+    }
+
     @Test("a frame's description shows only its time and size")
     func frameDescription() {
         let frame = CapturedFrame(
@@ -229,11 +340,27 @@ struct ScreenCaptureControllerTests {
 @MainActor
 private final class OutcomeLog {
     private(set) var entries: [String] = []
+    /// Bundle ID of the sample each captured frame was taken during.
+    private(set) var apps: [String?] = []
 
     func record(_ outcome: ScreenCaptureOutcome) {
         switch outcome {
-        case let .captured(frame): entries.append("captured \(Int(frame.capturedAt.timeIntervalSinceReferenceDate))")
+        case let .captured(frame, during):
+            entries.append("captured \(Int(frame.capturedAt.timeIntervalSinceReferenceDate))")
+            apps.append(during.app.bundleID)
         case let .skipped(reason): entries.append(reason.rawValue)
         }
+    }
+}
+
+/// Keeps scheduled actions so a test can run an old timer's tick by hand.
+private final class ManualScheduler: Scheduler, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [@Sendable () -> Void] = []
+    var actions: [@Sendable () -> Void] { lock.withLock { stored } }
+    func schedule(after delay: Duration, repeating interval: Duration?,
+                  _ action: @escaping @Sendable () -> Void) -> ScheduledWork {
+        lock.withLock { stored.append(action) }
+        return ScheduledWork {}
     }
 }
