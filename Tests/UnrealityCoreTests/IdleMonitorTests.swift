@@ -26,10 +26,10 @@ private struct FixedIdleSource: IdleSource {
 
 @Suite("IdleMonitor")
 struct IdleMonitorTests {
-    let clock = FakeTime()
-    let settings = InMemorySettingsStore()
-    let source: FakeIdleSource
-    let recorder = TransitionRecorder()
+    private let clock = FakeTime()
+    private let settings = InMemorySettingsStore()
+    private let source: FakeIdleSource
+    private let recorder = TransitionRecorder()
 
     init() {
         source = FakeIdleSource(clock: clock)

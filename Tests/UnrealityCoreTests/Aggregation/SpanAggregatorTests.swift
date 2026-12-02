@@ -221,6 +221,17 @@ struct SpanAggregatorTests {
         ], endingAt: 120) == ["+s 0", "app com.a 0-10", "-s 10", "+s 115", "app com.a 115-120", "-s 120"])
     }
 
+    @Test("idle dated before an excluded-app boundary opens nothing; a later tracked app without input counts as idle")
+    func idleAcrossExcludedApp() {
+        // The monitor dates idle to the last input, which can be before the boundary.
+        #expect(Fixture.run([
+            Fixture.sample("com.a", at: 0), Fixture.boundary(at: 50), Fixture.idleStarted(at: 20),
+            Fixture.sample("com.b", at: 200), Fixture.idleEnded(at: 300)
+        ], endingAt: 310) == [
+            "+s 0", "app com.a 0-50", "-s 50", "idle 200-300", "+s 300", "app com.b 300-310", "-s 310"
+        ])
+    }
+
     @Test("pause and resume: the paused time is attributed to nothing")
     func pauseResume() {
         #expect(Fixture.run([

@@ -6,7 +6,8 @@ import UnrealityCore
 /// (keyboard, mouse, trackpad) in the HID system state, from
 /// `CGEventSource.secondsSinceLastEventType`. It reads a duration only, never
 /// event contents, so it needs no Input Monitoring or Accessibility
-/// permission. Synthetic events posted by other apps do not count as input.
+/// permission. Events posted at the HID level by other software (mouse
+/// jigglers, remote-control tools) may count as input.
 public struct CGEventSourceIdleSource: IdleSource {
     /// `kCGAnyInputEventType` (all bits set): any input event type. Imported
     /// C enums accept any raw value, so the fallback is never used.
