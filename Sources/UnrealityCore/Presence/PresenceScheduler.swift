@@ -295,7 +295,7 @@ public final class PresenceScheduler {
             } catch {
                 result = .failure(error)
             }
-            self?.finish(result, started: started)
+            finish(result, started: started)
         }
     }
 
