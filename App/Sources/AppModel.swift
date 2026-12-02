@@ -17,6 +17,8 @@ final class AppModel {
     /// Launch at login. macOS (`SMAppService`) holds the state; it is never
     /// registered without the user turning it on in Settings.
     let launchAtLogin: LaunchAtLoginModel
+    /// Brings the settings window to the front of other apps (#66).
+    let settingsWindow: SettingsWindowPresenter
     /// The app's single privacy filter (its rules are the user's current
     /// exclusions). Capture wiring must use this same instance.
     let privacyFilter = PrivacyFilter()
@@ -34,12 +36,16 @@ final class AppModel {
         hotkeys: any HotkeyRegistrar = CarbonHotkeyRegistrar(),
         settingsStore: any SettingsStore = UserDefaultsSettingsStore(),
         loginItems: any LoginItemService = SMAppServiceLoginItemService(),
+        activation: AppKitAppActivation = AppKitAppActivation(),
         timelineReader: any TimelineReader = RepositoryTimelineReader {
             try DatabaseManager.open(in: DatabaseManager.defaultDirectory()).activityRepository()
         }
     ) {
         settings = SettingsModel(store: settingsStore)
         launchAtLogin = LaunchAtLoginModel(service: loginItems)
+        let settingsWindow = SettingsWindowPresenter(activation: activation)
+        activation.onSettingsWindowClose = { [weak settingsWindow] in settingsWindow?.windowDidClose() }
+        self.settingsWindow = settingsWindow
         timeline = TimelineModel(reader: timelineReader, clock: SystemClock(), privacyFilter: privacyFilter)
         pauseHotkeyController = PauseHotkeyController(store: captureState, registrar: hotkeys, hotkey: pauseHotkey)
     }
