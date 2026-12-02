@@ -88,9 +88,47 @@ struct AccessibilityLossTests {
         harness.coordinator.refreshAccessibilityTrust()
         #expect(harness.source.startCount == 2, "no restart without a change")
     }
+
+    @Test("a loss the source's own title check saw first still restarts the source on the next re-check")
+    func lossSeenBySourceFirst() {
+        let harness = Harness()
+        let recorder = Recorder()
+        harness.coordinator.start(recorder.record)
+        harness.trust.state = .notTrusted
+        harness.source.setTitle("Bank") // the policy check updates the published state and sends nothing
+        #expect(harness.coordinator.accessibilityTrust == .notTrusted)
+        #expect(recorder.triggers == [.snapshot])
+        harness.coordinator.refreshAccessibilityTrust()
+        #expect(harness.source.startCount == 2)
+        #expect(recorder.titles == ["Downloads", nil])
+    }
+
+    @Test("an excluded browser's title change without trust ends tracked activity with a boundary")
+    func excludedBrowserWithoutTrust() {
+        let source = UnrulySource()
+        let trust = FakeAccessibilityTrust(state: .notTrusted)
+        let coordinator = ActivityCoordinator(
+            source: source, captureState: CaptureStateStore(), trust: trust, filter: StubFilter.dropping(Self.safari),
+            clock: FakeTime()
+        )
+        var signals: [String] = []
+        coordinator.startSignals { signal in
+            if case .boundary = signal { signals.append("boundary") } else { signals.append("sample") }
+        }
+        source.send(.titleChanged, app: Self.safari, title: "Bank")
+        #expect(signals == ["boundary"])
+    }
 }
 
 @MainActor
 private final class ReasonLog {
     var entries: [String] = []
+}
+
+extension StubFilter {
+    static func dropping(_ app: FrontmostApp) -> StubFilter {
+        let filter = StubFilter()
+        filter.dropped = [app.bundleID ?? ""]
+        return filter
+    }
 }

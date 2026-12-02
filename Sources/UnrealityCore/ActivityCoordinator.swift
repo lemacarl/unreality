@@ -56,6 +56,10 @@ public final class ActivityCoordinator {
     @ObservationIgnored private let clock: any WallClock
     @ObservationIgnored private var sink: (@MainActor (ActivitySignal) -> Void)?
     @ObservationIgnored private var subscription: CaptureStateSubscription?
+    /// Whether trust was granted when the source last started. A restart is
+    /// decided against this, not the published state, which the source's own
+    /// title-policy checks update in between (#108).
+    @ObservationIgnored private var sourceStartedTrusted = false
 
     private static let ownProcessID = ProcessInfo.processInfo.processIdentifier
 
@@ -124,9 +128,8 @@ public final class ActivityCoordinator {
     /// at the next app switch; on a loss, the snapshot is app-only, so a
     /// browser in front stops being screenshotted at once (#108).
     public func refreshAccessibilityTrust() {
-        let previous = accessibilityTrust
         updateTrust()
-        if (previous == .trusted) != (accessibilityTrust == .trusted), isActive, !captureState.isPaused {
+        if (accessibilityTrust == .trusted) != sourceStartedTrusted, isActive, !captureState.isPaused {
             startSource()
         }
     }
@@ -148,6 +151,8 @@ public final class ActivityCoordinator {
     }
 
     private func startSource() {
+        updateTrust()
+        sourceStartedTrusted = accessibilityTrust == .trusted
         source.start(
             windowTitlePolicy: { [weak self] app in self?.mayReadTitle(of: app) ?? false },
             handler: { [weak self] sample in self?.receive(sample) }
