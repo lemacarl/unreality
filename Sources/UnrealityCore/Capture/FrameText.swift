@@ -1,10 +1,10 @@
 import Foundation
 
 /// The text recognised in one screenshot, with when it was taken and the
-/// bundle ID of the app that was frontmost (#25). No display name, window
-/// title or URL is attached, matching what activity storage keeps. This is what capture storage (#26) keeps;
-/// the image itself is not part of it. `description` and `dump` never show
-/// the text.
+/// bundle ID of the app that was frontmost (#25). This is what capture
+/// storage (#26) keeps. No display name, window title or URL is attached,
+/// matching what activity storage keeps, and the image is not part of it.
+/// `description` and `dump` never show the text.
 public struct FrameText: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible,
     CustomReflectable {
     /// When the screenshot was taken.
@@ -38,13 +38,14 @@ public struct FrameText: Sendable, Equatable, CustomStringConvertible, CustomDeb
 /// ``minimumConfidence`` are dropped. Nothing is stored or sent.
 public struct FrameTextRecognizer: Sendable {
     public let service: any OCRService
-    /// Lines the service is less confident about than this (0...1) are
-    /// dropped. 0 keeps every non-blank line.
+    /// Lines the service is less confident about than this are dropped.
+    /// 0 keeps every non-blank line. Clamped to 0...1.
     public let minimumConfidence: Double
 
     public init(service: any OCRService, minimumConfidence: Double = 0) {
         self.service = service
-        self.minimumConfidence = minimumConfidence
+        let clamped = min(max(minimumConfidence, 0), 1)
+        self.minimumConfidence = clamped.isNaN ? 0 : clamped
     }
 
     public func recognize(

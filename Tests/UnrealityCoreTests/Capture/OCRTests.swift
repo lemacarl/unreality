@@ -72,6 +72,9 @@ struct OCRTests {
         #expect(text.lines.map(\.text) == ["kept", "edge"])
         let everything = try await FrameTextRecognizer(service: fake).recognize(Self.frame(), during: Self.sample())
         #expect(everything.lines.map(\.text) == ["kept", "unsure", "edge"])
+        #expect(FrameTextRecognizer(service: fake, minimumConfidence: 3).minimumConfidence == 1)
+        #expect(FrameTextRecognizer(service: fake, minimumConfidence: -1).minimumConfidence == 0)
+        #expect(FrameTextRecognizer(service: fake, minimumConfidence: .nan).minimumConfidence == 0)
     }
 
     @Test("errors pass through and no text is produced")
