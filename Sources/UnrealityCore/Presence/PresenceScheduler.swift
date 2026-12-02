@@ -18,7 +18,7 @@ public struct SystemRandomSource: RandomSource {
 /// `0..<1`.
 public final class FakeRandomSource: RandomSource, @unchecked Sendable {
     private let lock = NSLock()
-    /// Guarded by `lock`.
+    // Both guarded by `lock`.
     private var queue: [Double]
     private var last = 0.5
 
@@ -36,7 +36,9 @@ public final class FakeRandomSource: RandomSource, @unchecked Sendable {
 
 /// Whether another app is using a camera right now (for example a video
 /// call). Read before every presence check, never prompts and never opens
-/// the camera. The AVFoundation implementation comes with #31.
+/// the camera. The AVFoundation implementation comes with #31; it must
+/// report true when any camera (built-in, external or Continuity) is in use
+/// by another app, and also when it cannot tell.
 public protocol CameraUsageSource: Sendable {
     func isCameraInUseByAnotherApplication() -> Bool
 }
@@ -84,7 +86,9 @@ public enum PresenceSkipReason: String, Sendable, Equatable, CaseIterable {
     case superseded
 }
 
-/// What ``PresenceScheduler`` reports on every tick.
+/// What ``PresenceScheduler`` reports on every tick. Do not log a
+/// `sampled` outcome: like the detector, consumers keep presence results
+/// out of logs.
 public enum PresenceOutcome: Sendable, Equatable {
     case sampled(PresenceSample)
     case skipped(PresenceSkipReason)
@@ -111,9 +115,13 @@ public enum PresenceOutcome: Sendable, Equatable {
 ///   Power Mode or low battery.
 /// - Not without camera permission (read without prompting; this type
 ///   never requests it) or while another app uses the camera.
-/// - One check at a time. Pause, stop or a boundary cancels a check in
-///   progress; its result is discarded (reported as `superseded`, or not at
-///   all after stop), as is a result that returns while a gate is closed.
+/// - One check at a time. The gates are checked again just before the
+///   detector is called. Pause, stop or a boundary cancels a check in
+///   progress; its result is discarded (reported as `superseded`; after
+///   stop, to nobody, or as `superseded` to the sink of a later `start`). A
+///   lock, idle, low power or blocklist change during a check does not cut
+///   it short, but its result is discarded too (reported with that gate's
+///   reason).
 @MainActor
 public final class PresenceScheduler {
     public static let defaultInterval: Duration = .seconds(300)
@@ -178,8 +186,8 @@ public final class PresenceScheduler {
         if !captureState.isPaused { scheduleNext() }
     }
 
-    /// Stops the timer and cancels a check in progress; nothing is delivered
-    /// afterwards.
+    /// Stops the timer and cancels a check in progress; its result is never
+    /// delivered (a later `start` gets at most `superseded` for it).
     public func stop() {
         guard isActive else { return }
         isActive = false
@@ -189,7 +197,10 @@ public final class PresenceScheduler {
         endTracking()
     }
 
-    /// Takes the coordinator's signals (`ActivityCoordinator.startSignals`).
+    /// Takes the coordinator's signals: the output of
+    /// `ActivityCoordinator.startSignals` unchanged, boundaries included,
+    /// on the main actor. Without boundaries the latest allowed sample would
+    /// stay current while an excluded app is frontmost.
     public func receive(_ signal: ActivitySignal) {
         switch signal {
         case let .sample(sample): latest = sample
@@ -206,7 +217,8 @@ public final class PresenceScheduler {
     }
 
     /// Draws the delay before a tick: ``interval`` scaled by a random factor
-    /// in `1 - jitter ..< 1 + jitter`, to the millisecond.
+    /// in `1 - jitter ..< 1 + jitter`, to the millisecond. Each call uses up
+    /// a random draw.
     public func nextDelay() -> Duration {
         let seconds = interval.timeInterval * (1 + jitter * (2 * random.nextUnit() - 1))
         return .milliseconds(Int64((seconds * 1000).rounded()))
@@ -251,6 +263,8 @@ public final class PresenceScheduler {
             switch reason {
             case .screenLocked: return .screenLocked
             case .idle: return .idle
+            case .lowPower: return .lowPower
+            // Any other gate reason still blocks (fail closed).
             default: return .lowPower
             }
         }
@@ -269,6 +283,12 @@ public final class PresenceScheduler {
         let started = generation
         let detector = detector
         inFlight = Task { [weak self] in
+            // The task only starts after this turn: re-check, so a pause, stop or
+            // boundary in between never opens the camera.
+            guard let self, !Task.isCancelled, self.mayStillCheck(started) else {
+                self?.finish(.failure(.cameraUnavailable), started: started)
+                return
+            }
             let result: Result<PresenceSample, FaceDetectionError>
             do throws(FaceDetectionError) {
                 result = .success(try await detector.detectPresence())
@@ -279,12 +299,16 @@ public final class PresenceScheduler {
         }
     }
 
+    private func mayStillCheck(_ started: Int) -> Bool {
+        started == generation && isActive && !captureState.isPaused && blockingReason() == nil
+    }
+
     private func finish(_ result: Result<PresenceSample, FaceDetectionError>, started: Int) {
         inFlight = nil
         guard isActive, let sink else { return }
-        guard started == generation, !captureState.isPaused, blockingReason() == nil else {
-            return sink(.skipped(.superseded))
-        }
+        guard started == generation, !captureState.isPaused else { return sink(.skipped(.superseded)) }
+        // The screen locked, the user went idle, power dropped or the app became excluded meanwhile.
+        if let reason = blockingReason() { return sink(.skipped(reason)) }
         switch result {
         case let .success(sample): sink(.sampled(sample))
         case let .failure(error): sink(.failed(error))

@@ -10,6 +10,7 @@ struct PresenceSchedulerTests {
     private let filter = PrivacyFilter()
     private let lock = FakeScreenLockSource()
     private let cameraUsage = FakeCameraUsageSource()
+    private let power = FakePowerSource()
     private let detector: FakeFaceDetector
     private let idle: FakeIdleSource
     private let settings = InMemorySettingsStore()
@@ -23,7 +24,7 @@ struct PresenceSchedulerTests {
     private static let safari = FrontmostApp(bundleID: "com.apple.Safari", name: "Safari", processID: 43)
 
     private func makeScheduler(random: [Double] = []) -> PresenceScheduler {
-        let gate = CaptureGate(power: FakePowerSource(), lock: lock, idle: idle, settings: settings)
+        let gate = CaptureGate(power: power, lock: lock, idle: idle, settings: settings)
         return PresenceScheduler(
             detector: detector, cameraUsage: cameraUsage, captureState: state, filter: filter, gate: gate,
             scheduler: time, random: FakeRandomSource(random)
@@ -116,9 +117,14 @@ struct PresenceSchedulerTests {
         cameraUsage.inUse = true
         await tick(scheduler)
         cameraUsage.inUse = false
+        power.state = PowerState(isOnBattery: false, batteryLevel: nil, isLowPowerModeEnabled: true)
         await tick(scheduler)
-        #expect(log.entries == ["screenLocked", "idle", "permissionNotGranted", "cameraInUse", "present 1500"])
-        #expect(detector.cameraOpenings == [at(1500)])
+        power.state = .externalPower
+        await tick(scheduler)
+        #expect(log.entries == [
+            "screenLocked", "idle", "permissionNotGranted", "cameraInUse", "lowPower", "present 1800",
+        ])
+        #expect(detector.cameraOpenings == [at(1800)])
         #expect(detector.permissionRequests == 0)
     }
 
@@ -154,8 +160,35 @@ struct PresenceSchedulerTests {
         detector.whileDetecting = { [lock] in lock.isLocked = true }
         scheduler.receive(sample())
         await tick(scheduler)
-        #expect(log.entries == ["superseded", "superseded", "superseded"])
+        #expect(log.entries == ["superseded", "superseded", "screenLocked"])
         #expect(detector.cameraOpenings.count == 3)
+    }
+
+    @Test("a pause, stop or boundary right after the tick never opens the camera")
+    func noOpeningAfterTickBeforeCheck() async {
+        for change in 0..<3 {
+            let detector = FakeFaceDetector(clock: time)
+            let gate = CaptureGate(power: FakePowerSource(), lock: lock, idle: idle, settings: settings)
+            let scheduler = PresenceScheduler(
+                detector: detector, cameraUsage: cameraUsage, captureState: state, filter: filter, gate: gate,
+                scheduler: time, random: FakeRandomSource()
+            )
+            state.resume()
+            let log = start(scheduler)
+            scheduler.receive(sample())
+            time.advance(by: .seconds(299))
+            idle.input()
+            time.advance(by: .seconds(1))
+            switch change {
+            case 0: state.pause()
+            case 1: scheduler.stop()
+            default: scheduler.receive(boundary())
+            }
+            await scheduler.waitForCheck()
+            #expect(detector.cameraOpenings.isEmpty)
+            #expect(log.entries == (change == 1 ? [] : ["superseded"]))
+            scheduler.stop()
+        }
     }
 
     @Test("stop during a check delivers nothing and cancels the timer")
@@ -193,7 +226,7 @@ struct PresenceSchedulerTests {
         await tick(scheduler)
         detector.isPresent = false
         await tick(scheduler)
-        #expect(log.entries == ["failed", "absent 600"])
+        #expect(log.entries == ["failed noCamera", "absent 600"])
     }
 }
 
@@ -207,7 +240,7 @@ private final class PresenceLog {
             let seconds = Int(sample.sampledAt.timeIntervalSinceReferenceDate)
             entries.append("\(sample.isPresent ? "present" : "absent") \(seconds)")
         case let .skipped(reason): entries.append(reason.rawValue)
-        case .failed: entries.append("failed")
+        case let .failed(error): entries.append("failed \(error)")
         }
     }
 }
