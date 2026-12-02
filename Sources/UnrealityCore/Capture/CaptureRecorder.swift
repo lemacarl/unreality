@@ -38,7 +38,7 @@ public enum CaptureRecordOutcome: Sendable, Equatable {
 @MainActor
 public final class CaptureRecorder {
     /// The longer side of a stored thumbnail, in pixels.
-    public nonisolated static let thumbnailMaxPixelSize = 400
+    nonisolated public static let thumbnailMaxPixelSize = 400
 
     /// Whether the full-size image is kept (for the raw-capture window, #27).
     public let keepsFullSize: Bool

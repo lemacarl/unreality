@@ -24,13 +24,20 @@ struct ImageIOCaptureEncoderTests {
         return TestImage(cgImage: try #require(context.makeImage()))
     }
 
-    /// Decodes JPEG bytes: their type, size and image properties.
-    private static func decode(_ data: Data) throws -> (type: String, width: Int, height: Int, keys: Set<String>) {
+    /// Decoded JPEG bytes: their type, size and image property keys.
+    private struct Decoded {
+        let type: String
+        let width: Int
+        let height: Int
+        let keys: Set<String>
+    }
+
+    private static func decode(_ data: Data) throws -> Decoded {
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         let type = try #require(CGImageSourceGetType(source)) as String
         let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] ?? [:]
-        return (type, image.width, image.height, Set(properties.keys))
+        return Decoded(type: type, width: image.width, height: image.height, keys: Set(properties.keys))
     }
 
     @Test("a thumbnail is a JPEG whose longer side is at most the limit, keeping the aspect ratio")
