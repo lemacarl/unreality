@@ -68,3 +68,12 @@
 **Waiting on the owner:** the manual #17 AX run with the rename step (`needs-manual-test`).
 
 **Follow-ups filed:** #99 (app-level capture checks once the source is wired), #101 (AX seam for unit-testing the retry, and a retry on a focused-window lookup timeout).
+
+## 2026-12-02 — On-device OCR (#25)
+**Merged:** #106 (squash, after independent code, functional and privacy/security reviews, two rounds). `OCRService` protocol with `OCRResult`/`OCRLine`/`OCRBox`/`OCRError` and `FakeOCRService` in the core; `VisionOCRService` (`VNRecognizeTextRequest`, fast level, no language correction, one serial queue, not cancellable) reads `CGImageBacked` images in the platform layer. `FrameTextRecognizer` turns a captured frame and its filtered sample into `FrameText` (capture time, bundle ID, trimmed lines above a clamped confidence threshold) for #26 to store. Text never appears in descriptions, dumps or errors. Not wired into the app yet; storing the text moved to #26.
+
+**What review caught:** PRIVACY.md implied OCR text holds no titles or URLs, while it reads full address-bar URLs (with the query the filter drops) and title bars whatever the Accessibility state; it overclaimed that excluded apps' text is never read (notification previews from Messages and Mail, panels and share sheets are, and window exclusion depends on the ScreenCaptureKit capturer); "excluded-app data are never sent" contradicted that; `FrameText.appName` conflicted with the no-display-name storage rule (removed); the "no network" claim was hedged to Apple's documentation plus a manual check. CI caught SwiftLint `identifier_name` on `OCRBox.x`/`y`; review caught a missing `as CFAttributedString` before the build ran.
+
+**Waiting on the owner:** the offline/firewall and accuracy spot-check in CONTRIBUTING ("OCR on device", `needs-manual-test` on #25).
+
+**Follow-ups filed:** #109 (redact secrets and URL queries in OCR text), #110 (`ScreenshotImage: CGImageBacked`, needed before capture wiring); #26 carry-forwards commented on #26.
