@@ -5,10 +5,11 @@ import Foundation
 /// Records each request with its body (URLSession moves `httpBody` into a
 /// stream before a protocol sees it).
 final class StubURLProtocol: URLProtocol {
-    // Shared (static) state is guarded by `lock`.
     enum Reply: Sendable {
         case http(status: Int, headers: [String: String], body: Data)
         case failure(URLError.Code)
+        /// A real HTTP redirect, through URLSession's redirect handling.
+        case redirect(status: Int, to: URL)
     }
 
     struct Recorded: Sendable {
@@ -16,6 +17,7 @@ final class StubURLProtocol: URLProtocol {
         let body: Data
     }
 
+    // Shared (static) state is guarded by `lock`.
     private static let lock = NSLock()
     nonisolated(unsafe) private static var handlers: [String: @Sendable (Int) -> Reply] = [:]
     nonisolated(unsafe) private static var recorded: [String: [Recorded]] = [:]
@@ -58,16 +60,30 @@ final class StubURLProtocol: URLProtocol {
         switch handler(attempt) {
         case let .http(status, headers, data):
             guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
-                                                 headerFields: headers) else { return }
+                                                 headerFields: headers) else { return fail() }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
         case let .failure(code):
             client?.urlProtocol(self, didFailWithError: URLError(code))
+        case let .redirect(status, target):
+            let headers = ["Location": target.absoluteString]
+            guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                                 headerFields: headers) else { return fail() }
+            var next = URLRequest(url: target)
+            next.allHTTPHeaderFields = request.allHTTPHeaderFields
+            next.httpMethod = request.httpMethod
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
         }
     }
 
     override func stopLoading() {}
+
+    private func fail() {
+        client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+    }
 
     /// Appends under `lock` (held by the caller); returns the host's handler
     /// and this request's attempt number.

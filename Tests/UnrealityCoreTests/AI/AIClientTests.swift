@@ -14,18 +14,14 @@ struct AIClientTypesTests {
         #expect(!AIRequest(messages: [], maxTokens: 100).isValid)
         #expect(!AIRequest(messages: [AIMessage(role: .assistant, text: "hi")], maxTokens: 100).isValid)
         #expect(!AIRequest(messages: [AIMessage(role: .user, text: "")], maxTokens: 100).isValid)
+        #expect(!AIRequest(messages: [AIMessage(role: .user, text: " \n\t")], maxTokens: 100).isValid)
+        #expect(!AIRequest(system: "  ", messages: [user], maxTokens: 100).isValid)
+        let reply = AIMessage(role: .assistant, text: "ok")
+        #expect(AIRequest(messages: [user, reply, user], maxTokens: 100, effort: .low).isValid)
+        #expect(!AIRequest(messages: [user, reply], maxTokens: 100).isValid)
         #expect(!AIRequest(system: "", messages: [user], maxTokens: 100).isValid)
         #expect(!AIRequest(messages: [user], maxTokens: 0).isValid)
         #expect(!AIRequest(messages: [user], maxTokens: AIRequest.maxTokensLimit + 1).isValid)
-    }
-
-    @Test("messages hold text only")
-    func textOnly() {
-        let message = AIMessage(role: .user, text: "hi")
-        let labels = Mirror(reflecting: message).children.compactMap(\.label)
-        // The redacted mirror shows the role only. The wire format test in
-        // UnrealityPlatformTests checks no image or binary field is encoded.
-        #expect(labels == ["role"])
     }
 
     @Test("descriptions and dumps never show prompt or reply text")
@@ -47,9 +43,10 @@ struct AIClientTypesTests {
         #expect(AIClientError.rateLimited(retryAfter: nil).isRetryable)
         #expect(AIClientError.overloaded(retryAfter: 3).isRetryable)
         #expect(AIClientError.server(status: 500).isRetryable)
-        #expect(AIClientError.network(code: URLError.Code.timedOut.rawValue).isRetryable)
         #expect(AIClientError.network(code: URLError.Code.networkConnectionLost.rawValue).isRetryable)
         #expect(!AIClientError.network(code: URLError.Code.notConnectedToInternet.rawValue).isRetryable)
+        // A timed-out reply may still be generated and billed; not retried.
+        #expect(!AIClientError.network(code: URLError.Code.timedOut.rawValue).isRetryable)
         for error: AIClientError in [
             .disabled, .missingAPIKey, .invalidAPIKey, .spendLimitReached, .badRequest(errorType: nil),
             .refused, .cancelled, .invalidResponse, .requestTooLarge, .permissionDenied

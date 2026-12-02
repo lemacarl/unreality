@@ -6,6 +6,10 @@ import Foundation
 /// the queue is empty it returns ``defaultResult``. Like the real client it
 /// throws ``AIClientError/invalidRequest`` for an invalid request, without
 /// recording it.
+///
+/// It does not read settings or the Keychain: script
+/// ``AIClientError/disabled`` or ``AIClientError/missingAPIKey`` to test
+/// those paths.
 public final class FakeAIClient: AIClient, @unchecked Sendable {
     // @unchecked: all mutable state is guarded by `lock`.
     private let lock = NSLock()

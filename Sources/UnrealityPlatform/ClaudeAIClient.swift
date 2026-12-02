@@ -4,8 +4,10 @@ import UnrealityCore
 /// ``AIClient`` for the Claude Messages API over plain URLSession (#34).
 ///
 /// - Sends nothing unless ``AppSettings/aiSummariesEnabled`` is on and the
-///   Keychain holds ``SecretKey/claudeAPIKey``; both are read on every call,
-///   off the main actor.
+///   Keychain holds ``SecretKey/claudeAPIKey``; both are checked again
+///   before every attempt, retries included.
+/// - Only `api.anthropic.com`: the endpoint cannot be changed outside this
+///   module (tests use an internal initialiser).
 /// - Text only (see `ClaudeRequestBody`); HTTPS only; no cookies, cache or
 ///   redirects (a redirect would carry the key to another host).
 /// - Never logs. Errors carry status codes and API error types only.
@@ -31,7 +33,10 @@ public final class ClaudeAIClient: AIClient {
     public static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")
     public static let defaultModel = "claude-opus-5-5"
     static let apiVersion = "2026-10-21"
-    static let betas = "server-side-fallback-2026-07-01"
+    /// Request timeout. Requests are not streamed, so nothing arrives until
+    /// the whole reply is written; long replies with thinking can take
+    /// minutes (the Anthropic SDKs use the same 10 minutes).
+    static let requestTimeout: TimeInterval = 600
 
     public let model: String
     let endpoint: URL
@@ -41,16 +46,26 @@ public final class ClaudeAIClient: AIClient {
     private let retry: RetryPolicy
     private let sleep: @Sendable (Duration) async throws -> Void
 
-    /// - Parameters:
-    ///   - configuration: tests pass one with a stub `URLProtocol`; it is
-    ///     hardened (no cookies, cache or credential storage) either way.
-    ///   - endpoint: must be HTTPS.
-    ///   - sleep: waits between retries; tests inject a recorder.
-    public init(
+    public convenience init(
         secrets: any SecretStore,
         settings: any SettingsStore,
         model: String = ClaudeAIClient.defaultModel,
-        endpoint: URL? = ClaudeAIClient.endpoint,
+        retry: RetryPolicy = RetryPolicy()
+    ) {
+        self.init(secrets: secrets, settings: settings, model: model, endpoint: Self.endpoint, retry: retry)
+    }
+
+    /// - Parameters:
+    ///   - endpoint: must be HTTPS. Internal, so only tests can point the
+    ///     client (and the user's key) at another host.
+    ///   - configuration: tests pass one with a stub `URLProtocol`; it is
+    ///     hardened (no cookies, cache or credential storage) either way.
+    ///   - sleep: waits between retries; tests inject a recorder.
+    init(
+        secrets: any SecretStore,
+        settings: any SettingsStore,
+        model: String = ClaudeAIClient.defaultModel,
+        endpoint: URL?,
         configuration: URLSessionConfiguration = .ephemeral,
         retry: RetryPolicy = RetryPolicy(),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -78,17 +93,19 @@ public final class ClaudeAIClient: AIClient {
         config.urlCache = nil
         config.urlCredentialStorage = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.timeoutIntervalForRequest = 120
+        config.timeoutIntervalForRequest = requestTimeout
         config.waitsForConnectivity = false
         return config
     }
 
     public func complete(_ request: AIRequest) async throws(AIClientError) -> AIResponse {
-        guard settings.value(for: AppSettings.aiSummariesEnabled) else { throw .disabled }
-        guard request.isValid else { throw .invalidRequest }
-        let urlRequest = try makeURLRequest(for: request, key: try apiKey())
         var attempt = 0
         while true {
+            // Gate every attempt: turning summaries off or deleting the key
+            // during a retry wait stops the retry.
+            guard settings.value(for: AppSettings.aiSummariesEnabled) else { throw .disabled }
+            guard request.isValid else { throw .invalidRequest }
+            let urlRequest = try makeURLRequest(for: request, key: try apiKey())
             do {
                 return try await send(urlRequest)
             } catch let failure {
@@ -111,7 +128,6 @@ public final class ClaudeAIClient: AIClient {
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "content-type")
         urlRequest.setValue(Self.apiVersion, forHTTPHeaderField: "anthropic-version")
-        urlRequest.setValue(Self.betas, forHTTPHeaderField: "anthropic-beta")
         urlRequest.setValue(key.reveal(), forHTTPHeaderField: "x-api-key")
         do {
             urlRequest.httpBody = try JSONEncoder().encode(ClaudeRequestBody(model: model, request: request))
@@ -172,11 +188,10 @@ public final class ClaudeAIClient: AIClient {
 
     static func statusError(_ http: HTTPURLResponse, body: Data) -> AIClientError {
         let apiError = (try? ClaudeResponseBody.decoder().decode(ClaudeErrorBody.self, from: body))?.error
-        let retryAfter = http.value(forHTTPHeaderField: "retry-after").flatMap { TimeInterval($0) }
-            .map { max(0, $0) }
+        let retryAfter = http.value(forHTTPHeaderField: "retry-after").flatMap(Self.retryAfterSeconds)
         if let fixed = fixedStatusErrors[http.statusCode] { return fixed }
         switch http.statusCode {
-        case 400: return .badRequest(errorType: apiError?.type)
+        case 400: return .badRequest(errorType: apiError?.type.flatMap(Self.safeErrorType))
         case 429:
             if apiError?.details?.errorCode == "enforced_spend_limit_reached" { return .spendLimitReached }
             return .rateLimited(retryAfter: retryAfter)
@@ -184,6 +199,21 @@ public final class ClaudeAIClient: AIClient {
         case 500...599: return .server(status: http.statusCode)
         default: return .unexpectedStatus(http.statusCode)
         }
+    }
+
+    /// A `retry-after` value in seconds, if it is a finite number from 0 to
+    /// one day; anything else is ignored rather than trusted.
+    static func retryAfterSeconds(_ header: String) -> TimeInterval? {
+        guard let seconds = TimeInterval(header.trimmingCharacters(in: .whitespaces)),
+              seconds.isFinite, (0...86_400).contains(seconds) else { return nil }
+        return seconds
+    }
+
+    /// The API's error type if it looks like one (`invalid_request_error`),
+    /// so a misbehaving server cannot put free text into a loggable error.
+    static func safeErrorType(_ type: String) -> String? {
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz_")
+        return (1...64).contains(type.count) && type.allSatisfy(allowed.contains) ? type : nil
     }
 
     private static let fixedStatusErrors: [Int: AIClientError] = [
@@ -204,6 +234,7 @@ public final class ClaudeAIClient: AIClient {
         let backoff = retry.baseDelay * (1 << min(attempt, 16))
         switch failure.error {
         case let .rateLimited(seconds?), let .overloaded(seconds?):
+            // `seconds` is at most a day (retryAfterSeconds), so this cannot overflow.
             let wanted = Duration.milliseconds(Int64((seconds * 1000).rounded(.up)))
             return wanted <= retry.maxDelay ? wanted : nil
         default:

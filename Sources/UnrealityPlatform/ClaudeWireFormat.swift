@@ -23,22 +23,27 @@ struct ClaudeRequestBody: Encodable, Equatable {
     let maxTokens: Int
     let system: String?
     let messages: [Message]
-    /// Server-side refusal fallback: if the model declines, the API reruns
-    /// the request on another Claude model it chooses.
-    let fallbacks = "default"
+    /// `output_config.effort`, when the request sets one.
+    let effort: String?
 
     init(model: String, request: AIRequest) {
         self.model = model
         maxTokens = request.maxTokens
         system = request.system
+        effort = request.effort?.rawValue
         messages = request.messages.map {
             Message(role: $0.role.rawValue, content: [TextBlock(text: $0.text)])
         }
     }
 
     enum CodingKeys: String, CodingKey {
-        case model, system, messages, fallbacks
+        case model, system, messages
         case maxTokens = "max_tokens"
+        case outputConfig = "output_config"
+    }
+
+    private enum OutputConfigKeys: String, CodingKey {
+        case effort
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -47,7 +52,10 @@ struct ClaudeRequestBody: Encodable, Equatable {
         try container.encode(maxTokens, forKey: .maxTokens)
         try container.encodeIfPresent(system, forKey: .system)
         try container.encode(messages, forKey: .messages)
-        try container.encode(fallbacks, forKey: .fallbacks)
+        if let effort {
+            var output = container.nestedContainer(keyedBy: OutputConfigKeys.self, forKey: .outputConfig)
+            try output.encode(effort, forKey: .effort)
+        }
     }
 }
 

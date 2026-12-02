@@ -3,62 +3,16 @@ import Testing
 import UnrealityCore
 @testable import UnrealityPlatform
 
-/// Everything runs against `StubURLProtocol`; nothing reaches the real API.
 @Suite("ClaudeAIClient")
 struct ClaudeAIClientTests {
-    static let key = "sk-ant-test-0123456789"
-    let request = AIRequest(
-        system: "Summarise.", messages: [AIMessage(role: .user, text: "Edited README in Xcode")], maxTokens: 500
-    )
-
-    static let okBody = Data("""
-    {"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5",
-     "content":[{"type":"thinking","thinking":""},{"type":"text","text":"You edited "},{"type":"text","text":"docs."}],
-     "stop_reason":"end_turn","usage":{"input_tokens":12,"output_tokens":4}}
-    """.utf8)
-
-    static func errorBody(_ type: String, code: String? = nil) -> Data {
-        let details = code.map { #","details":{"error_code":"\#($0)"}"# } ?? ""
-        return Data(#"{"type":"error","error":{"type":"\#(type)","message":"echo: Edited README"\#(details)}}"#.utf8)
-    }
-
-    final class Sleeps: @unchecked Sendable {
-        // @unchecked: guarded by `lock`.
-        private let lock = NSLock()
-        private var values: [Duration] = []
-        var all: [Duration] { lock.withLock { values } }
-        func record(_ value: Duration) { lock.withLock { values.append(value) } }
-    }
-
-    struct Harness {
-        let client: ClaudeAIClient
-        let endpoint: URL?
-        let sleeps: Sleeps
-        let settings: InMemorySettingsStore
-        var sent: [StubURLProtocol.Recorded] { StubURLProtocol.requests(for: endpoint) }
-    }
-
-    func harness(
-        enabled: Bool = true,
-        key: String? = ClaudeAIClientTests.key,
-        _ handler: @escaping @Sendable (Int) -> StubURLProtocol.Reply
-    ) -> Harness {
-        let endpoint = StubURLProtocol.register(handler)
-        let settings = InMemorySettingsStore()
-        settings.setValue(enabled, for: AppSettings.aiSummariesEnabled)
-        var secrets: [SecretKey: SecretValue] = [:]
-        if let key, let value = SecretValue(key) { secrets[.claudeAPIKey] = value }
-        let sleeps = Sleeps()
-        let client = ClaudeAIClient(
-            secrets: InMemorySecretStore(secrets), settings: settings, endpoint: endpoint,
-            configuration: StubURLProtocol.configuration(), sleep: { sleeps.record($0) }
-        )
-        return Harness(client: client, endpoint: endpoint, sleeps: sleeps, settings: settings)
-    }
+    private let request = ClaudeTestSupport.request
+    private let key = ClaudeTestSupport.key
+    private let okBody = ClaudeTestSupport.okBody
+    private func errorBody(_ type: String) -> Data { ClaudeTestSupport.errorBody(type) }
 
     @Test("sends a text-only Messages request with the key in its header")
     func success() async throws {
-        let stub = harness { _ in .http(status: 200, headers: [:], body: Self.okBody) }
+        let stub = ClaudeTestSupport.harness { _ in .http(status: 200, headers: [:], body: okBody) }
         let response = try await stub.client.complete(request)
         #expect(response == AIResponse(
             text: "You edited docs.", stopReason: .endTurn, model: "claude-opus-5-5", inputTokens: 12, outputTokens: 4
@@ -66,14 +20,14 @@ struct ClaudeAIClientTests {
         let sent = try #require(stub.sent.first)
         #expect(stub.sent.count == 1)
         #expect(sent.request.httpMethod == "POST")
-        #expect(sent.request.value(forHTTPHeaderField: "x-api-key") == Self.key)
+        #expect(sent.request.value(forHTTPHeaderField: "x-api-key") == key)
         #expect(sent.request.value(forHTTPHeaderField: "anthropic-version") == "2026-10-21")
-        #expect(sent.request.value(forHTTPHeaderField: "anthropic-beta") == "server-side-fallback-2026-07-01")
+        #expect(sent.request.value(forHTTPHeaderField: "anthropic-beta") == nil)
         #expect(sent.request.value(forHTTPHeaderField: "content-type") == "application/json")
         #expect(sent.request.value(forHTTPHeaderField: "Cookie") == nil)
 
         let json = try #require(try JSONSerialization.jsonObject(with: sent.body) as? [String: Any])
-        #expect(Set(json.keys) == ["model", "max_tokens", "system", "messages", "fallbacks"])
+        #expect(Set(json.keys) == ["model", "max_tokens", "system", "messages"])
         #expect(json["model"] as? String == "claude-opus-5-5")
         #expect(json["max_tokens"] as? Int == 500)
         #expect(json["system"] as? String == "Summarise.")
@@ -98,22 +52,44 @@ struct ClaudeAIClientTests {
 
     @Test("off by default: sends nothing and does not read the key")
     func disabled() async {
-        let stub = harness(enabled: false) { _ in .http(status: 200, headers: [:], body: Self.okBody) }
+        let stub = ClaudeTestSupport.harness(enabled: false) { _ in .http(status: 200, headers: [:], body: okBody) }
         stub.settings.removeValue(for: AppSettings.aiSummariesEnabled)
         await #expect(throws: AIClientError.disabled) { try await stub.client.complete(request) }
         #expect(stub.sent.isEmpty)
+        #expect(stub.secrets.reads == 0)
+    }
+
+    @Test("effort is sent as output_config.effort")
+    func effort() async throws {
+        let stub = ClaudeTestSupport.harness { _ in .http(status: 200, headers: [:], body: okBody) }
+        let low = AIRequest(messages: request.messages, maxTokens: 300, effort: .low)
+        _ = try await stub.client.complete(low)
+        let body = try #require(stub.sent.first?.body)
+        let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["output_config"] as? [String: String] == ["effort": "low"])
     }
 
     @Test("no key: sends nothing")
     func missingKey() async {
-        let stub = harness(key: nil) { _ in .http(status: 200, headers: [:], body: Self.okBody) }
+        let stub = ClaudeTestSupport.harness(key: nil) { _ in .http(status: 200, headers: [:], body: okBody) }
         await #expect(throws: AIClientError.missingAPIKey) { try await stub.client.complete(request) }
+        #expect(stub.sent.isEmpty)
+    }
+
+    @Test("a Keychain failure is reported and nothing is sent")
+    func keychainFailure() async {
+        let stub = ClaudeTestSupport.harness(keychainFailure: .interactionNotAllowed(.claudeAPIKey)) { _ in
+            .http(status: 200, headers: [:], body: okBody)
+        }
+        await #expect(throws: AIClientError.secretStore(.interactionNotAllowed(.claudeAPIKey))) {
+            try await stub.client.complete(request)
+        }
         #expect(stub.sent.isEmpty)
     }
 
     @Test("invalid request: sends nothing")
     func invalidRequest() async {
-        let stub = harness { _ in .http(status: 200, headers: [:], body: Self.okBody) }
+        let stub = ClaudeTestSupport.harness { _ in .http(status: 200, headers: [:], body: okBody) }
         await #expect(throws: AIClientError.invalidRequest) {
             try await stub.client.complete(AIRequest(messages: [], maxTokens: 10))
         }
@@ -130,7 +106,7 @@ struct ClaudeAIClientTests {
         (302, "", .unexpectedStatus(302))
     ])
     func statusErrors(status: Int, type: String, expected: AIClientError) async {
-        let stub = harness { _ in .http(status: status, headers: [:], body: Self.errorBody(type)) }
+        let stub = ClaudeTestSupport.harness { _ in .http(status: status, headers: [:], body: errorBody(type)) }
         await #expect(throws: expected) { try await stub.client.complete(request) }
         #expect(stub.sent.count == 1)
         #expect(stub.sleeps.all.isEmpty)
@@ -138,13 +114,14 @@ struct ClaudeAIClientTests {
 
     @Test("error descriptions never contain the key, prompt or API message")
     func errorsAreSafe() async throws {
-        let stub = harness { _ in .http(status: 400, headers: [:], body: Self.errorBody("invalid_request_error")) }
+        let body = errorBody("invalid_request_error")
+        let stub = ClaudeTestSupport.harness { _ in .http(status: 400, headers: [:], body: body) }
         do {
             _ = try await stub.client.complete(request)
             Issue.record("expected an error")
         } catch {
             for text in ["\(error)", String(reflecting: error)] {
-                #expect(!text.contains(Self.key))
+                #expect(!text.contains(key))
                 #expect(!text.contains("README"))
             }
         }

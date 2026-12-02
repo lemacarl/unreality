@@ -9,8 +9,9 @@ public enum AIRole: String, Sendable, Equatable {
 /// One text turn of a conversation with the model.
 ///
 /// Text only, by construction: there is no image, document or binary field,
-/// so screenshots and camera frames cannot be sent (docs/PRIVACY.md, "What
-/// leaves the device"). The text can hold activity data, so `description`
+/// so screenshots and camera frames cannot be sent as images (docs/PRIVACY.md,
+/// "What leaves the device"). Keeping encoded data or oversized text out of
+/// the string itself is the summariser's job (#35, #38). The text can hold activity data, so `description`
 /// and `dump` redact it; never log it.
 public struct AIMessage: Sendable, Equatable, CustomStringConvertible, CustomReflectable {
     public let role: AIRole
@@ -25,6 +26,14 @@ public struct AIMessage: Sendable, Equatable, CustomStringConvertible, CustomRef
     public var customMirror: Mirror { Mirror(self, children: ["role": role], displayStyle: .struct) }
 }
 
+/// How much the model may think before answering (the API's
+/// `output_config.effort`). Thinking tokens count against `maxTokens`.
+public enum AIEffort: String, Sendable, Equatable {
+    case low
+    case medium
+    case high
+}
+
 /// A request for one model reply. Text only (see ``AIMessage``); building
 /// the prompt is the summariser's job (#35), not the client's.
 public struct AIRequest: Sendable, Equatable, CustomStringConvertible, CustomReflectable {
@@ -34,24 +43,34 @@ public struct AIRequest: Sendable, Equatable, CustomStringConvertible, CustomRef
 
     /// Instructions for the model (the API's top-level `system` prompt).
     public let system: String?
-    /// The conversation; must start with a user turn.
+    /// The conversation; must start and end with a user turn (the current
+    /// models reject a final assistant turn).
     public let messages: [AIMessage]
-    /// Upper bound on the reply's length, in tokens (1...``maxTokensLimit``).
+    /// Upper bound on the reply's length, thinking included, in tokens
+    /// (1...``maxTokensLimit``).
     public let maxTokens: Int
+    /// Thinking effort; `nil` leaves the model's default.
+    public let effort: AIEffort?
 
-    public init(system: String? = nil, messages: [AIMessage], maxTokens: Int) {
+    public init(system: String? = nil, messages: [AIMessage], maxTokens: Int, effort: AIEffort? = nil) {
         self.system = system
         self.messages = messages
         self.maxTokens = maxTokens
+        self.effort = effort
     }
 
-    /// Whether the request can be sent: at least one message, the first from
-    /// the user, no empty text and `maxTokens` within its limit.
+    /// Whether the request can be sent: first and last message from the
+    /// user, no blank text and `maxTokens` within its limit.
     public var isValid: Bool {
         messages.first?.role == .user
-            && messages.allSatisfy { !$0.text.isEmpty }
-            && system?.isEmpty != true
+            && messages.last?.role == .user
+            && messages.allSatisfy { !Self.isBlank($0.text) }
+            && system.map(Self.isBlank) != true
             && (1...Self.maxTokensLimit).contains(maxTokens)
+    }
+
+    private static func isBlank(_ text: String) -> Bool {
+        text.allSatisfy(\.isWhitespace)
     }
 
     public var description: String { "AIRequest(\(messages.count) messages, maxTokens: \(maxTokens))" }
@@ -155,8 +174,9 @@ public enum AIClientError: Error, Sendable, Equatable, CustomStringConvertible {
         }
     }
 
-    /// `URLError` codes worth retrying: timed out, connection lost.
-    static let retryableNetworkCodes: Set<Int> = [-1001, -1005]
+    /// `URLError` codes worth retrying: connection lost. A timeout is not
+    /// retried: the server may still be writing (and billing) that reply.
+    static let retryableNetworkCodes: Set<Int> = [-1005]
 
     public var description: String {
         switch self {
@@ -199,6 +219,9 @@ public enum AIClientError: Error, Sendable, Equatable, CustomStringConvertible {
 /// - Sends text only; never logs the key, the prompt or the reply.
 /// - Throws ``AIClientError`` for every failure. Transient failures may be
 ///   retried a bounded number of times before throwing.
+/// - A reply cut off at `maxTokens` (``AIStopReason/maxTokens``) or with
+///   empty text is returned, not thrown; callers must not treat it as a
+///   complete answer.
 public protocol AIClient: Sendable {
     func complete(_ request: AIRequest) async throws(AIClientError) -> AIResponse
 }
