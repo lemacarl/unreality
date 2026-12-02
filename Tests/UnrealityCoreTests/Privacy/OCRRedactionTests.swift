@@ -94,6 +94,9 @@ struct OCRRedactionTests {
         let line = "Open https://example.com/reset/abc123?x=1 or www.example.org/invite/xyz"
         #expect(OCRRedaction.redact(line: line, urls: .hostOnly)
             == "Open https://example.com/ or www.example.org/")
+        #expect(OCRRedaction.redact(line: "example.com/reset/abc123token", urls: .hostOnly) == "example.com/")
+        #expect(OCRRedaction.redact(line: "user@example.com/x and a/b/c.txt", urls: .hostOnly)
+            == "user@example.com/x and a/b/c.txt")
     }
 
     @Test("PEM key bodies and over-long lines are not kept")
@@ -114,6 +117,10 @@ struct OCRRedactionTests {
         #expect(redact("aws_secret_access_key = wJalrXUtnFEMIEXAMPLE") == "aws_secret_access_key: [secret]")
         #expect(redact(#""password": "hunter2","#) == #""password": [secret]"#)
         #expect(redact("access_token: Bearer " + String(repeating: "t0k", count: 8)) == "access_token: [secret]")
+        #expect(redact("DJANGO_SECRET_KEY=abcdef") == "DJANGO_SECRET_KEY: [secret]")
+        #expect(redact("SECRET_KEY_BASE=abcdef") == "SECRET_KEY_BASE: [secret]")
+        #expect(redact("'password' => 'hunter2'") == "'password': [secret]")
+        #expect(redact("token := abcdef") == "token: [secret]")
         #expect(redact("tokens: 5") == "tokens: 5")
         #expect(redact("secretary: Ann") == "secretary: Ann")
     }

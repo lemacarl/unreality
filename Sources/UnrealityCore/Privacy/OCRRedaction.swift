@@ -7,7 +7,7 @@ import Foundation
 /// What it catches (see docs/PRIVACY.md, "OCR text"):
 /// - URLs: query strings, fragments, `;` path parameters and user names and
 ///   passwords before `@` are removed, and with ``URLRedaction/hostOnly`` the
-///   path of `scheme://` and `www.` URLs too, like stored URLs. Applies to
+///   path too (also of bare `host.tld/path` forms), like stored URLs. Applies to
 ///   `scheme://…`, `www.…` and bare `host.tld/path?…` forms.
 /// - Lines longer than ``maxLineLength`` are replaced whole by `[long line]`
 ///   (fail closed; also bounds the pattern work per line).
@@ -47,6 +47,7 @@ public enum OCRRedaction {
         text = replace(Patterns.bareURLQuery, in: text) { match in match[1] }
         if urls == .hostOnly {
             text = replace(Patterns.urlPath, in: text) { match in match[1] + "/" }
+            text = replace(Patterns.bareURLPath, in: text) { match in match[1] + "/" }
         }
         text = replace(Patterns.pemBody, in: text) { _ in secret }
         text = replace(Patterns.privateKey, in: text) { _ in secret }
@@ -112,8 +113,8 @@ private enum Patterns {
     /// (`DB_PASSWORD`, `aws_secret_access_key`) and an optional closing quote
     /// (`"password":`), then `:` or `=` and the value.
     nonisolated(unsafe) static let assignment = regex(
-        #"(?i)(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*?(?:password|passwd|pwd|secret|token"#
-            + #"|api[_-]?key|access[_-]?key)["']?)\s*[:=]\s*\S+"#
+        #"(?i)(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*?(?:password|passwd|pwd|secret|token|api[_-]?key"#
+            + #"|access[_-]?key|(?:secret|private)[_-]?key(?:[_-]?base)?)["']?)\s*(?:=>|:=|[:=])\s*\S+"#
     )
     nonisolated(unsafe) static let tokens: [NSRegularExpression] = [
         #"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"#,
@@ -133,6 +134,10 @@ private enum Patterns {
     )
     /// `scheme://host[:port]` or `www.host`, then the path to drop.
     nonisolated(unsafe) static let urlPath = regex(#"(?i)(\b(?:[a-z][a-z0-9+.-]*://|www\.)[^\s/]+)/\S*"#)
+    /// A bare `host.tld[:port]` (as Chrome's address bar shows it), then the path to drop.
+    nonisolated(unsafe) static let bareURLPath = regex(
+        #"(?i)((?<![\w.@/-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?)/\S*"#
+    )
     nonisolated(unsafe) static let pemBody = regex(#"^[A-Za-z0-9+/]{60,}={0,2}$"#)
     nonisolated(unsafe) static let cardNumber = regex(#"(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])"#)
     nonisolated(unsafe) static let codeKeyword = regex(
