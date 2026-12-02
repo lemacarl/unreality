@@ -110,6 +110,8 @@ Checked on every 30-second tick, before anything else about the screen is looked
 
 None of these readings are stored, logged or sent; they only decide whether a screenshot is taken. The skipped-tick reasons (`screenLocked`, `idle`, `lowPower`, one every 30 seconds) would show when the user was away or locked the Mac, so they are not stored or logged either: capture wiring must keep them in memory only, beyond the idle time already stored (see [Idle time](#idle-time-18)). Activity (app and title) tracking is not gated by lock or sleep yet (#96).
 
+**Hung screenshots (#108).** A screenshot that has not come back within 20 seconds is given up: if macOS still returns it later, it is thrown away in memory without being read, stored or reported. macOS cannot be told to cancel the request, so up to two requests can be outstanding at once (given up or current); while two given-up requests are outstanding no new screenshot is started, and capture reports `timedOut` on every tick until they return or the app relaunches. Each given-up request keeps its activity sample (app, and the title and URL already filtered) in memory until it returns. `timedOut`, like the other skip reasons, is kept in memory only.
+
 ## OCR text (#25)
 Not wired into the app yet: nothing below runs until capture wiring. The capture store (#26, see [Stored captures](#stored-captures-26)) can keep the text, but nothing hands it any yet.
 

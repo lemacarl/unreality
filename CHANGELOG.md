@@ -51,6 +51,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/).
 - Real screenshots reach OCR, encoding and duplicate-frame detection (#110, #111): `ScreenshotImage` conforms to `CGImageBacked` and `LuminanceReadable`; `LuminanceRendering` in `UnrealityPlatform` draws a captured `CGImage` into a fresh grayscale bitmap of at most 512x288 (aspect kept, never enlarged, never cached). Not wired into the app yet (#108, #112).
 
 ### Changed
+- `ScreenCaptureController` abandons a capture that has not returned after `captureTimeout` (default 20 s) and reports `ScreenCaptureSkipReason.timedOut`, so a hung ScreenCaptureKit call no longer leaves every later tick `busy`; a late frame is discarded, and no new capture starts while two abandoned ones are outstanding (#108).
 - A write-ahead-log truncation that fails after a committed delete because another connection holds a read snapshot (`SQLITE_BUSY`/`SQLITE_LOCKED`) now throws `StorageError.wipePending`, so callers can tell it from a failed delete; `deleteRawCaptures(capturedBefore:)` and `deleteCapture(id:)` throw a file error in preference to it (#27).
 - `deleteRawCaptures(capturedBefore:)` deletes a `raw_captures` row whose file name the raw folder refuses, without touching any file, and reports `StorageError.invalidRawFileNames(_:)` once the rest is done, instead of keeping the row and failing every run (#27).
 - The write-ahead-log truncation after deletes is shared by the activity and capture repositories (`DatabaseWriter.truncateWriteAheadLog()`, internal) (#26).
