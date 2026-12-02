@@ -75,12 +75,15 @@ struct UserDefaultsSettingsStoreTests {
 
     @Test("the suite's plist is deleted afterwards")
     func cleansUpPlist() throws {
-        var suite: DefaultsSuite? = DefaultsSuite()
-        let url = try #require(suite?.plistURL)
-        let defaults = try #require(suite?.makeDefaults())
-        UserDefaultsSettingsStore(defaults: defaults).setValue(9, for: threshold)
-        defaults.synchronize()
-        suite = nil
+        // The suite only lives inside this closure, so its deinit runs
+        // before the check below.
+        let url = try { () throws -> URL in
+            let suite = DefaultsSuite()
+            let defaults = try suite.makeDefaults()
+            UserDefaultsSettingsStore(defaults: defaults).setValue(9, for: threshold)
+            defaults.synchronize()
+            return suite.plistURL
+        }()
         #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
     }
 
