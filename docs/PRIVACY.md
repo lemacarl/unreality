@@ -107,7 +107,7 @@ Not wired into the app yet: nothing below runs until capture wiring, and no text
 **Limits.**
 - **OCR reads everything the screenshot shows**, including what the screenshot limits above let through: tab titles of other sites, notifications, other apps' windows.
 - **Title and URL redaction does not apply to OCR text.** OCR text can include full URLs from a browser's address bar, with the query and fragment the privacy filter removes from stored URLs, and the title bars of visible windows, whether or not Accessibility is granted.
-- **Excluded apps.** Once the ScreenCaptureKit capturer (#23) is in place, excluded apps' own windows are left out of the image, so their text is not read. Text they show through other processes is read: notification banners (including message previews from excluded apps such as Messages or Mail), open and save panels, and share sheets.
+- **Excluded apps.** Once the ScreenCaptureKit capturer (#23, PR #103) is in place, excluded apps' own windows are left out of the image, so their text is not read. Text they show through other processes is read: notification banners (including message previews from excluded apps such as Messages or Mail), open and save panels, and share sheets.
 - **Recognition is imperfect.** The fast level can miss or misread text, especially small, stylised or low-contrast type; with language correction off, nothing is corrected against a dictionary. Text in languages other than English, and in other scripts, is misread or dropped.
 - **No secrets filter yet.** Passwords or card numbers visible on an allowed screen are read like any other text.
 

@@ -11,9 +11,10 @@ public protocol CGImageBacked: CapturedImage {
 }
 
 /// ``OCRService`` backed by Apple's Vision framework (#25),
-/// `VNRecognizeTextRequest`. Recognition runs entirely on this Mac: Vision's
-/// text recognition uses on-device models, makes no network requests, and
-/// the image and text are only held in memory and returned to the caller.
+/// `VNRecognizeTextRequest`. This code makes no network request and keeps
+/// the image and text in memory, returning them to the caller. Apple
+/// documents Vision's text recognition as on device; the manual offline and
+/// firewall check in CONTRIBUTING verifies it.
 ///
 /// Defaults to the fast recognition level with language correction off,
 /// which is cheap enough to run on every screenshot; screen text is mostly
