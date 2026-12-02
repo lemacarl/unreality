@@ -16,7 +16,9 @@ extension DatabaseManager {
     }
 
     /// Runs `body` inside a read transaction that has already taken its
-    /// snapshot, as a long-lived reader on this connection pool would.
+    /// snapshot. Called on a second `DatabaseManager`, it acts as another
+    /// connection (another process) holding a read, which blocks the WAL
+    /// truncation of the first; readers in the same pool do not.
     func withReadSnapshot(_ body: @Sendable () throws -> Void) throws {
         try writer.read { database in
             _ = try Int.fetchOne(database, sql: "SELECT count(*) FROM sqlite_master")
