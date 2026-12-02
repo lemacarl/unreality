@@ -76,7 +76,8 @@ public struct TimelineDay: Sendable, Equatable {
         }
     }
 
-    /// Total time in sessions on this day.
+    /// Total time in sessions on this day. Sessions never overlap
+    /// (aggregation writes one at a time), so their durations add up.
     public var trackedDuration: TimeInterval {
         sessions.reduce(0) { $0 + $1.interval.duration }
     }
@@ -85,11 +86,14 @@ public struct TimelineDay: Sendable, Equatable {
     /// session extends to `now`; sessions or parts of them after `now` are
     /// not shown. App usage comes from activity `events` of each session
     /// (idle events have no session and no app), clipped the same way.
+    /// Time in apps that `excludes` matches now (an app excluded after its
+    /// activity was stored) is cut out of its session and shown as a gap.
     public static func build(
         day: DateInterval,
         sessions: [ActivitySession],
-        events: [ActivityEvent],
-        now: Date
+        events: [TimelineEvent],
+        now: Date,
+        excludes: (String) -> Bool = { _ in false }
     ) -> TimelineDay {
         let visibleEnd = min(day.end, now)
         var entries: [TimelineEntry] = []
@@ -99,24 +103,43 @@ public struct TimelineDay: Sendable, Equatable {
             let start = max(session.startedAt, day.start)
             let clippedEnd = min(end, visibleEnd)
             guard clippedEnd > start else { continue }
-            let interval = DateInterval(start: start, end: clippedEnd)
-            if let coveredUntil, start > coveredUntil {
-                entries.append(.gap(DateInterval(start: coveredUntil, end: start)))
+            let own = events.filter { $0.sessionID != nil && $0.sessionID == session.id }
+            let hidden = own.filter { $0.appBundleID.map(excludes) ?? false }
+            let shown = own.filter { !($0.appBundleID.map(excludes) ?? false) }
+            let pieces = subtracting(
+                hidden.map { ($0.startedAt, $0.endedAt) }, from: DateInterval(start: start, end: clippedEnd)
+            )
+            for piece in pieces {
+                if let coveredUntil, piece.start > coveredUntil {
+                    entries.append(.gap(DateInterval(start: coveredUntil, end: piece.start)))
+                }
+                coveredUntil = max(coveredUntil ?? piece.end, piece.end)
+                let isLast = piece.end == clippedEnd
+                entries.append(.session(TimelineSession(
+                    interval: piece,
+                    continuesFromPreviousDay: piece.start == start && session.startedAt < day.start,
+                    continuesToNextDay: isLast && end > day.end,
+                    isOpen: isLast && session.endedAt == nil,
+                    apps: usage(of: shown, within: piece)
+                )))
             }
-            coveredUntil = max(coveredUntil ?? clippedEnd, clippedEnd)
-            let sessionEvents = events.filter { $0.sessionID != nil && $0.sessionID == session.id }
-            entries.append(.session(TimelineSession(
-                interval: interval,
-                continuesFromPreviousDay: session.startedAt < day.start,
-                continuesToNextDay: end > day.end,
-                isOpen: session.endedAt == nil,
-                apps: usage(of: sessionEvents, within: interval)
-            )))
         }
         return TimelineDay(interval: day, entries: entries)
     }
 
-    private static func usage(of events: [ActivityEvent], within interval: DateInterval) -> [TimelineAppUsage] {
+    /// `interval` minus the `hidden` spans, as the remaining pieces in order.
+    private static func subtracting(_ hidden: [(Date, Date)], from interval: DateInterval) -> [DateInterval] {
+        var pieces: [DateInterval] = []
+        var cursor = interval.start
+        for (start, end) in hidden.sorted(by: { $0.0 < $1.0 }) where end > cursor && start < interval.end {
+            if start > cursor { pieces.append(DateInterval(start: cursor, end: start)) }
+            cursor = end
+        }
+        if cursor < interval.end { pieces.append(DateInterval(start: cursor, end: interval.end)) }
+        return pieces
+    }
+
+    private static func usage(of events: [TimelineEvent], within interval: DateInterval) -> [TimelineAppUsage] {
         var totals: [String: TimeInterval] = [:]
         for event in events {
             guard let bundleID = event.appBundleID else { continue }

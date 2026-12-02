@@ -19,6 +19,12 @@ struct TimelineView: View {
         }
         .frame(minWidth: 420, minHeight: 360)
         .task { await model.showToday().value }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            model.clockDidChange()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            model.clockDidChange()
+        }
     }
 
     private var header: some View {
@@ -100,7 +106,7 @@ private struct TimelineEntryRow: View {
         let start = session.interval.start.formatted(date: .omitted, time: .shortened)
         let end = session.interval.end.formatted(date: .omitted, time: .shortened)
         let before = session.continuesFromPreviousDay ? "… " : ""
-        let after = session.isOpen ? " (ongoing)" : session.continuesToNextDay ? " …" : ""
+        let after = session.continuesToNextDay ? " …" : session.isOpen ? " (ongoing)" : ""
         return "\(before)\(start) – \(end)\(after)"
     }
 }

@@ -1,15 +1,11 @@
 import Foundation
 import Observation
 
-/// Sessions and events read for the timeline.
-public typealias TimelineRecords = (sessions: [ActivitySession], events: [ActivityEvent])
-
 /// What the timeline reads from storage: read-only, async so the UI never
 /// blocks on the database.
 public protocol TimelineReader: Sendable {
-    /// Sessions and events overlapping `interval` (as
-    /// ``ActivityRepository/sessions(overlapping:)`` and
-    /// ``ActivityRepository/events(overlapping:)``).
+    /// Sessions and events overlapping `interval`, as
+    /// ``ActivityRepository/timelineRecords(overlapping:)``.
     func records(overlapping interval: DateInterval) async throws -> TimelineRecords
 }
 
@@ -28,8 +24,7 @@ public final class RepositoryTimelineReader: TimelineReader, @unchecked Sendable
 
     public func records(overlapping interval: DateInterval) async throws -> TimelineRecords {
         try await Task.detached(priority: .userInitiated) { [self] in
-            let opened = try openedRepository()
-            return (try opened.sessions(overlapping: interval), try opened.events(overlapping: interval))
+            try openedRepository().timelineRecords(overlapping: interval)
         }.value
     }
 
@@ -44,15 +39,18 @@ public final class RepositoryTimelineReader: TimelineReader, @unchecked Sendable
 }
 
 /// Test double for ``TimelineReader``: returns the stored records that
-/// overlap the requested interval, or throws `error` when set.
+/// overlap the requested interval, or throws `error` when set. With
+/// `holdsReads`, each read waits until ``releaseHeldRead(at:)``.
 public final class FakeTimelineReader: TimelineReader, @unchecked Sendable {
     private let lock = NSLock()
-    private var storedSessions: [ActivitySession]
-    private var storedEvents: [ActivityEvent]
+    private let storedSessions: [ActivitySession]
+    private let storedEvents: [TimelineEvent]
     private var storedError: (any Error)?
     private var intervals: [DateInterval] = []
+    private var holding = false
+    private var held: [CheckedContinuation<Void, Never>] = []
 
-    public init(sessions: [ActivitySession] = [], events: [ActivityEvent] = []) {
+    public init(sessions: [ActivitySession] = [], events: [TimelineEvent] = []) {
         storedSessions = sessions
         storedEvents = events
     }
@@ -62,23 +60,33 @@ public final class FakeTimelineReader: TimelineReader, @unchecked Sendable {
         set { lock.withLock { storedError = newValue } }
     }
 
-    public var sessions: [ActivitySession] {
-        get { lock.withLock { storedSessions } }
-        set { lock.withLock { storedSessions = newValue } }
+    public var holdsReads: Bool {
+        get { lock.withLock { holding } }
+        set { lock.withLock { holding = newValue } }
+    }
+
+    /// Reads waiting for ``releaseHeldRead(at:)``, oldest first.
+    public var heldReadCount: Int { lock.withLock { held.count } }
+
+    public func releaseHeldRead(at index: Int) {
+        lock.withLock { held.remove(at: index) }.resume()
     }
 
     /// The intervals requested so far, in order.
     public var requestedIntervals: [DateInterval] { lock.withLock { intervals } }
 
     public func records(overlapping interval: DateInterval) async throws -> TimelineRecords {
-        try lock.withLock {
-            intervals.append(interval)
+        if lock.withLock({ intervals.append(interval); return holding }) {
+            await withCheckedContinuation { continuation in lock.withLock { held.append(continuation) } }
+        }
+        return try lock.withLock {
             if let storedError { throw storedError }
-            let sessions = storedSessions.filter {
-                $0.startedAt < interval.end && ($0.endedAt ?? .distantFuture) > interval.start
-            }
-            let events = storedEvents.filter { $0.startedAt < interval.end && $0.endedAt > interval.start }
-            return (sessions, events)
+            return TimelineRecords(
+                sessions: storedSessions.filter {
+                    $0.startedAt < interval.end && ($0.endedAt ?? .distantFuture) > interval.start
+                },
+                events: storedEvents.filter { $0.startedAt < interval.end && $0.endedAt > interval.start }
+            )
         }
     }
 }
@@ -95,6 +103,8 @@ public enum TimelineLoadState: Sendable, Equatable {
 /// calendar (local midnight in its time zone, daylight-saving safe) and
 /// "today" from the injected clock. Each navigation returns the load task,
 /// so callers (tests) can await it; a newer load supersedes an older one.
+/// Apps the privacy filter excludes now are hidden (shown as gaps), even
+/// if their activity was stored before they were excluded.
 @MainActor
 @Observable
 public final class TimelineModel {
@@ -105,11 +115,22 @@ public final class TimelineModel {
     @ObservationIgnored private let reader: any TimelineReader
     @ObservationIgnored private let clock: any WallClock
     @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored private let privacyFilter: PrivacyFilter
     @ObservationIgnored private var generation = 0
+    /// Whether the selection was today, so a day change moves to the new today.
+    @ObservationIgnored private var followsToday = true
 
-    public init(reader: any TimelineReader, clock: any WallClock, calendar: Calendar = .autoupdatingCurrent) {
+    /// - Parameter privacyFilter: the app's single filter; its rules at
+    ///   each load decide which apps are hidden.
+    public init(
+        reader: any TimelineReader,
+        clock: any WallClock,
+        privacyFilter: PrivacyFilter,
+        calendar: Calendar = .autoupdatingCurrent
+    ) {
         self.reader = reader
         self.clock = clock
+        self.privacyFilter = privacyFilter
         self.calendar = calendar
         selectedDay = Self.day(containing: clock.now(), in: calendar)
     }
@@ -140,7 +161,16 @@ public final class TimelineModel {
     @discardableResult
     public func show(dayContaining date: Date) -> Task<Void, Never> {
         selectedDay = Self.day(containing: date, in: calendar)
+        followsToday = isToday
         return reload()
+    }
+
+    /// Call when the calendar day or the time zone changed: a timeline
+    /// showing today moves to the new today; another day is recomputed in
+    /// the current time zone.
+    @discardableResult
+    public func clockDidChange() -> Task<Void, Never> {
+        followsToday ? showToday() : show(dayContaining: selectedDay.start.addingTimeInterval(selectedDay.duration / 2))
     }
 
     /// Reads the selected day again.
@@ -149,13 +179,15 @@ public final class TimelineModel {
         generation += 1
         let current = generation
         let day = selectedDay
+        let blocklist = privacyFilter.rules.blocklist
         state = .loading
         return Task { [reader] in
             let result: TimelineLoadState
             do {
                 let records = try await reader.records(overlapping: day)
                 result = .loaded(TimelineDay.build(
-                    day: day, sessions: records.sessions, events: records.events, now: clock.now()
+                    day: day, sessions: records.sessions, events: records.events, now: clock.now(),
+                    excludes: { blocklist.excludes(bundleID: $0) }
                 ))
             } catch {
                 result = .failed

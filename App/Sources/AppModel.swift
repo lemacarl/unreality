@@ -17,6 +17,9 @@ final class AppModel {
     /// Launch at login. macOS (`SMAppService`) holds the state; it is never
     /// registered without the user turning it on in Settings.
     let launchAtLogin: LaunchAtLoginModel
+    /// The app's single privacy filter (its rules are the user's current
+    /// exclusions). Capture wiring must use this same instance.
+    let privacyFilter = PrivacyFilter()
     /// The day timeline. Reads stored sessions only; the database is opened
     /// on the first read, when the timeline window is shown.
     let timeline: TimelineModel
@@ -37,7 +40,7 @@ final class AppModel {
     ) {
         settings = SettingsModel(store: settingsStore)
         launchAtLogin = LaunchAtLoginModel(service: loginItems)
-        timeline = TimelineModel(reader: timelineReader, clock: SystemClock())
+        timeline = TimelineModel(reader: timelineReader, clock: SystemClock(), privacyFilter: privacyFilter)
         pauseHotkeyController = PauseHotkeyController(store: captureState, registrar: hotkeys, hotkey: pauseHotkey)
     }
 
