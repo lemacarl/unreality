@@ -30,7 +30,9 @@ jobs:
           persist-credentials: false
 
       # Only the expected keys, in a strict format (see the script), so the
-      # file cannot set other variables for later steps.
+      # file cannot set other variables for later steps. Keep this step
+      # before any step that sources tool-versions.env (install-tools.sh,
+      # check-tool-versions.sh): it rejects a file with anything else in it.
       - name: Load pinned tool versions
         run: scripts/ci/load-tool-versions.sh >> "$GITHUB_ENV"
 
@@ -73,7 +75,7 @@ jobs:
       - name: Unit tests
         run: swift test
 
-      - name: Check UnrealityCore imports (compiler backstop)
+      - name: Check UnrealityCore and UnrealityCoreTests imports (compiler backstop)
         run: python3 scripts/ci/check-core-imports.py
 
       # After SwiftLint (so a plain lint error is reported there) and after

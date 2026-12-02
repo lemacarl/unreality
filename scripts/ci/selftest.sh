@@ -57,7 +57,8 @@ core_imports() {
 hatches() { bash scripts/ci/check-lint-escape-hatches.sh .; }
 bundle_id() { bash scripts/ci/check-bundle-id.sh .; }
 versions() { bash scripts/ci/check-tool-versions.sh --files-only .; }
-load_versions() { bash scripts/ci/load-tool-versions.sh; }
+# /bin/bash: the system bash 3.2 that runs the script in CI, not a newer bash on PATH.
+load_versions() { /bin/bash scripts/ci/load-tool-versions.sh; }
 
 core="Sources/UnrealityCore"
 tests="Tests/UnrealityCoreTests"
@@ -123,6 +124,23 @@ fresh
 printf 'import GRDBSQLite\n' >"$core/ZZProbe.swift"
 expect "fail:(debug) imports modules outside the allow-list: GRDBSQLite" \
     "core imports: GRDB's internal shim module" core_imports
+
+# Compiler backstop for the core's tests (direct imports only).
+fresh
+printf 'import Foundation\nimport /* c */ AppKit\n' >"$tests/ZZProbe.swift"
+expect "fail:UnrealityCoreTests (debug) imports modules outside the allow-list: AppKit" \
+    "core test imports: comment-hidden AppKit import" core_imports
+fresh
+printf 'import GRDB\n' >"$tests/ZZProbe.swift"
+expect "fail:UnrealityCoreTests (debug) imports modules outside the allow-list: GRDB" \
+    "core test imports: GRDB (allowed in the core, not its tests)" core_imports
+fresh
+printf '#if !DEBUG\nimport os\n#endif\n' >"$tests/ZZProbe.swift"
+expect "fail:UnrealityCoreTests (release) imports modules outside the allow-list: os" \
+    "core test imports: release-only import" core_imports
+fresh
+printf '@testable import UnrealityCore\nimport Testing\nimport struct Foundation.Date\n' >"$tests/ZZProbe.swift"
+expect pass "core test imports: allow-listed modules" core_imports
 
 # Escape hatches.
 fresh
@@ -193,6 +211,12 @@ expect "fail:XCODE_VERSION in scripts/ci/tool-versions.env has an unexpected for
 fresh
 printf 'SWIFTLINT_VERSION=0.0.1\n' >>scripts/ci/tool-versions.env
 expect "fail:SWIFTLINT_VERSION must appear exactly once" "tool versions loader: duplicate key" load_versions
+fresh
+sed -i '' '/^SWIFT_VERSION=/d' scripts/ci/tool-versions.env
+expect "fail:SWIFT_VERSION must appear exactly once" "tool versions loader: missing key" load_versions
+fresh
+printf 'export NODE_OPTIONS=--require=/tmp/probe.js\n  BASH_ENV=/tmp/probe.sh\n' >>scripts/ci/tool-versions.env
+expect "fail:unexpected lines" "tool versions loader: export and indented lines" load_versions
 
 if [[ "$failures" -gt 0 ]]; then
     echo "::error::CI guard self-test: $failures case(s) failed."
