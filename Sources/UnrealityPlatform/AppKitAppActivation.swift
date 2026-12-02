@@ -34,10 +34,12 @@ public final class AppKitAppActivation: AppActivation {
             object: nil,
             queue: .main
         ) { [weak self] notification in
+            // Delivered on the main queue, so the window is only touched on
+            // the main thread; `nonisolated(unsafe)` only lets it cross into
+            // the main-actor closure below.
+            nonisolated(unsafe) let window = notification.object as? NSWindow
             MainActor.assumeIsolated {
-                guard let self, let window = notification.object as? NSWindow, self.isSettingsWindow(window) else {
-                    return
-                }
+                guard let self, let window, self.isSettingsWindow(window) else { return }
                 self.onSettingsWindowClose?()
             }
         }
