@@ -195,6 +195,9 @@ public final class ScreenCaptureController {
         if state != permission { permission = state }
     }
 
+    /// Captures that timed out and have not returned yet.
+    public var abandonedCaptureCount: Int { abandoned.count }
+
     /// Waits for the capture in progress, if any, to finish and report. A
     /// hung capture is waited for past its timeout: tests only.
     public func waitForCapture() async {

@@ -42,19 +42,25 @@ struct ScreenCaptureControllerTimeoutTests {
         capturer.whileCapturing = { await hold.wait() }
     }
 
-    /// Waits (in real time) until `count` captures are hanging in the hold.
-    private func untilHeld(_ count: Int) async throws {
+    /// Waits (in real time, up to 20 s) until `condition` holds.
+    private func until(_ condition: () -> Bool) async throws {
         var tries = 0
-        while hold.entered < count, tries < 1_000 {
+        while !condition(), tries < 10_000 {
             tries += 1
             try await Task.sleep(for: .milliseconds(2))
         }
-        try #require(hold.entered >= count)
+        try #require(condition())
     }
 
-    /// Lets released captures report back to the main actor.
-    private func settle() async throws {
-        for _ in 0..<25 { try await Task.sleep(for: .milliseconds(2)) }
+    /// Waits until `count` captures are hanging in the hold.
+    private func untilHeld(_ count: Int) async throws {
+        try await until { hold.entered >= count }
+    }
+
+    /// Releases held captures and waits until every abandoned one has returned.
+    private func releaseAll(_ controller: ScreenCaptureController) async throws {
+        hold.release()
+        try await until { controller.abandonedCaptureCount == 0 }
     }
 
     @Test("a hung capture is abandoned after the timeout, and the next tick captures again")
@@ -74,8 +80,7 @@ struct ScreenCaptureControllerTimeoutTests {
         await controller.waitForCapture()
         #expect(log.entries == ["timedOut", "captured 60"])
 
-        hold.release()
-        try await settle()
+        try await releaseAll(controller)
         #expect(log.entries == ["timedOut", "captured 60"], "the late frame is discarded, not reported")
     }
 
@@ -104,8 +109,7 @@ struct ScreenCaptureControllerTimeoutTests {
         #expect(log.entries == ["timedOut", "timedOut", "timedOut"])
         #expect(capturer.captures.count == ScreenCaptureController.maxAbandonedCaptures)
 
-        hold.release()
-        try await settle()
+        try await releaseAll(controller)
         time.advance(by: .seconds(30))
         await controller.waitForCapture()
         #expect(log.entries == ["timedOut", "timedOut", "timedOut", "captured 120"])
@@ -128,12 +132,11 @@ struct ScreenCaptureControllerTimeoutTests {
         time.advance(by: .seconds(10)) // the restarted timer's first tick
         await controller.waitForCapture()
         #expect(log.entries == ["timedOut", "captured 60"])
-        hold.release()
-        try await settle()
+        try await releaseAll(controller)
         #expect(log.entries == ["timedOut", "captured 60"])
     }
 
-    @Test("a timeout after stop reports nothing")
+    @Test("after stop no timeout fires and the late frame reports nothing")
     func timeoutAfterStop() async throws {
         let controller = makeController()
         let log = start(controller)
@@ -142,8 +145,9 @@ struct ScreenCaptureControllerTimeoutTests {
         try await untilHeld(1)
         controller.stop()
         time.advance(by: .seconds(60))
+        #expect(controller.abandonedCaptureCount == 0, "stop cancelled the timeout")
         hold.release()
-        try await settle()
+        await controller.waitForCapture()
         #expect(log.entries.isEmpty)
     }
 }
