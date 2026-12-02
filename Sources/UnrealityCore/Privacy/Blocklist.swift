@@ -12,10 +12,12 @@ import Foundation
 ///   A leading `*.` or `.`, a scheme, user info, a port and a path are
 ///   ignored, so `https://www.example.com/login` is the entry
 ///   `www.example.com`. Entries and hosts are compared in one canonical
-///   form: percent escapes decoded, lowercase ASCII (internationalised
-///   names as punycode, so `bücher.de` and `xn--bcher-kva.de` are the same
-///   entry) without a trailing dot, and IPv6 addresses in brackets
-///   (`[::1]`). An entry with a `*` other than a leading `*.`, or with a
+///   form: percent escapes decoded once, mapped as browsers map names
+///   (fullwidth letters and ideographic full stops to ASCII), lowercase
+///   ASCII (internationalised names as punycode, so `bücher.de` and
+///   `xn--bcher-kva.de` are the same entry) without a trailing dot, and
+///   IPv6 addresses in brackets (`[::1]`; anything else in brackets is not
+///   a valid host). An entry with a `*` other than a leading `*.`, or with a
 ///   single label (`com`, `localhost`, also from `*.com`), is invalid.
 ///   IP-literal entries are not normalised further (`[0:0:0:0:0:0:0:1]`
 ///   does not match `[::1]`).
@@ -90,37 +92,93 @@ public struct Blocklist: Sendable, Equatable {
         .union(.controlCharacters)
         .union(.illegalCharacters)
 
-    private static let ipv6Characters = CharacterSet(charactersIn: "0123456789abcdefABCDEF:.")
+    /// RFC 6874 zone ID characters (unreserved).
+    private static let zoneIDCharacters = CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
 
     /// Lowercase ASCII (punycode) host without trailing dots, IPv6 in
     /// brackets; `nil` when `host` is empty or not a valid host.
     ///
-    /// Percent escapes are decoded first (as browsers do: `ch%61se.com` is
-    /// `chase.com`); a host whose escapes do not decode, or that decodes to
-    /// a forbidden code point or a `:` (a port, say), is not valid. A
-    /// bracketed IPv6 literal is not decoded, so zone IDs (`%25en0`) stay
-    /// as they are.
+    /// Percent escapes are decoded once (as browsers do: `ch%61se.com` is
+    /// `chase.com`), then the name is mapped as browsers map it (NFKC, so
+    /// fullwidth letters become ASCII, and the ideographic and fullwidth
+    /// full stops become `.`). A host whose escapes do not decode, or that
+    /// decodes to a forbidden code point (a `%` left by double encoding,
+    /// say) or a `:` (a port), is not valid. Something in brackets must be
+    /// an IPv6 address, optionally with a `%25` zone ID; it is not decoded.
     static func canonicalHost(_ host: String) -> String? {
         var host = host.trimmingCharacters(in: .whitespacesAndNewlines)
         if host.hasPrefix("[") {
-            guard host.hasSuffix("]") else { return nil }
-        } else {
-            guard let decoded = host.removingPercentEncoding,
-                  decoded.unicodeScalars.allSatisfy({ !forbiddenHostCharacters.contains($0) })
-            else { return nil }
-            host = decoded
-            if host.contains(":") {
-                // A bare IPv6 address; anything else with a `:` (a port) is invalid.
-                guard host.unicodeScalars.allSatisfy(ipv6Characters.contains) else { return nil }
-                host = "[\(host)]"
-            }
+            guard host.hasSuffix("]"), host.count > 2, isIPv6Literal(host.dropFirst().dropLast()) else { return nil }
+            return host.lowercased()
+        }
+        guard let decoded = host.removingPercentEncoding else { return nil }
+        host = String(String.UnicodeScalarView(
+            decoded.precomposedStringWithCompatibilityMapping.unicodeScalars.map(mapLabelSeparator)
+        ))
+        guard host.unicodeScalars.allSatisfy({ !forbiddenHostCharacters.contains($0) }) else { return nil }
+        if host.contains(":") {
+            // A bare IPv6 address; anything else with a `:` (a port) is invalid.
+            guard isIPv6Address(Substring(host)) else { return nil }
+            return "[\(host.lowercased())]"
         }
         host = host.lowercased()
         while host.hasSuffix(".") { host.removeLast() }
         guard !host.isEmpty, let encoded = URLComponents(string: "https://\(host)/")?.encodedHost,
-              !encoded.isEmpty, !encoded.contains("%") || host.hasPrefix("[")
+              !encoded.isEmpty, !encoded.contains("%")
         else { return nil }
         return encoded.lowercased()
+    }
+
+    /// The ideographic full stop and its halfwidth form are label
+    /// separators in internationalised names (UTS 46), like `.`.
+    private static func mapLabelSeparator(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
+        scalar == "\u{3002}" || scalar == "\u{FF61}" || scalar == "\u{FF0E}" ? "." : scalar
+    }
+
+    /// The inside of `[...]`: an IPv6 address, optionally followed by a
+    /// zone ID (`fe80::1%25en0`).
+    private static func isIPv6Literal(_ text: Substring) -> Bool {
+        guard let zone = text.range(of: "%25") else { return isIPv6Address(text) }
+        let zoneID = text[zone.upperBound...]
+        return !zoneID.isEmpty && zoneID.unicodeScalars.allSatisfy(zoneIDCharacters.contains)
+            && isIPv6Address(text[..<zone.lowerBound])
+    }
+
+    /// RFC 4291 text form: eight groups of 1-4 hex digits, at most one `::`
+    /// standing for one or more zero groups, and optionally a dotted IPv4
+    /// address as the last two groups.
+    private static func isIPv6Address(_ text: Substring) -> Bool {
+        let parts = text.components(separatedBy: "::")
+        guard parts.count <= 2 else { return false }
+        var groupCount = 0
+        for (partIndex, part) in parts.enumerated() where !part.isEmpty {
+            let groups = part.split(separator: ":", omittingEmptySubsequences: false)
+            for (index, group) in groups.enumerated() {
+                let isLast = partIndex == parts.count - 1 && index == groups.count - 1
+                if (1...4).contains(group.count), group.unicodeScalars.allSatisfy(isASCIIHexDigit) {
+                    groupCount += 1
+                } else if isLast, isIPv4Address(group) {
+                    groupCount += 2
+                } else {
+                    return false
+                }
+            }
+        }
+        return parts.count == 2 ? groupCount <= 7 : groupCount == 8
+    }
+
+    /// Four decimal numbers 0-255 without leading zeros, separated by `.`.
+    private static func isIPv4Address(_ text: Substring) -> Bool {
+        let octets = text.split(separator: ".", omittingEmptySubsequences: false)
+        return octets.count == 4 && octets.allSatisfy { octet in
+            (1...3).contains(octet.count) && octet.unicodeScalars.allSatisfy { ("0"..."9").contains($0) }
+                && (octet.count == 1 || octet.first != "0") && (Int(octet) ?? 256) <= 255
+        }
+    }
+
+    private static func isASCIIHexDigit(_ scalar: Unicode.Scalar) -> Bool {
+        ("0"..."9").contains(scalar) || ("a"..."f").contains(scalar) || ("A"..."F").contains(scalar)
     }
 
     private static func normaliseDomain(_ entry: String) -> String? {

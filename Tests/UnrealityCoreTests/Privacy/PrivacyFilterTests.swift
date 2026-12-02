@@ -120,17 +120,71 @@ struct PrivacyRulesTests {
         ("data:text/html,<b>secret</b>", "data:"),
         ("chrome://settings/appearance", "chrome://settings"),
         ("chrome://history/?q=bank", "chrome://history"),
-        ("ftp://user:pw@Example.com:21/x?y", "ftp://example.com")
+        ("EDGE://user:pw@Settings:1/x?y", "edge://settings")
     ])
     func nonWebSchemes(_ raw: String, _ expected: String) throws {
         #expect(try redacted(raw) == expected)
     }
 
-    @Test("other schemes with a host are checked against the blocklist", arguments: [
-        "ftp://files.paypal.com/statement.pdf", "wss://web.whatsapp.com/ws", "chrome://chase.com/"
+    @Test("browser-internal schemes with a host are checked against the blocklist", arguments: [
+        "chrome://chase.com/", "edge://www.paypal.com/x", "blob:chrome://chase.com/1"
     ])
     func nonWebSchemesWithExcludedHost(_ raw: String) {
         #expect(web(raw) == .drop(.excludedSite))
+    }
+
+    @Test("other schemes with a host fail closed, whatever the host", arguments: [
+        "ftp://example.com/x", "ftp://user:pw@Example.com:21/x?y", "ftp://files.paypal.com/statement.pdf",
+        "wss://web.whatsapp.com/ws", "ws://example.com/", "myapp://example.com/open", "blob:ftp://example.com/1",
+        "view-source:wss://example.com/"
+    ])
+    func unknownSchemesFailClosed(_ raw: String) {
+        #expect(web(raw) == .drop(.uncheckableURL))
+    }
+
+    @Test("bracketed hosts that are not IPv6 addresses fail closed", arguments: [
+        "https://[chase.com]/", "http://[%3A%3A1]/", "https://[1.2.3.4]/", "https://[::1%25]/",
+        "https://[1::2::3]/", "https://[::g]/", "blob:https://[chase.com]/1"
+    ])
+    func bracketedNonIPv6(_ raw: String) {
+        #expect(web(raw) == .drop(.uncheckableURL))
+    }
+
+    @Test("IPv6 hosts are kept in canonical bracketed form", arguments: [
+        ("https://[2001:DB8::1]/a?b", "https://[2001:db8::1]/a"),
+        ("http://[::1]:8080/", "http://[::1]:8080/"),
+        ("https://[::ffff:192.0.2.1]/", "https://[::ffff:192.0.2.1]/")
+    ])
+    func ipv6Hosts(_ raw: String, _ expected: String) throws {
+        #expect(try redacted(raw) == expected)
+    }
+
+    @Test("double-encoded hosts fail closed (decoded once, as browsers do)", arguments: [
+        "https://ch%2561se.com/", "https://%2563hase.com/", "https://chase%252Ecom/", "blob:https://ch%2561se.com/1"
+    ])
+    func doubleEncodedHost(_ raw: String) {
+        #expect(web(raw) == .drop(.uncheckableURL))
+    }
+
+    @Test("encoded scheme separators fail closed", arguments: [
+        "https%3A%2F%2Fchase.com/", "https%3A//chase.com/", "https:%2F%2Fchase.com/", "https:/%2Fchase.com/",
+        "blob:https%3A%2F%2Fchase.com%2F1", "view-source%3Ahttps://chase.com/", "view-source:https%3A//chase.com/"
+    ])
+    func encodedSchemeSeparators(_ raw: String) {
+        #expect(web(raw) == .drop(.uncheckableURL))
+    }
+
+    @Test("ideographic and fullwidth full stops separate labels, as in browsers", arguments: [
+        "https://chase%E3%80%82com/", "https://chase%EF%BC%8Ecom/", "https://chase%EF%BD%A1com/",
+        "https://www.chase%E3%80%82com/x", "https://chase.com%E3%80%82/", "https://%EF%BD%83hase.com/",
+        "https://chase\u{3002}com/", "https://chase\u{FF0E}com/", "https://\u{FF43}\u{FF48}ase.com/"
+    ])
+    func ideographicDots(_ raw: String) {
+        // Dropped: as the excluded site, or, if Foundation rejects the raw
+        // form, as uncheckable. Never kept.
+        let decision = web(raw)
+        #expect(decision == .drop(.excludedSite) || decision == .drop(.uncheckableURL), "\(raw)")
+        if raw.contains("%") { #expect(decision == .drop(.excludedSite), "\(raw)") }
     }
 
     @Test("a URL that cannot be checked drops the event (fails closed)", arguments: [
