@@ -229,7 +229,7 @@ struct BrowserURLCoordinatorTests {
             captureState = CaptureStateStore()
             filter = PrivacyFilter()
             coordinator = ActivityCoordinator(source: source, captureState: captureState, trust: trust,
-                                              filter: filter)
+                                              filter: filter, clock: FakeTime())
         }
     }
 
