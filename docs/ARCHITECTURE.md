@@ -78,8 +78,8 @@ Non-secret user configuration (#13). Protocol and typed values in UnrealityCore 
 | Type | Module | Role |
 |---|---|---|
 | `SettingValue` | core | Property-list primitive a store can hold (`Int`, `Bool`). `SecretValue` does not conform, so a secret cannot be written to settings |
-| `SettingKey<Value>` | core | Storage name, default and sanitiser (integer keys clamp to a range). Missing or wrong-typed stored values read as the default; out-of-range ones are clamped on read and write. Shipped names are never renamed |
-| `AppSettings` | core | The settings that exist so far (below) and `allNames` |
+| `SettingKey<Value>` | core | Storage name, default and sanitiser (integer keys clamp to a range, exposed as `range` for UI bounds). Missing or wrong-typed stored values read as the default; out-of-range ones are clamped on read and write. Shipped names are never renamed |
+| `AppSettings` | core | The settings that exist so far (below) and `allNames`. Every name starts with `AppSettings.namespace` (`settings.`), so app settings cannot collide with keys macOS or frameworks write into the same defaults domain (window frames, for example) |
 | `SettingsStore` | core | `value(for:)`, `setValue(_:for:)`, `removeValue(for:)`; `Sendable`, synchronous |
 | `InMemorySettingsStore` | core | Fake for tests and previews (`setRawObject` simulates stale or hand-edited data) |
 | `UserDefaultsSettingsStore` | platform | Real store; the app uses `UserDefaults.standard` (domain `com.lemacarl.unreality`), tests a throwaway suite |
@@ -89,11 +89,19 @@ Contract (unset reads as default, set replaces, remove restores the default and 
 
 | Setting (`AppSettings`) | Default | Range | Read by |
 |---|---|---|---|
-| `idleThresholdMinutes` | 5 | 1–60 | idle detection (#18); placeholder, unused |
-| `rawCaptureRetentionHours` | 24 | 1–24 | raw-capture retention job (#27), which sets the final default; placeholder, not enforced |
-| `contentRetentionDays` | 30 | 1–365 | capture store / retention (#26), which sets the final default; placeholder, not enforced |
+| `settings.idleThresholdMinutes` | 5 | 1–60 | idle detection (#18); placeholder, unused |
+| `settings.rawCaptureRetentionHours` | 24 | 1–24 | raw-capture retention job (#27), which sets the final default; placeholder, not enforced |
+| `settings.contentRetentionDays` | 30 | 1–365 | capture store / retention (#26), which sets the final default; placeholder, not enforced |
 
-The window is a SwiftUI `Settings` scene (`App/Sources/SettingsView.swift`) with tabs General (launch at login; pause shortcut, read-only, and whether it registered; rebinding is not built), Capture (idle threshold; screen capture stub), Privacy (retention windows; blocklist stub) and AI (stub; the API key will go to the Keychain, never settings). `AppModel` owns the `SettingsModel`. Because the app is `LSUIElement`, the popover activates the app before calling `openSettings` so the window comes to the front.
+The window is a SwiftUI `Settings` scene (`App/Sources/SettingsView.swift`) with tabs General (launch at login; pause shortcut, read-only, and whether it registered; rebinding is not built), Capture (idle threshold; screen capture stub), Privacy (retention windows; blocklist stub) and AI (stub; the API key will go to the Keychain, never settings). `AppModel` owns the `SettingsModel`. 
+### Bringing the window to the front (#66)
+A click in the menu-bar popover does not make an `LSUIElement` app active, so a window it opens can land behind the frontmost app (a synthetic Accessibility press in review left it off screen, with AppKit logging "ordered front from a non-active application"). The popover therefore opens settings through `SettingsWindowPresenter` (core), owned by `AppModel`, over an `AppActivation` protocol (`AppKitAppActivation` in UnrealityPlatform, `FakeAppActivation` for tests):
+
+1. If the app is an accessory, switch it to the regular activation policy (an accessory app cannot reliably take focus), then activate it and call `openSettings`.
+2. On the next run-loop turn, when the window exists, activate again and order the window front explicitly (`makeKeyAndOrderFront`, then `orderFrontRegardless`, which works even if macOS declined the activation).
+3. When the window closes (`NSWindow.willCloseNotification`), restore the accessory policy. So a Dock icon and app menu show only while settings are open.
+
+The window is recognised by SwiftUI's identifier for the `Settings` scene window (`com_apple_SwiftUI_Settings_window`), which is not public API: if it changes, the window still opens and is activated, but is not ordered front explicitly and the Dock icon stays until quit. The ordering is unit-tested with the fake; that the window really ends up in front with focus is a manual check on macOS 14 and 26 (CONTRIBUTING, "Manual checks"), not yet confirmed on real clicks.
 
 ## Launch at login
 Launch at login (#56, ADR 0001: `SMAppService`). Protocol, fake and model in UnrealityCore (`LoginItem.swift`), the real service in UnrealityPlatform:

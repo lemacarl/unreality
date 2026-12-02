@@ -40,12 +40,16 @@ extension Bool: SettingValue {
 /// Names one setting, its type, default and valid range.
 ///
 /// The `name` is the storage key (for the UserDefaults implementation, the
-/// defaults key). Shipped names are never renamed; a rename loses the user's
-/// value.
+/// defaults key). App settings are named under ``AppSettings/namespace`` so
+/// they cannot collide with keys macOS or frameworks write into the same
+/// defaults domain. Shipped names are never renamed; a rename loses the
+/// user's value.
 public struct SettingKey<Value: SettingValue>: Sendable {
     public let name: String
     public let defaultValue: Value
     private let sanitizer: @Sendable (Value) -> Value
+    /// Set by the integer initialiser that clamps to a range.
+    private let intRange: ClosedRange<Int>?
 
     /// - Parameter sanitize: maps an out-of-range stored or written value to
     ///   a valid one (for example by clamping). Defaults to identity.
@@ -53,6 +57,19 @@ public struct SettingKey<Value: SettingValue>: Sendable {
         self.name = name
         self.defaultValue = defaultValue
         sanitizer = sanitize
+        intRange = nil
+    }
+
+    private init(
+        _ name: String,
+        default defaultValue: Value,
+        intRange: ClosedRange<Int>,
+        sanitize: @escaping @Sendable (Value) -> Value
+    ) {
+        self.name = name
+        self.defaultValue = defaultValue
+        sanitizer = sanitize
+        self.intRange = intRange
     }
 
     /// `value` made valid for this setting.
@@ -73,18 +90,25 @@ extension SettingKey where Value == Int {
     /// An integer setting clamped to `range`. `defaultValue` must lie in it.
     public init(_ name: String, default defaultValue: Int, range: ClosedRange<Int>) {
         precondition(range.contains(defaultValue), "Default for \(name) must lie in \(range)")
-        self.init(name, default: defaultValue) { min(max($0, range.lowerBound), range.upperBound) }
+        self.init(name, default: defaultValue, intRange: range) { min(max($0, range.lowerBound), range.upperBound) }
     }
+
+    /// The range values are clamped to, if the key was made with one; UI
+    /// controls such as steppers use it as their bounds.
+    public var range: ClosedRange<Int>? { intRange }
 }
 
 /// User settings that exist so far. Everything here is non-secret,
 /// non-captured configuration. Values are placeholders until the features
 /// that read them land; see docs/ARCHITECTURE.md, "Settings".
 public enum AppSettings {
+    /// Prefix of every app setting's storage name.
+    public static let namespace = "settings."
+
     /// Minutes without input after which the user counts as idle. Read by
     /// idle detection (#18); not used yet.
     public static let idleThresholdMinutes = SettingKey<Int>(
-        "idleThresholdMinutes", default: 5, range: idleThresholdRange
+        namespace + "idleThresholdMinutes", default: 5, range: idleThresholdRange
     )
     public static let idleThresholdRange = 1...60
 
@@ -92,7 +116,7 @@ public enum AppSettings {
     /// retention job (#27), which sets the final default (expected <= 24 h);
     /// not enforced yet.
     public static let rawCaptureRetentionHours = SettingKey<Int>(
-        "rawCaptureRetentionHours", default: 24, range: rawCaptureRetentionRange
+        namespace + "rawCaptureRetentionHours", default: 24, range: rawCaptureRetentionRange
     )
     public static let rawCaptureRetentionRange = 1...24
 
@@ -100,7 +124,7 @@ public enum AppSettings {
     /// capture store and retention (#26), which sets the final default; not
     /// enforced yet.
     public static let contentRetentionDays = SettingKey<Int>(
-        "contentRetentionDays", default: 30, range: contentRetentionRange
+        namespace + "contentRetentionDays", default: 30, range: contentRetentionRange
     )
     public static let contentRetentionRange = 1...365
 

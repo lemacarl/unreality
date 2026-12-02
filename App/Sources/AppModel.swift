@@ -17,6 +17,8 @@ final class AppModel {
     /// Launch at login. macOS (`SMAppService`) holds the state; it is never
     /// registered without the user turning it on in Settings.
     let launchAtLogin: LaunchAtLoginModel
+    /// Brings the settings window to the front of other apps (#66).
+    let settingsWindow: SettingsWindowPresenter
     /// True when the system refused to register the pause hotkey.
     private(set) var isPauseHotkeyUnavailable = false
     @ObservationIgnored private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "app")
@@ -27,10 +29,14 @@ final class AppModel {
         pauseHotkey: Hotkey = .defaultPause,
         hotkeys: any HotkeyRegistrar = CarbonHotkeyRegistrar(),
         settingsStore: any SettingsStore = UserDefaultsSettingsStore(),
-        loginItems: any LoginItemService = SMAppServiceLoginItemService()
+        loginItems: any LoginItemService = SMAppServiceLoginItemService(),
+        activation: AppKitAppActivation = AppKitAppActivation()
     ) {
         settings = SettingsModel(store: settingsStore)
         launchAtLogin = LaunchAtLoginModel(service: loginItems)
+        let settingsWindow = SettingsWindowPresenter(activation: activation)
+        activation.onSettingsWindowClose = { [weak settingsWindow] in settingsWindow?.windowDidClose() }
+        self.settingsWindow = settingsWindow
         pauseHotkeyController = PauseHotkeyController(store: captureState, registrar: hotkeys, hotkey: pauseHotkey)
     }
 

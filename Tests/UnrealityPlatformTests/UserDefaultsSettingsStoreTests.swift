@@ -4,7 +4,8 @@ import UnrealityCore
 import UnrealityPlatform
 
 /// Each test gets a throwaway defaults suite, removed afterwards, so it never
-/// reads or changes the app's real settings.
+/// reads or changes the app's real settings. Removing the domain empties it
+/// but leaves its plist in ~/Library/Preferences, so the file is deleted too.
 final class DefaultsSuite {
     let name = "com.lemacarl.unreality.tests.\(UUID().uuidString)"
 
@@ -12,8 +13,19 @@ final class DefaultsSuite {
         try #require(UserDefaults(suiteName: name))
     }
 
+    /// Where the suite's plist is written for this user.
+    var plistURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Library/Preferences/\(name).plist", directoryHint: .notDirectory)
+    }
+
     deinit {
-        UserDefaults().removePersistentDomain(forName: name)
+        let defaults = UserDefaults()
+        defaults.removePersistentDomain(forName: name)
+        // Flush the removal to disk before deleting, or cfprefsd may write
+        // the (empty) file back afterwards.
+        defaults.synchronize()
+        try? FileManager.default.removeItem(at: plistURL)
     }
 }
 
@@ -59,6 +71,17 @@ struct UserDefaultsSettingsStoreTests {
             defaults.set(junk, forKey: threshold.name)
             #expect(store.value(for: threshold) == 5, "\(type(of: junk))")
         }
+    }
+
+    @Test("the suite's plist is deleted afterwards")
+    func cleansUpPlist() throws {
+        var suite: DefaultsSuite? = DefaultsSuite()
+        let url = try #require(suite?.plistURL)
+        let defaults = try #require(suite?.makeDefaults())
+        UserDefaultsSettingsStore(defaults: defaults).setValue(9, for: threshold)
+        defaults.synchronize()
+        suite = nil
+        #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
     }
 
     @Test("writes only the setting's own key, as a plain number")

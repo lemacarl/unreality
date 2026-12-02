@@ -31,8 +31,14 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/).
 - Session aggregation (#21): `SpanAggregator`, pure and deterministic, turns filtered samples, anonymous boundaries and idle transitions into non-overlapping spans split at local midnight and grouped into sessions; a repeated snapshot for the same app (#67) continues the span, and idle input after a boundary is ignored, so no idle time is stored while paused, stopped or in an excluded app. Midnight splits handle zones where daylight saving starts at midnight. `ActivityPipeline` builds each completed span's `FilteredEvent` through the single `PrivacyFilter` instance (live rules) and writes events and sessions through `RepositoryRecordWriter` on a background queue, retrying a failed session close. Fixture tests cover rapid switching, idle, midnight rollover (several time zones), excluded-app switching, pause/resume and duplicate snapshots, plus an end-to-end test on an in-memory database. No schema change.
 - `ActivityBoundary` and `ActivitySignal`: `ActivityCoordinator.startSignals(_:)` also delivers an anonymous boundary (timestamp only) where tracked activity stops (a sample the privacy filter dropped, pause, stop, or the sink being replaced), so time in an excluded app is never attributed to the previous app (#21).
 - `FilteredEvent.inSession(_:)` reassigns only an event's session ID (#21).
+- `SettingKey<Int>.range` exposes the range an integer setting clamps to; `AppSettings.namespace` (#66).
 
 ### Changed
+- Setting storage names are namespaced under `settings.` (for example `settings.idleThresholdMinutes`), so they cannot collide with keys macOS writes into the app's defaults domain. Nothing had shipped, so no migration (#66).
 - `ActivityCoordinator.init` takes a `WallClock`, for the time of pause and stop boundaries (#21).
 - `ActivityRepository.insert(_:)` now takes a `FilteredEvent`, so excluded or unredacted activity cannot be stored by construction. `ActivityEvent` is read-only (no longer persistable) and redacts its window title and URL (as does `ActivitySample`) in `description`, `debugDescription` and `dump`. GRDB `publicStatementArguments` is set off explicitly, with a test (#20).
 - `CaptureStateStore` is now owned by an `AppModel` held by the app delegate instead of the SwiftUI `App` struct (#15).
+
+### Fixed
+- The Settings window could open behind other apps from the menu-bar popover. `SettingsWindowPresenter` (core, over an `AppActivation` protocol with `AppKitAppActivation` and `FakeAppActivation`) switches the app to the regular activation policy while settings are open, activates it and orders the window front on the next run-loop turn, and restores the menu-bar-only policy when the window closes (#66).
+- Popover buttons have accessibility hints and the Pause/Resume button an accessibility value; settings tests delete the plist their throwaway defaults suite leaves in ~/Library/Preferences (#66).
