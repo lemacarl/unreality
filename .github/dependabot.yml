@@ -1,0 +1,15 @@
+# Dependabot keeps the SHA-pinned GitHub Actions in .github/workflows current.
+# It proposes PRs that bump the commit SHA and its version comment together;
+# they go through CI and review like any other PR. SwiftPM (GRDB) is bumped
+# deliberately by hand (CONTRIBUTING.md, "Tool versions"), so it is not listed.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels:
+      - chore
+    commit-message:
+      prefix: chore
