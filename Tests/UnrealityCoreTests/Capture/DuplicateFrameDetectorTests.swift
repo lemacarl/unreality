@@ -92,13 +92,13 @@ private func frame(_ image: any CapturedImage) -> CapturedFrame {
 @Suite("Duplicate-frame detection (#24)")
 struct DuplicateFrameDetectorTests {
     let settings = InMemorySettingsStore()
-    let base = Screen()
+    private let base = Screen()
 
-    func detector() -> DuplicateFrameDetector { DuplicateFrameDetector(settings: settings) }
+    func makeDetector() -> DuplicateFrameDetector { DuplicateFrameDetector(settings: settings) }
 
     @Test("the first frame is kept and an identical one is skipped")
     func identical() {
-        var detector = detector()
+        var detector = makeDetector()
         #expect(detector.check(base.frame) == .keep(.first))
         #expect(detector.hasReference)
         #expect(detector.check(base.frame) == .duplicate)
@@ -107,7 +107,7 @@ struct DuplicateFrameDetectorTests {
 
     @Test("a blinking cursor and a ticking menu-bar clock are skipped by default")
     func smallChangesSkipped() {
-        var detector = detector()
+        var detector = makeDetector()
         _ = detector.check(base.frame)
         var cursor = base
         cursor.fill(left: 404, top: 118, width: 2, height: 18, value: 0)
@@ -119,7 +119,7 @@ struct DuplicateFrameDetectorTests {
 
     @Test("a new window or a scrolled page is kept")
     func realChangesKept() {
-        var detector = detector()
+        var detector = makeDetector()
         _ = detector.check(base.frame)
         var window = base
         window.fill(left: 600, top: 200, width: 400, height: 300, value: 200)
@@ -133,7 +133,7 @@ struct DuplicateFrameDetectorTests {
 
     @Test("slow changes add up against the last kept frame, which then becomes the reference")
     func changesAccumulate() {
-        var detector = detector()
+        var detector = makeDetector()
         var screen = base
         _ = detector.check(screen.frame)
         // Type word by word on an empty line: each frame alone is a duplicate
@@ -154,7 +154,7 @@ struct DuplicateFrameDetectorTests {
     @Test("the tolerance boundary is inclusive: 46 of 9216 cells at 0.5% is a duplicate, 47 is not")
     func boundary() {
         #expect(FrameFingerprint.cellCount == 9216)
-        var detector = detector()
+        var detector = makeDetector()
         _ = detector.check(base.frame)
         var atLimit = base
         atLimit.invertCells(46)
@@ -166,7 +166,7 @@ struct DuplicateFrameDetectorTests {
 
     @Test("the threshold comes from settings and is re-read on every check")
     func thresholdFromSettings() {
-        var detector = detector()
+        var detector = makeDetector()
         _ = detector.check(base.frame)
         var cursor = base
         cursor.fill(left: 404, top: 118, width: 2, height: 18, value: 0)
@@ -188,7 +188,7 @@ struct DuplicateFrameDetectorTests {
     @Test("luminance noise within the cell tolerance is no change, even at a threshold of 0")
     func noise() {
         settings.setValue(0, for: AppSettings.duplicateFrameTolerancePermille)
-        var detector = detector()
+        var detector = makeDetector()
         _ = detector.check(base.frame)
         var noisy = base
         noisy.pixels = noisy.pixels.map { $0 &+ ($0 < 250 ? 2 : 0) }
@@ -201,7 +201,7 @@ struct DuplicateFrameDetectorTests {
 
     @Test("a different frame size is always kept")
     func sizeChange() {
-        var detector = detector()
+        var detector = makeDetector()
         _ = detector.check(base.frame)
         let wider = FixtureImage(pixelWidth: 2560, pixelHeight: 1440, bitmap: base.bitmap)
         #expect(detector.check(frame(wider)) == .keep(.sizeChanged))
@@ -210,7 +210,7 @@ struct DuplicateFrameDetectorTests {
 
     @Test("unreadable frames are kept and clear the reference")
     func unreadable() {
-        var detector = detector()
+        var detector = makeDetector()
         _ = detector.check(base.frame)
         let opaque = FakeScreenCapturer.FakeImage(pixelWidth: 1280, pixelHeight: 720)
         #expect(detector.check(frame(opaque)) == .keep(.unreadable))
@@ -223,7 +223,7 @@ struct DuplicateFrameDetectorTests {
 
     @Test("reset makes the next frame a first frame")
     func reset() {
-        var detector = detector()
+        var detector = makeDetector()
         _ = detector.check(base.frame)
         detector.reset()
         #expect(!detector.hasReference)
@@ -261,7 +261,7 @@ struct DuplicateFrameDetectorTests {
         let fromPlain = FrameFingerprint(bitmap: plain, pixelWidth: 2, pixelHeight: 2)
         #expect(fromPadded == fromPlain)
         let odd = Screen(width: 1283, height: 721)
-        var detector = detector()
+        var detector = makeDetector()
         #expect(detector.check(odd.frame) == .keep(.first))
         #expect(detector.check(odd.frame) == .duplicate)
     }
@@ -286,6 +286,11 @@ struct DuplicateFrameDetectorTests {
         var dumped = ""
         dump(bitmap, to: &dumped)
         dump(fingerprint, to: &dumped)
+        var detector = makeDetector()
+        _ = detector.check(base.frame)
+        #expect(String(describing: detector) == "DuplicateFrameDetector(hasReference: true)")
+        #expect(String(reflecting: detector) == "DuplicateFrameDetector(hasReference: true)")
+        dump(detector, to: &dumped)
         #expect(!dumped.contains("235"))
         #expect(!dumped.contains("pixels"))
         #expect(!dumped.contains("cells"))

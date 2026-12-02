@@ -34,6 +34,14 @@ public struct GrayscaleBitmap: Sendable, CustomStringConvertible, CustomDebugStr
 /// A ``CapturedImage`` whose pixels the core may read for duplicate-frame
 /// detection. The platform's screenshot type conforms; an image that does
 /// not is never treated as a duplicate.
+///
+/// Contract for conformers:
+/// - The luminance must be computed from this image's own pixels, which
+///   already leave out excluded apps; never re-read the display or any
+///   other source.
+/// - Return a fresh bitmap and do not cache or retain it: it can be full
+///   resolution, with readable text. ``FrameFingerprint`` averages it and
+///   drops it at once.
 public protocol LuminanceReadable: CapturedImage {
     /// The image as luminance, in memory only, or `nil` if its pixels
     /// cannot be read. It may be downscaled (keeping the aspect ratio) to
@@ -157,14 +165,15 @@ public enum DuplicateFrameDecision: Sendable, Equatable {
 /// its mean luminance moved by more than ``cellTolerance``; the frame is a
 /// duplicate when at most `settings_duplicateFrameTolerancePermille`
 /// thousandths of the cells changed (re-read from settings on every check;
-/// 0 skips only frames with no changed cell). The default tolerance lets a
+/// 0 skips only frames in which no cell changed noticeably). The default tolerance lets a
 /// blinking cursor or a ticking menu-bar clock through as a duplicate.
 ///
 /// Pure logic: no capture, no I/O, not actor bound. Only the last kept
-/// fingerprint is held, in memory. Call ``reset()`` wherever capture loses
-/// continuity (a boundary, a pause, a stop, a new sample), so a frame of a
-/// new activity is always kept.
-public struct DuplicateFrameDetector: Sendable {
+/// fingerprint is held, in memory. Capture wiring must call ``reset()``
+/// wherever capture loses continuity (a signal, a pause, a stop, a
+/// blocklist change), so a frame of a new activity is always kept.
+public struct DuplicateFrameDetector: Sendable, CustomStringConvertible, CustomDebugStringConvertible,
+    CustomReflectable {
     /// Default luminance change (0–255) a cell may show and still count as unchanged.
     public static let defaultCellTolerance = 3
 
@@ -205,6 +214,11 @@ public struct DuplicateFrameDetector: Sendable {
     public mutating func reset() {
         reference = nil
     }
+
+    /// The reference shows the screen's layout; only whether one is held is shown.
+    public var description: String { "DuplicateFrameDetector(hasReference: \(hasReference))" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
 
     private mutating func keep(_ fingerprint: FrameFingerprint, _ reason: DuplicateFrameDecision.KeepReason)
         -> DuplicateFrameDecision {
