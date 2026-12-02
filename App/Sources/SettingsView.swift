@@ -170,7 +170,7 @@ private struct PrivacySettingsTab: View {
                     in: AppSettings.contentRetentionRange
                 ) {
                     LabeledContent(
-                        "Keep thumbnails, text and activity for",
+                        "Keep thumbnails, text, camera checks and activity for",
                         value: days(settings[AppSettings.contentRetentionDays])
                     )
                 }

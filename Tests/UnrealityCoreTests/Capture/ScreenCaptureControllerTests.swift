@@ -16,9 +16,12 @@ struct ScreenCaptureControllerTests {
 
     private static let finder = FrontmostApp(bundleID: "com.apple.finder", name: "Finder", processID: 42)
 
-    private func makeController(interval: Duration = .seconds(30)) -> ScreenCaptureController {
+    private func makeController(
+        interval: Duration = .seconds(30), captureTimeout: Duration = ScreenCaptureController.defaultCaptureTimeout
+    ) -> ScreenCaptureController {
         ScreenCaptureController(
-            capturer: capturer, captureState: state, filter: filter, scheduler: time, interval: interval
+            capturer: capturer, captureState: state, filter: filter, gate: .unblocked, scheduler: time,
+            interval: interval, captureTimeout: captureTimeout
         )
     }
 
@@ -194,7 +197,7 @@ struct ScreenCaptureControllerTests {
 
     @Test("a tick during a capture is skipped, not queued")
     func busy() async {
-        let controller = makeController()
+        let controller = makeController(captureTimeout: .seconds(120))
         let log = start(controller)
         controller.receive(sample())
         let time = self.time
@@ -301,7 +304,7 @@ extension ScreenCaptureControllerTests {
     func staleTick() async {
         let scheduler = ManualScheduler()
         let controller = ScreenCaptureController(
-            capturer: capturer, captureState: state, filter: filter, scheduler: scheduler
+            capturer: capturer, captureState: state, filter: filter, gate: .unblocked, scheduler: scheduler
         )
         let log = start(controller)
         controller.receive(sample())

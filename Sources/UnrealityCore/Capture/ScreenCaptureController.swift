@@ -23,6 +23,17 @@ public enum ScreenCaptureSkipReason: String, Sendable, Equatable, CaseIterable {
     case superseded
     /// The capturer failed for another reason.
     case failed
+    /// The capture did not return within ``ScreenCaptureController/captureTimeout``;
+    /// it was abandoned and its frame, if it ever returns, is discarded. Also
+    /// reported, without capturing, while too many abandoned captures are
+    /// still outstanding.
+    case timedOut
+    /// The screen is locked, or this user's session is not on screen (#28).
+    case screenLocked
+    /// No keyboard, mouse or trackpad input for the idle threshold (#28).
+    case idle
+    /// Low Power Mode is on, or the Mac is on battery with a low charge (#28).
+    case lowPower
 }
 
 /// What ``ScreenCaptureController`` reports on every tick.
@@ -39,6 +50,11 @@ public enum ScreenCaptureOutcome: Sendable {
 /// Rules, checked on every tick and again when the capture returns:
 /// - Paused means nothing is captured: the timer is cancelled while
 ///   `CaptureStateStore` is paused and restarted on resume.
+/// - Nothing is captured while ``CaptureGate`` blocks it: screen locked or
+///   session not on screen, the user idle, Low Power Mode or a low battery
+///   (#28). The timer keeps running, so capture resumes at the first tick
+///   after the condition clears. A frame that returns while the gate blocks
+///   is discarded and reported with the gate's reason.
 /// - Only while tracked activity is in progress. Feed it the same
 ///   `ActivitySignal`s as the pipeline (``receive(_:)``): a sample (which
 ///   already passed the privacy filter) allows capture, a boundary (an
@@ -62,10 +78,19 @@ public enum ScreenCaptureOutcome: Sendable {
 ///   new signal, no pause, no stop, no blocklist change); otherwise it is
 ///   discarded. One capture at a time: a tick during a capture is skipped,
 ///   and a tick from a cancelled timer is ignored.
+/// - A capture that has not returned after ``captureTimeout`` is abandoned
+///   and reported as ``ScreenCaptureSkipReason/timedOut``, so a hung
+///   ScreenCaptureKit call cannot leave every later tick `busy`. Its frame,
+///   if it ever returns, is discarded. While ``maxAbandonedCaptures`` of them
+///   are still outstanding no new capture starts (reported `timedOut`).
 @MainActor
 @Observable
 public final class ScreenCaptureController {
     public static let defaultInterval: Duration = .seconds(30)
+    /// A screenshot normally takes well under a second.
+    public static let defaultCaptureTimeout: Duration = .seconds(20)
+    /// Abandoned captures still outstanding before ticks stop starting new ones.
+    public static let maxAbandonedCaptures = 2
 
     /// Latest known Screen Recording permission, updated before every
     /// capture and by ``refreshPermission()``. Never prompts.
@@ -74,14 +99,21 @@ public final class ScreenCaptureController {
     public private(set) var isActive = false
 
     @ObservationIgnored public let interval: Duration
+    @ObservationIgnored public let captureTimeout: Duration
     @ObservationIgnored private let capturer: any ScreenCapturer
     @ObservationIgnored private let captureState: CaptureStateStore
     @ObservationIgnored private let filter: PrivacyFilter
+    @ObservationIgnored private let gate: CaptureGate
     @ObservationIgnored private let scheduler: any Scheduler
     @ObservationIgnored private var sink: (@MainActor (ScreenCaptureOutcome) -> Void)?
     @ObservationIgnored private var subscription: CaptureStateSubscription?
     @ObservationIgnored private var work: ScheduledWork?
     @ObservationIgnored private var inFlight: Task<Void, Never>?
+    /// Identifies the capture in flight; a result or timeout for another is stale.
+    @ObservationIgnored private var captureID = 0
+    @ObservationIgnored private var timeoutWork: ScheduledWork?
+    /// Captures that timed out and have not returned yet.
+    @ObservationIgnored private var abandoned: Set<Int> = []
     /// The latest signal's sample, or `nil` after a boundary (not tracked).
     @ObservationIgnored private var latest: ActivitySample?
     /// Identifies the current timer; a tick from an older one is ignored.
@@ -90,21 +122,29 @@ public final class ScreenCaptureController {
     /// that sees a different value when it returns is discarded.
     @ObservationIgnored private var generation = 0
 
-    /// - Parameter scheduler: runs the ticks. Ticks hop to the main actor;
-    ///   a main-queue scheduler (or `FakeTime` driven from the main actor)
-    ///   runs them without a hop.
+    /// - Parameter gate: system conditions (lock, idle, power) checked on
+    ///   every tick and when a capture returns (#28).
+    /// - Parameter scheduler: runs the ticks and capture timeouts. They hop
+    ///   to the main actor; a main-queue scheduler (or `FakeTime` driven from
+    ///   the main actor) runs them without a hop.
+    /// - Parameter captureTimeout: how long a capture may take before it is
+    ///   abandoned.
     public init(
         capturer: any ScreenCapturer,
         captureState: CaptureStateStore,
         filter: PrivacyFilter,
+        gate: CaptureGate,
         scheduler: any Scheduler,
-        interval: Duration = defaultInterval
+        interval: Duration = defaultInterval,
+        captureTimeout: Duration = defaultCaptureTimeout
     ) {
         self.capturer = capturer
         self.captureState = captureState
         self.filter = filter
+        self.gate = gate
         self.scheduler = scheduler
         self.interval = interval
+        self.captureTimeout = captureTimeout
         permission = capturer.permission()
     }
 
@@ -117,6 +157,8 @@ public final class ScreenCaptureController {
         isActive = true
         generation += 1
         subscription = captureState.onChange { [weak self] state in self?.captureStateChanged(to: state) }
+        // A capture still running from before the last stop: time it out again.
+        if inFlight != nil { scheduleTimeout(capture: captureID) }
         if !captureState.isPaused { startTimer() }
     }
 
@@ -132,6 +174,8 @@ public final class ScreenCaptureController {
         subscription = nil
         work?.cancel()
         work = nil
+        timeoutWork?.cancel()
+        timeoutWork = nil
         sink = nil
     }
 
@@ -151,7 +195,11 @@ public final class ScreenCaptureController {
         if state != permission { permission = state }
     }
 
-    /// Waits for the capture in progress, if any, to finish and report.
+    /// Captures that timed out and have not returned yet.
+    public var abandonedCaptureCount: Int { abandoned.count }
+
+    /// Waits for the capture in progress, if any, to finish and report. A
+    /// hung capture is waited for past its timeout: tests only.
     public func waitForCapture() async {
         await inFlight?.value
     }
@@ -174,11 +222,17 @@ public final class ScreenCaptureController {
         timerID += 1
         let id = timerID
         work = scheduler.schedule(after: interval, repeating: interval) { [weak self] in
-            if Thread.isMainThread {
-                MainActor.assumeIsolated { self?.tick(timer: id) }
-            } else {
-                Task { @MainActor in self?.tick(timer: id) }
-            }
+            Self.onMainActor { self?.tick(timer: id) }
+        }
+    }
+
+    /// Runs `body` on the main actor: at once if already on the main thread,
+    /// else after a hop.
+    nonisolated private static func onMainActor(_ body: @escaping @MainActor @Sendable () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { body() }
+        } else {
+            Task { @MainActor in body() }
         }
     }
 
@@ -197,6 +251,8 @@ public final class ScreenCaptureController {
     private func tick(timer id: Int) {
         guard id == timerID, isActive, !captureState.isPaused, let sink else { return }
         guard inFlight == nil else { return sink(.skipped(.busy)) }
+        guard abandoned.count < Self.maxAbandonedCaptures else { return sink(.skipped(.timedOut)) }
+        if let reason = gate.blockingReason() { return sink(.skipped(reason)) }
         let sample: ActivitySample
         switch capturable() {
         case let .capture(value): sample = value
@@ -207,6 +263,8 @@ public final class ScreenCaptureController {
         let started = generation
         let exclusion = CaptureExclusion(blocklist: filter.rules.blocklist)
         let capturer = capturer
+        captureID += 1
+        let capture = captureID
         inFlight = Task { [weak self] in
             let result: Result<CapturedFrame, ScreenCaptureError>
             do throws(ScreenCaptureError) {
@@ -214,18 +272,43 @@ public final class ScreenCaptureController {
             } catch {
                 result = .failure(error)
             }
-            self?.finish(result, started: started, sample: sample, exclusion: exclusion)
+            self?.finish(result, capture: capture, started: started, sample: sample, exclusion: exclusion)
+        }
+        scheduleTimeout(capture: capture)
+    }
+
+    private func scheduleTimeout(capture: Int) {
+        timeoutWork?.cancel()
+        timeoutWork = scheduler.schedule(after: captureTimeout, repeating: nil) { [weak self] in
+            Self.onMainActor { self?.timedOut(capture: capture) }
         }
     }
 
+    /// Abandons the capture if it is still the one in flight.
+    private func timedOut(capture: Int) {
+        guard capture == captureID, let task = inFlight else { return }
+        task.cancel()
+        inFlight = nil
+        timeoutWork = nil
+        abandoned.insert(capture)
+        guard isActive, let sink else { return }
+        sink(.skipped(.timedOut))
+    }
+
     private func finish(
-        _ result: Result<CapturedFrame, ScreenCaptureError>, started: Int, sample: ActivitySample,
+        _ result: Result<CapturedFrame, ScreenCaptureError>, capture: Int, started: Int, sample: ActivitySample,
         exclusion: CaptureExclusion
     ) {
+        // A capture that timed out: already reported, its frame is dropped.
+        if abandoned.remove(capture) != nil { return }
         inFlight = nil
+        timeoutWork?.cancel()
+        timeoutWork = nil
         guard isActive, let sink else { return }
         switch result {
         case let .success(frame):
+            // The screen locked, the user went idle or power dropped meanwhile.
+            if let reason = gate.blockingReason() { return sink(.skipped(reason)) }
             // Discard if anything changed meanwhile, including the blocklist the
             // capture left apps out by.
             guard started == generation, !captureState.isPaused, case .capture = capturable(),

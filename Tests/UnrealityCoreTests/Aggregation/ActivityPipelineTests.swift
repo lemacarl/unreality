@@ -65,13 +65,6 @@ private final class FlakyRepository: ActivityRepository, @unchecked Sendable {
     func deleteSessions(endedBefore cutoff: Date) throws -> Int { 0 }
 }
 
-private final class ErrorCounter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = 0
-    var failures: Int { lock.withLock { value } }
-    func increment() { lock.withLock { value += 1 } }
-}
-
 @MainActor
 @Suite("ActivityPipeline")
 struct ActivityPipelineTests {

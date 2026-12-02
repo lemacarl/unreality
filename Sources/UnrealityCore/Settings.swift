@@ -113,17 +113,16 @@ public enum AppSettings {
     )
     public static let idleThresholdRange = 1...60
 
-    /// Hours raw screen captures are kept before deletion. Read by the raw
-    /// retention job (#27), which sets the final default (expected <= 24 h);
-    /// not enforced yet.
+    /// Hours full-size screenshots are kept before deletion. Default 24
+    /// hours, the most allowed. Read by `RetentionJob` (#27) on every run.
     public static let rawCaptureRetentionHours = SettingKey<Int>(
         namespace + "rawCaptureRetentionHours", default: 24, range: rawCaptureRetentionRange
     )
     public static let rawCaptureRetentionRange = 1...24
 
-    /// Days thumbnails, OCR text and activity events are kept. Read by the
-    /// capture store and retention (#26), which sets the final default; not
-    /// enforced yet.
+    /// Days thumbnails, OCR text and activity events are kept. Default 30
+    /// days (set in #26). `RetentionJob` (#27) applies it to thumbnails and
+    /// OCR text; activity events are not deleted by it yet (#130).
     public static let contentRetentionDays = SettingKey<Int>(
         namespace + "contentRetentionDays", default: 30, range: contentRetentionRange
     )

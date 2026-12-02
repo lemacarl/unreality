@@ -19,7 +19,7 @@ struct DatabaseManagerTests {
     @Test("migrations run from empty on an in-memory database")
     func migratesInMemory() throws {
         let manager = try DatabaseManager.inMemory()
-        #expect(try manager.appliedMigrations() == ["v1_events_sessions"])
+        #expect(try manager.appliedMigrations() == ["v1_events_sessions", "v2_captures", "v3_presence"])
     }
 
     @Test("a file-backed database is created, migrated once and persists across opens")
@@ -38,7 +38,7 @@ struct DatabaseManagerTests {
         #expect(try mode(directory.path(percentEncoded: false)) == 0o700)
 
         let reopened = try DatabaseManager.open(in: directory)
-        #expect(try reopened.appliedMigrations() == ["v1_events_sessions"])
+        #expect(try reopened.appliedMigrations() == ["v1_events_sessions", "v2_captures", "v3_presence"])
         let stored = try reopened.activityRepository()
             .events(overlapping: DateInterval(start: start, duration: 60))
         #expect(stored.count == 1)
