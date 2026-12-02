@@ -95,7 +95,7 @@ struct BrowserURLFilterTests {
     @Test("filtering again changes nothing, and events from filtered samples match events from raw ones",
           arguments: [
             "https://docs.example.com/a/b?q=1", "https://[2001:DB8::1]:8080/p?q", "https://BÜCHER.de/x",
-            "about:blank", "data:text/html,hi", "chrome://settings/appearance", "ftp://example.com/x",
+            "about:blank", "data:text/html,hi", "chrome://settings/appearance", "https://example%E3%80%82com/x",
             "blob:https://example.com/2f1c?x", "view-source:https://example.com/a?b",
             "filesystem:https://example.com/t/f"
           ])
@@ -156,7 +156,9 @@ struct BrowserURLFilterTests {
         "brave://wallet/crypto", "chrome://settings/passwords", "chrome://settings/payments",
         "chrome://settings/addresses", "chrome://settings/autofill", "edge://settings/profiles/passwords",
         "brave://settings/passkeys", "edge://settings/personalinfo", "edge://settings/profiles/personalinfo",
-        "arc://password-manager", "about:logins", "view-source:chrome://password-manager"
+        "arc://password-manager", "about:logins", "view-source:chrome://password-manager",
+        "chrome://password%2Dmanager/", "chrome://wallet./", "chrome://%EF%BD%97allet/",
+        "chrome://settings/%70asswords"
     ])
     func internalPasswordPages(_ url: String) {
         #expect(rules.filter(sample(.url(url), app: chrome)) == nil)

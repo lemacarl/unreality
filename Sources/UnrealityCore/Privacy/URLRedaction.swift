@@ -29,7 +29,8 @@ struct RedactableURL: CustomStringConvertible, CustomDebugStringConvertible, Cus
     /// from the page that opened it, which cannot be checked). Any other
     /// non-`http(s)` URL without a host cannot be checked and is dropped.
     static let hostlessSchemes: Set<String> = ["about", "data"]
-    /// Browser-internal page schemes (`chrome://settings`, `edge://wallet`).
+    /// Browser-internal page schemes (`chrome://settings`, `edge://wallet`),
+    /// the only schemes other than `http(s)` kept with a host.
     static let internalPageSchemes: Set<String> = [
         "chrome", "chromium", "edge", "brave", "arc", "vivaldi", "opera"
     ]
@@ -58,8 +59,9 @@ struct RedactableURL: CustomStringConvertible, CustomDebugStringConvertible, Cus
     /// `.excludedExtensionPage` for extension pages, `.excludedBrowserPage`
     /// for browser-internal password, payment and wallet pages, and
     /// `.uncheckableURL` when it cannot be parsed, has no scheme, has a `\`
-    /// before its query or fragment, or has no host to check (other than an
-    /// allowed host-less scheme).
+    /// before its query or fragment, has no host to check (other than an
+    /// allowed host-less scheme), or has a scheme other than `http(s)`, a
+    /// browser-internal page scheme, a wrapping scheme, `about:` or `data:`.
     ///
     /// `raw` must be the browser's own, normalised URL. Foundation and
     /// browsers (WHATWG) disagree on some unnormalised input: a browser
@@ -98,9 +100,18 @@ struct RedactableURL: CustomStringConvertible, CustomDebugStringConvertible, Cus
                 ? .success(RedactableURL(scheme: scheme, host: nil, keepsTitle: false) { _ in scheme + ":" })
                 : .failure(.uncheckableURL)
         }
+        return withHost(host, components: components, scheme: scheme)
+    }
+
+    /// A parsed URL that has a valid host.
+    private static func withHost(_ host: String, components: URLComponents,
+                                 scheme: String) -> Result<RedactableURL, PrivacyDropReason> {
         guard scheme == "http" || scheme == "https" else {
-            // A site, but the URL's other parts are not http paths: keep the
-            // scheme and host only (parsing that again gives the same result).
+            // Any other scheme with a host (`ftp:`, `wss:`, an app's own
+            // scheme) is not a page the rules know how to redact: fail closed.
+            guard internalPageSchemes.contains(scheme) else { return .failure(.uncheckableURL) }
+            // A browser-internal page: keep the scheme and host only (parsing
+            // that again gives the same result).
             return .success(RedactableURL(scheme: scheme, host: host, keepsTitle: true) { _ in
                 scheme + "://" + host
             })
@@ -116,10 +127,14 @@ struct RedactableURL: CustomStringConvertible, CustomDebugStringConvertible, Cus
             return sensitiveAboutPages.contains(String(page))
         }
         guard internalPageSchemes.contains(scheme) else { return false }
-        let page = (components.encodedHost ?? "").lowercased()
+        // Compared in canonical form, like the stored host (`password%2Dmanager`,
+        // `wallet.` and fullwidth letters are the same page).
+        let rawPage = components.encodedHost ?? ""
+        let page = Blocklist.canonicalHost(rawPage) ?? rawPage.lowercased()
         if sensitiveInternalHosts.contains(page) { return true }
         guard page == "settings" else { return false }
-        let path = components.percentEncodedPath.lowercased()
+        let encodedPath = components.percentEncodedPath
+        let path = (encodedPath.removingPercentEncoding ?? encodedPath).lowercased()
         return sensitiveSettingsPathWords.contains { path.contains($0) }
     }
 
