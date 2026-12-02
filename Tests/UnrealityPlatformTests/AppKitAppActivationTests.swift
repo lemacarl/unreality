@@ -14,7 +14,7 @@ struct AppKitAppActivationTests {
             defer: true
         )
         window.isReleasedWhenClosed = false
-        window.identifier = identifier.map(NSUserInterfaceItemIdentifier.init)
+        window.identifier = identifier.map { NSUserInterfaceItemIdentifier(rawValue: $0) }
         return window
     }
 
