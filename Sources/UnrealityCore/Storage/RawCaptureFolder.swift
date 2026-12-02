@@ -50,23 +50,24 @@ struct RawCaptureFolder: Sendable {
     }
 
     /// Writes `data` to a new file, created exclusively with mode 0600; an
-    /// existing file or link of that name is an error, never followed.
+    /// existing file or link of that name is an error (`POSIXError`, with
+    /// the `errno` of the failed open), never followed.
     func write(_ data: Data, named fileName: String) throws {
         let path = try url(of: fileName).path(percentEncoded: false)
-        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-        guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
         try handle.write(contentsOf: data)
     }
 
-    /// Deletes the file; a file that is already gone is not an error.
+    /// Deletes the file with `unlink(2)`, which never removes a directory
+    /// and removes a link rather than its target; a file that is already
+    /// gone is not an error. Failures throw `POSIXError` with the `errno`.
     func remove(_ fileName: String) throws {
-        let url = try url(of: fileName)
-        do {
-            try files.removeItem(at: url)
-        } catch CocoaError.fileNoSuchFile {
-            // Already gone.
+        let path = try url(of: fileName).path(percentEncoded: false)
+        guard unlink(path) == 0 || errno == ENOENT else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
     }
 

@@ -63,4 +63,12 @@ struct FilteredCaptureTests {
             #expect(PrivacyRules().capture(text, thumbnail: big, fullSize: nil) == nil)
         }
     }
+
+    @Test("thumbnail bytes over the limit are dropped whatever size is stated")
+    func oversizedThumbnailBytes() {
+        let text = TestCaptures.frameText(at: date)
+        let bytes = Data(count: FilteredCapture.maxThumbnailBytes + 1)
+        let big = EncodedImage(data: bytes, format: .jpeg, pixelWidth: 4, pixelHeight: 3)
+        #expect(PrivacyRules().capture(text, thumbnail: big, fullSize: nil) == nil)
+    }
 }

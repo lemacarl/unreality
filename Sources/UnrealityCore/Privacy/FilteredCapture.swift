@@ -14,6 +14,9 @@ public struct FilteredCapture: Sendable, Equatable, CustomStringConvertible, Cus
     CustomReflectable {
     /// The largest thumbnail side, in pixels, that may be stored.
     public static let maxThumbnailPixelSize = 400
+    /// The largest thumbnail, in bytes, that may be stored. A 400-pixel
+    /// JPEG is far smaller; a full-size screenshot is far larger.
+    public static let maxThumbnailBytes = 200_000
 
     /// When the screenshot was taken.
     public let capturedAt: Date
@@ -50,9 +53,11 @@ extension PrivacyRules {
     /// when the screenshot was taken: dropped when the app is now excluded,
     /// when it is Unreality itself, and when there is no bundle ID (no rule
     /// could match it; fails closed). See ``CaptureExclusion/excludes(bundleID:)``.
-    /// Also dropped when the thumbnail is larger than
-    /// ``FilteredCapture/maxThumbnailPixelSize`` on either side, so a
-    /// full-size image cannot be kept for the thumbnails' longer retention.
+    /// Also dropped when the thumbnail is stated to be larger than
+    /// ``FilteredCapture/maxThumbnailPixelSize`` on either side, or its
+    /// bytes exceed ``FilteredCapture/maxThumbnailBytes``, so a full-size
+    /// image is not kept for the thumbnails' longer retention by mistake.
+    /// The stated size is the encoder's; the bytes are not decoded.
     ///
     /// Only the bundle ID is checked here: ``FrameText`` has no site. A
     /// site rule that changed since the screenshot was taken is covered by
@@ -62,6 +67,7 @@ extension PrivacyRules {
     ) -> FilteredCapture? {
         let limit = FilteredCapture.maxThumbnailPixelSize
         guard thumbnail.pixelWidth <= limit, thumbnail.pixelHeight <= limit,
+              thumbnail.data.count <= FilteredCapture.maxThumbnailBytes,
               !CaptureExclusion(blocklist: blocklist).excludes(bundleID: text.bundleID),
               let bundleID = text.bundleID?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         return FilteredCapture(
