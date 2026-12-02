@@ -11,6 +11,9 @@ private final class FakeAppleEventClient: AppleEventClient {
     var status: OSStatus = noErr
     var requestAnswer: OSStatus = noErr
     var answers: [AppleEventPath: Result<AppleEventValue?, AppleEventError>] = [:]
+    /// Answers for repeat sends of a path, used in order after the first
+    /// send (which gets `answers`); then `answers` again.
+    var laterAnswers: [AppleEventPath: [Result<AppleEventValue?, AppleEventError>]] = [:]
     private(set) var sent: [AppleEventPath] = []
     private(set) var permissionChecks = 0
     private(set) var permissionRequests = 0
@@ -27,7 +30,13 @@ private final class FakeAppleEventClient: AppleEventClient {
 
     func value(at path: AppleEventPath, processID: Int32,
                timeout: TimeInterval) -> Result<AppleEventValue?, AppleEventError> {
+        let repeated = sent.contains(path)
         sent.append(path)
+        if repeated, var later = laterAnswers[path], !later.isEmpty {
+            let answer = later.removeFirst()
+            laterAnswers[path] = later
+            return answer
+        }
         return answers[path] ?? .failure(AppleEventError(status: AppleEventStatus.noSuchObject))
     }
 }
@@ -70,18 +79,61 @@ struct AppleEventBrowserURLProviderTests {
         client.answers[chromeURL] = .success(.text("https://example.com/"))
     }
 
-    @Test("Safari: the front window's ID, then its name and current tab's URL, all by that ID")
+    @Test("Safari: the front window's ID, then its name, current tab's URL and name again, all by that ID")
     func readsSafari() {
         let (provider, client) = provider { safariAnswers($0) }
         #expect(provider.activeTabURL(of: safari, focusedWindowTitle: title) == .url("https://example.com/a?b"))
-        #expect(client.sent == [frontID, safariName, safariURL])
+        #expect(client.sent == [frontID, safariName, safariURL, safariName])
+    }
+
+    @Test("a name change between the name and URL reads (tab switch) drops the URL as a window mismatch",
+          arguments: [Result<AppleEventValue?, AppleEventError>.success(.text("Other Page")), .success(nil)])
+    func tabSwitchDuringRead(_ secondName: Result<AppleEventValue?, AppleEventError>) {
+        let (safariProvider, safariClient) = provider {
+            safariAnswers($0)
+            $0.laterAnswers[safariName] = [secondName]
+        }
+        #expect(safariProvider.activeTabURL(of: safari, focusedWindowTitle: title) == .unreadable(.windowMismatch))
+        #expect(safariClient.sent == [frontID, safariName, safariURL, safariName])
+        let (chromeProvider, chromeClient) = provider {
+            chromeAnswers($0)
+            $0.laterAnswers[chromeName] = [secondName]
+        }
+        #expect(chromeProvider.activeTabURL(of: chrome, focusedWindowTitle: title) == .unreadable(.windowMismatch))
+        #expect(chromeClient.sent == [frontID, chromeMode, chromeName, chromeURL, chromeName])
+    }
+
+    @Test("a stale cached grant never prompts: consent errors read as not determined and clear the cache")
+    func staleGrant() {
+        let (provider, client) = provider { safariAnswers($0) }
+        #expect(provider.activeTabURL(of: safari, focusedWindowTitle: title) == .url("https://example.com/a?b"))
+        // Reset with tccutil/MDM while Safari stays frontmost: the event itself fails.
+        client.answers[safariName] = .failure(AppleEventError(status: AppleEventStatus.wouldRequireConsent))
+        #expect(provider.activeTabURL(of: safari, focusedWindowTitle: title) == .unreadable(.automationNotDetermined))
+        client.status = AppleEventStatus.wouldRequireConsent
+        let sent = client.sent.count
+        #expect(provider.activeTabURL(of: safari, focusedWindowTitle: title) == .unreadable(.automationNotDetermined))
+        #expect(client.permissionChecks == 2)
+        #expect(client.sent.count == sent)
+        #expect(client.permissionRequests == 0)
+    }
+
+    @Test("every event is sent without prompting for consent (kAEDoNotPromptForUserConsent)")
+    func sendOptionsNeverPrompt() {
+        let options = SystemAppleEventClient.sendOptions
+        #expect(SystemAppleEventClient.doNotPromptForUserConsent.rawValue == 0x0002_0000)
+        #expect(options.contains(SystemAppleEventClient.doNotPromptForUserConsent))
+        #expect(options.contains(.waitForReply))
+        #expect(options.contains(.neverInteract))
+        #expect(!options.contains(.canInteract))
+        #expect(!options.contains(.alwaysInteract))
     }
 
     @Test("Chrome family: the mode of the same window (by ID) is checked before anything else")
     func chromeNormal() {
         let (provider, client) = provider { chromeAnswers($0) }
         #expect(provider.activeTabURL(of: chrome, focusedWindowTitle: title) == .url("https://example.com/"))
-        #expect(client.sent == [frontID, chromeMode, chromeName, chromeURL])
+        #expect(client.sent == [frontID, chromeMode, chromeName, chromeURL, chromeName])
     }
 
     @Test("an incognito window's name and URL are never read")

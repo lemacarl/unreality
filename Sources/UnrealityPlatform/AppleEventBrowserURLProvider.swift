@@ -23,7 +23,13 @@ import UnrealityCore
 ///   `name`, which must equal the focused window's Accessibility title
 ///   (otherwise `.windowMismatch`: the title and URL could belong to
 ///   different windows, such as an undocked DevTools window); then the URL
-///   of its current tab. The sequence stops at the first failure.
+///   of its current tab; then its `name` again, which must still equal the
+///   title (otherwise `.windowMismatch`: the tab changed between the reads,
+///   so the title could belong to another page than the URL). The sequence
+///   stops at the first failure.
+/// - Every event is sent with `kAEDoNotPromptForUserConsent`, so even with a
+///   stale cached grant a read fails (`.automationNotDetermined`) instead
+///   of prompting.
 /// - Events go to the browser's process ID, so they never launch a browser.
 ///   Each waits at most `timeout`; after a timeout, the process is not sent
 ///   anything until the next app activation (``resetCachedState()``).
@@ -120,6 +126,11 @@ public final class AppleEventBrowserURLProvider: BrowserURLProvider {
             }
             let url = AppleEventPath(window, .property(dictionary.activeTab), .property(dictionary.url))
             guard case let .text(value)? = try get(url, pid), !value.isEmpty else { return .unreadable(.noWindow) }
+            // The tab may have changed between the name and URL reads: the
+            // title would then belong to another page than the URL.
+            guard case .text(title)? = try get(AppleEventPath(window, .property("pnam")), pid) else {
+                return .unreadable(.windowMismatch)
+            }
             return .url(value)
         } catch {
             guard case let .unavailable(reason) = error else { return .unreadable(.failed) }
@@ -286,6 +297,18 @@ struct SystemAppleEventClient: AppleEventClient {
     private static let directObject = fourCharCode("----") // keyDirectObject
     private static let errorNumber = fourCharCode("errn") // keyErrorNumber
     private static let integerType = fourCharCode("long") // typeSInt32
+    /// `kAEDoNotPromptForUserConsent`: an event that would need Automation
+    /// consent fails with `errAEEventWouldRequireUserConsent` instead of
+    /// prompting, even if the provider's cached grant is stale (reset with
+    /// `tccutil` or MDM while the same app stays frontmost).
+    static let doNotPromptForUserConsent = NSAppleEventDescriptor.SendOptions(
+        rawValue: UInt(kAEDoNotPromptForUserConsent)
+    )
+    /// Options for every `get` event: wait for the reply, never interact,
+    /// never prompt for consent.
+    static let sendOptions: NSAppleEventDescriptor.SendOptions = [
+        .waitForReply, .neverInteract, doNotPromptForUserConsent
+    ]
 
     func permissionStatus(processID: Int32) -> OSStatus {
         Self.determinePermission(processID: processID, ask: false)
@@ -320,7 +343,7 @@ struct SystemAppleEventClient: AppleEventClient {
         )
         event.setParam(specifier, forKeyword: Self.directObject)
         do {
-            let reply = try event.sendEvent(options: [.waitForReply, .neverInteract], timeout: timeout)
+            let reply = try event.sendEvent(options: Self.sendOptions, timeout: timeout)
             if let code = reply.paramDescriptor(forKeyword: Self.errorNumber)?.int32Value, code != noErr {
                 return .failure(AppleEventError(status: code))
             }

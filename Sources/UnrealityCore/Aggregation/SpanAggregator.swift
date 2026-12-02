@@ -191,7 +191,8 @@ public struct SpanAggregator: Sendable {
     /// the time, the trigger and the fields that are never stored.
     /// Samples arrive already filtered, so `browserURL` holds the redacted
     /// URL (#19): a query or fragment change does not split spans that
-    /// store the same redacted URL.
+    /// store the same redacted URL. Why a URL was unreadable is never
+    /// stored, so a change of reason does not split a span either.
     static func sameContent(_ lhs: ActivitySample, _ rhs: ActivitySample) -> Bool {
         normalised(lhs) == normalised(rhs)
     }
@@ -202,6 +203,7 @@ public struct SpanAggregator: Sendable {
         sample.trigger = .snapshot
         sample.app.processID = 0
         sample.app.name = nil
+        if case .unreadable? = sample.browserURL { sample.browserURL = .unreadable(.failed) }
         return sample
     }
 }
