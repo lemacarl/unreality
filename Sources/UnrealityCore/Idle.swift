@@ -49,9 +49,21 @@ public enum IdleTransition: Sendable, Equatable {
 /// resumes (#18).
 ///
 /// Transitions are dated by the input, not by the poll: idle starts at the
-/// last input before it and ends at the latest input seen, so the poll
-/// interval only delays reporting. The handler runs on the scheduler's
-/// thread; give a main-queue scheduler to a main-actor consumer.
+/// last input before it, and ends at the latest input seen by the poll that
+/// notices it, so the end can be up to one poll interval late.
+///
+/// Thread-safe: `start`, `stop` and polls are serialised by one recursive
+/// lock, and the handler is called while it is held, so transitions arrive
+/// in order and none arrives after `stop()` returns. The handler runs on
+/// the scheduler's thread, or on the caller's for the report from `stop()`;
+/// give a main-queue scheduler and call `stop()` on the main actor for a
+/// main-actor consumer. The handler may call `start` or `stop`, but must
+/// not wait on another thread that does.
+///
+/// Missed polls (the Mac slept, or the process was suspended) are caught
+/// up: if the last input moved forward by at least the threshold since the
+/// previous poll without a poll seeing idle, the gap is reported as idle
+/// (`.started` at the previous last input, then `.ended`).
 ///
 /// The monitor does not know about pause or exclusions. That is enforced
 /// downstream: `SpanAggregator` stores no idle time for paused, stopped or
@@ -67,11 +79,15 @@ public final class IdleMonitor: @unchecked Sendable {
     private let scheduler: any Scheduler
     private let settings: any SettingsStore
     private let pollInterval: Duration
-    private let lock = NSLock()
+    private let lock = NSRecursiveLock()
     // Guarded by `lock`.
     private var work: ScheduledWork?
     private var handler: (@Sendable (IdleTransition) -> Void)?
     private var idleSince: Date?
+    /// The last input seen by the previous poll of this run.
+    private var previousInput: Date?
+    /// Bumped by every `start` and `stop`, so a poll from an earlier run does nothing.
+    private var generation = 0
 
     public init(
         source: any IdleSource,
@@ -93,41 +109,55 @@ public final class IdleMonitor: @unchecked Sendable {
     /// Starts polling (first poll right away), reporting to `handler`.
     /// Calling it again stops the previous run first.
     public func start(_ handler: @escaping @Sendable (IdleTransition) -> Void) {
-        stop()
-        lock.withLock { self.handler = handler }
-        let work = scheduler.schedule(after: .zero, repeating: pollInterval) { [weak self] in self?.poll() }
-        lock.withLock { self.work = work }
+        lock.withLock {
+            stop()
+            self.handler = handler
+            let run = generation
+            work = scheduler.schedule(after: .zero, repeating: pollInterval) { [weak self] in self?.poll(run) }
+        }
     }
 
     /// Stops polling. If the user was idle, reports `.ended` at the clock's
     /// time first, so a consumer is never left idle. Stop it after the
     /// capture boundary (pause or stop) so that report is ignored.
     public func stop() {
-        let (work, handler, wasIdle) = lock.withLock {
-            defer { self.work = nil; self.handler = nil; idleSince = nil }
-            return (self.work, self.handler, idleSince != nil)
+        lock.withLock {
+            generation += 1
+            work?.cancel()
+            work = nil
+            let handler = handler
+            let wasIdle = idleSince != nil
+            self.handler = nil
+            idleSince = nil
+            previousInput = nil
+            if wasIdle { handler?(.ended(clock.now())) }
         }
-        work?.cancel()
-        if wasIdle { handler?(.ended(clock.now())) }
     }
 
-    private func poll() {
-        let seconds = source.secondsSinceLastInput()
-        guard seconds.isFinite else { return }
-        let since = max(seconds, 0)
-        let lastInput = clock.now().addingTimeInterval(-since)
-        let threshold = TimeInterval(settings.value(for: AppSettings.idleThresholdMinutes) * 60)
-        let report: (@Sendable (IdleTransition) -> Void, IdleTransition)? = lock.withLock {
-            guard let handler else { return nil }
-            if let idleSince {
-                guard lastInput.timeIntervalSince(idleSince) > Self.inputTolerance else { return nil }
-                self.idleSince = nil
-                return (handler, .ended(lastInput))
+    private func poll(_ run: Int) {
+        lock.withLock {
+            guard run == generation, let handler else { return }
+            let seconds = source.secondsSinceLastInput()
+            guard seconds.isFinite else { return }
+            let since = max(seconds, 0)
+            let lastInput = clock.now().addingTimeInterval(-since)
+            let threshold = TimeInterval(settings.value(for: AppSettings.idleThresholdMinutes) * 60)
+            defer { previousInput = lastInput }
+            if idleSince == nil, let previousInput, lastInput.timeIntervalSince(previousInput) >= threshold {
+                // No poll ran through a gap of at least the threshold: report it as idle.
+                handler(.started(previousInput))
+                if run == generation { handler(.ended(lastInput)) }
+                return
             }
-            guard since >= threshold else { return nil }
+            if let idleSince {
+                guard lastInput.timeIntervalSince(idleSince) > Self.inputTolerance else { return }
+                self.idleSince = nil
+                handler(.ended(lastInput))
+                return
+            }
+            guard since >= threshold else { return }
             idleSince = lastInput
-            return (handler, .started(lastInput))
+            handler(.started(lastInput))
         }
-        if let report { report.0(report.1) }
     }
 }

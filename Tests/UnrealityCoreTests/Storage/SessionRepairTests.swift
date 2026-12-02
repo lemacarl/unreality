@@ -18,16 +18,20 @@ struct SessionRepairTests {
         try repository.insert(TestEvents.event(.app, from: base + 100, to: base + 160, sessionID: crashed))
         try repository.insert(TestEvents.event(.app, from: base + 160, to: base + 190, sessionID: crashed))
         try repository.insert(TestEvents.event(.idle, from: base + 190, to: base + 900)) // no session
+        // An event ending before its session's start (not written by the pipeline): ends at the start.
+        let early = try #require(repository.startSession(at: base + 2_000).id)
+        try repository.insert(TestEvents.event(.app, from: base + 1_900, to: base + 1_950, sessionID: early))
         let empty = try #require(repository.startSession(at: base + 1_000).id)
 
-        #expect(try database.repairOpenSessions() == 2)
+        #expect(try database.repairOpenSessions() == 3)
         let sessions = try repository.sessions(overlapping: everything)
         #expect(sessions == [
             ActivitySession(id: closed, startedAt: base, endedAt: base + 10),
-            ActivitySession(id: crashed, startedAt: base + 100, endedAt: base + 190)
+            ActivitySession(id: crashed, startedAt: base + 100, endedAt: base + 190),
+            ActivitySession(id: early, startedAt: base + 2_000, endedAt: base + 2_000)
         ])
         #expect(!sessions.contains { $0.id == empty })
-        #expect(try repository.events(overlapping: everything).count == 4)
+        #expect(try repository.events(overlapping: everything).count == 5)
         #expect(try database.repairOpenSessions() == 0) // nothing left to repair
     }
 }

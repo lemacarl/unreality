@@ -131,9 +131,9 @@ public final class ActivityPipeline {
 /// without a session. If closing one fails, the close is kept and retried
 /// before the next commands (not retried when the session no longer
 /// exists). A session left open anyway (a crash, or a close still failing
-/// at quit) keeps its row and its events' session IDs, which is what a
-/// repair on launch needs; that repair belongs to app integration and
-/// retention (#27). Errors go to `onError`, once per failure (not per
+/// at quit) keeps its row and its events' session IDs, which is what
+/// `DatabaseManager.repairOpenSessions()` needs to close it on a later
+/// launch (#18). Errors go to `onError`, once per failure (not per
 /// retry), which runs on the queue; they
 /// come from SQLite, whose messages never include stored values
 /// (`publicStatementArguments` is off), but do not log more than the error.

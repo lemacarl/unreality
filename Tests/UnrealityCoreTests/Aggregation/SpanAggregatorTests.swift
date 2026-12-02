@@ -223,7 +223,8 @@ struct SpanAggregatorTests {
 
     @Test("idle dated before an excluded-app boundary opens nothing; a later tracked app without input counts as idle")
     func idleAcrossExcludedApp() {
-        // The monitor dates idle to the last input, which can be before the boundary.
+        // The monitor dates idle to the last input, which can be before the boundary. It is clamped
+        // to the boundary, so 20-50 (no input, before the switch to the excluded app) stays app time.
         #expect(Fixture.run([
             Fixture.sample("com.a", at: 0), Fixture.boundary(at: 50), Fixture.idleStarted(at: 20),
             Fixture.sample("com.b", at: 200), Fixture.idleEnded(at: 300)

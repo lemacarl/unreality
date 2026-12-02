@@ -19,6 +19,20 @@ private final class TransitionRecorder: @unchecked Sendable {
     func record(_ transition: IdleTransition) { lock.withLock { recorded.append(transition) } }
 }
 
+/// Holds scheduled work so a test can run a poll whenever it likes, for
+/// example after `stop()` (a poll already in flight) or after a long gap
+/// (the Mac slept).
+private final class ManualScheduler: Scheduler, @unchecked Sendable {
+    private let lock = NSLock()
+    private var actions: [@Sendable () -> Void] = []
+    var last: (@Sendable () -> Void)? { lock.withLock { actions.last } }
+    func schedule(after delay: Duration, repeating interval: Duration?,
+                  _ action: @escaping @Sendable () -> Void) -> ScheduledWork {
+        lock.withLock { actions.append(action) }
+        return ScheduledWork {}
+    }
+}
+
 private struct FixedIdleSource: IdleSource {
     let seconds: TimeInterval
     func secondsSinceLastInput() -> TimeInterval { seconds }
@@ -112,6 +126,51 @@ struct IdleMonitorTests {
         advance(30) // input last at 0: idle for a minute at 60
         #expect(recorder.transitions == ["started 0"])
         #expect(clock.pendingCount == 1)
+    }
+
+    @Test("a poll from a stopped run reports nothing, so nothing arrives after stop() returns")
+    func stalePoll() throws {
+        let scheduler = ManualScheduler()
+        let monitor = IdleMonitor(source: source, clock: clock, scheduler: scheduler, settings: settings)
+        monitor.start(recorder.record)
+        let poll = try #require(scheduler.last)
+        clock.advance(by: .seconds(120))
+        monitor.stop()
+        poll() // was in flight when stop() ran
+        #expect(recorder.transitions.isEmpty)
+        #expect(!monitor.isIdle)
+    }
+
+    @Test("the handler may stop the monitor; the report arrives before stop() returns, in order")
+    func reentrantStop() throws {
+        let monitor = makeMonitor()
+        let recorder = recorder
+        monitor.start { [weak monitor] transition in
+            recorder.record(transition)
+            if case .started = transition { monitor?.stop() }
+        }
+        advance(60)
+        #expect(recorder.transitions == ["started 0", "ended 60"])
+        #expect(clock.pendingCount == 0)
+    }
+
+    @Test("a gap of at least the threshold between polls (sleep) is reported as idle")
+    func missedPolls() throws {
+        let scheduler = ManualScheduler()
+        let monitor = IdleMonitor(source: source, clock: clock, scheduler: scheduler, settings: settings)
+        monitor.start(recorder.record)
+        let poll = try #require(scheduler.last)
+        clock.advance(by: .seconds(10))
+        source.input()
+        poll() // at 10: input at 10
+        clock.advance(by: .seconds(590)) // asleep, no polls
+        source.input()
+        poll() // at 600: woken by input
+        #expect(recorder.transitions == ["started 10", "ended 600"])
+        #expect(!monitor.isIdle)
+        clock.advance(by: .seconds(5))
+        poll()
+        #expect(recorder.transitions == ["started 10", "ended 600"])
     }
 
     @Test("an unusable reading is ignored; a negative one counts as input now")
