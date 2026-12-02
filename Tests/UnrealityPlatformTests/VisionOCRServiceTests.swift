@@ -28,7 +28,8 @@ struct VisionOCRServiceTests {
                 NSAttributedString.Key(kCTFontAttributeName as String): font,
                 NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)
             ]
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+            let string = NSAttributedString(string: text, attributes: attributes) as CFAttributedString
+            let line = CTLineCreateWithAttributedString(string)
             context.textPosition = CGPoint(x: 40, y: 110)
             CTLineDraw(line, context)
         }

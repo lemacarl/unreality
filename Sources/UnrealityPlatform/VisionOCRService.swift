@@ -17,14 +17,20 @@ public protocol CGImageBacked: CapturedImage {
 ///
 /// Defaults to the fast recognition level with language correction off,
 /// which is cheap enough to run on every screenshot; screen text is mostly
-/// clean, rendered type. Recognition runs on a background queue, never on
-/// the caller's actor.
+/// clean, rendered type. Recognition runs on one shared serial background
+/// queue, never on the caller's actor, so calls cannot pile up Vision jobs
+/// in parallel. A started recognition is not cancellable; it runs to the
+/// end and the caller drops the result if it is no longer wanted.
+/// `VNRecognizeTextRequest.revision` is not pinned, so results can change
+/// between macOS versions.
 public struct VisionOCRService: OCRService {
     /// Vision's speed/accuracy trade-off.
     public enum RecognitionLevel: String, Sendable, CaseIterable {
         case fast
         case accurate
     }
+
+    private static let queue = DispatchQueue(label: "com.lemacarl.unreality.ocr", qos: .utility)
 
     public let recognitionLevel: RecognitionLevel
     public let usesLanguageCorrection: Bool
@@ -39,7 +45,7 @@ public struct VisionOCRService: OCRService {
         let level = recognitionLevel
         let correction = usesLanguageCorrection
         let outcome: Result<OCRResult, OCRError> = await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
+            Self.queue.async {
                 continuation.resume(returning: Self.recognize(backed.cgImage, level: level, correction: correction))
             }
         }

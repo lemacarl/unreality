@@ -73,6 +73,8 @@ public struct OCRResult: Sendable, Equatable, CustomStringConvertible, CustomDeb
 ///   the image or its text anywhere, and never write either to disk.
 /// - It returns the text; storing it is the caller's job (#26).
 /// - Errors carry no image data or text.
+/// - Recognition is not cancellable. A caller that paused, stopped or
+///   changed the blocklist meanwhile must drop the result.
 public protocol OCRService: Sendable {
     func recognizeText(in image: any CapturedImage) async throws(OCRError) -> OCRResult
 }

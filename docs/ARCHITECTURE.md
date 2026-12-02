@@ -78,7 +78,7 @@ Frontmost app and focused window title (#17). Protocols and fakes in UnrealityCo
 
 | Protocol (core) | Real (platform) | Fake (core) |
 |---|---|---|
-| `OCRService` (`Sendable`): `recognizeText(in: any CapturedImage) async throws(OCRError) -> OCRResult`; on device only, stores and sends nothing | `VisionOCRService`: `VNRecognizeTextRequest`, `.fast` level and no language correction by default, run on a background queue; reads images that conform to `CGImageBacked` (platform), and throws `.unsupportedImage` for any other | `FakeOCRService`: settable `result`, `nextError` (once), records each image's size |
+| `OCRService` (`Sendable`): `recognizeText(in: any CapturedImage) async throws(OCRError) -> OCRResult`; on device only, stores and sends nothing | `VisionOCRService`: `VNRecognizeTextRequest`, `.fast` level and no language correction by default, run on one serial background queue (not cancellable; `revision` not pinned, so output can change across macOS versions); reads images that conform to `CGImageBacked` (platform), and throws `.unsupportedImage` for any other | `FakeOCRService`: settable `result`, `nextError` (once), records each image's size |
 
 - **`OCRResult`** is a list of `OCRLine`s (text, confidence 0...1, `OCRBox` normalised with a bottom-left origin, as Vision reports it). **`OCRError`**: `unsupportedImage` or `failed(domain:code:)`, never text.
 - **`FrameTextRecognizer`** turns a `.captured(frame, during: sample)` outcome into **`FrameText`**: capture time and bundle ID from the (already filtered) sample (no display name, title or URL), and the trimmed lines, dropping blank ones and those below `minimumConfidence` (default 0). It is what #26 stores; wiring it to the controller is part of capture wiring.
