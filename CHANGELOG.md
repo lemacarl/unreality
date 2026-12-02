@@ -33,6 +33,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/).
 - `FilteredEvent.inSession(_:)` reassigns only an event's session ID (#21).
 
 ### Changed
+- The CI compiler import backstop (`scripts/ci/check-core-imports.py`) also checks `Tests/UnrealityCoreTests` against the `core_tests_no_os_imports` allow-list (direct imports, debug and release), with self-test cases for comment-hidden, release-only and GRDB imports (#60).
+- Hotkey and scheduler review follow-ups (#62): `CarbonHotkeyRegistrar.deinit` asserts it runs on the main thread; `FakeHotkeyRegistrar` drops the old binding when a re-registration fails, as the real registrar does, and the `HotkeyRegistrar` contract documents it; the `DispatchScheduler` timer test polls to a deadline instead of relying on `.timeLimit`.
 - `ActivityCoordinator.init` takes a `WallClock`, for the time of pause and stop boundaries (#21).
 - `ActivityRepository.insert(_:)` now takes a `FilteredEvent`, so excluded or unredacted activity cannot be stored by construction. `ActivityEvent` is read-only (no longer persistable) and redacts its window title and URL (as does `ActivitySample`) in `description`, `debugDescription` and `dump`. GRDB `publicStatementArguments` is set off explicitly, with a test (#20).
 - `CaptureStateStore` is now owned by an `AppModel` held by the app delegate instead of the SwiftUI `App` struct (#15).
