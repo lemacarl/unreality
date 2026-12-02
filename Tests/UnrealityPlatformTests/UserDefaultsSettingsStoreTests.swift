@@ -103,6 +103,7 @@ struct UserDefaultsSettingsStoreTests {
         store.setValue(12, for: AppSettings.rawCaptureRetentionHours)
         store.setValue(60, for: AppSettings.contentRetentionDays)
         store.setValue(0, for: AppSettings.duplicateFrameTolerancePermille)
+        store.setValue(true, for: AppSettings.aiSummariesEnabled)
         let domain = try #require(defaults.persistentDomain(forName: suite.name))
         #expect(Set(domain.keys) == AppSettings.allNames)
         #expect(domain.values.allSatisfy { $0 is NSNumber })
