@@ -12,9 +12,12 @@ public final class DatabaseManager: Sendable {
     public static let fileName = "unreality.sqlite"
 
     let writer: any DatabaseWriter
+    /// The folder `open(in:)` opened; `nil` in memory.
+    let directory: URL?
 
-    private init(writer: any DatabaseWriter) throws {
+    private init(writer: any DatabaseWriter, directory: URL?) throws {
         self.writer = writer
+        self.directory = directory
         try Migrations.migrator.migrate(writer)
     }
 
@@ -35,7 +38,8 @@ public final class DatabaseManager: Sendable {
             // An empty file is a valid empty SQLite database.
             files.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600])
         }
-        let manager = try DatabaseManager(writer: DatabasePool(path: path, configuration: configuration()))
+        let pool = try DatabasePool(path: path, configuration: configuration())
+        let manager = try DatabaseManager(writer: pool, directory: directory)
         for file in [path, path + "-wal", path + "-shm"] where files.fileExists(atPath: file) {
             try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file)
         }
@@ -44,7 +48,7 @@ public final class DatabaseManager: Sendable {
 
     /// A fresh, private in-memory database, migrated to the latest schema.
     public static func inMemory() throws -> DatabaseManager {
-        try DatabaseManager(writer: DatabaseQueue(configuration: configuration()))
+        try DatabaseManager(writer: DatabaseQueue(configuration: configuration()), directory: nil)
     }
 
     /// `~/Library/Application Support/<bundle identifier>`.
@@ -74,6 +78,35 @@ public final class DatabaseManager: Sendable {
     /// Repository over this database.
     public func activityRepository() -> any ActivityRepository {
         GRDBActivityRepository(writer: writer)
+    }
+
+    /// Name of the raw-capture folder inside the database's directory. The
+    /// `.noindex` suffix keeps Spotlight from indexing its images.
+    public static let rawCaptureFolderName = "RawCaptures.noindex"
+
+    /// Capture repository over this file-backed database (#26), keeping
+    /// full-size images in ``rawCaptureFolderName`` next to it. Throws
+    /// `CocoaError(.fileNoSuchFile)` for an in-memory database, which has no
+    /// folder: use ``captureRepository(rawDirectory:)``.
+    public func captureRepository() throws -> any CaptureRepository {
+        guard let directory else { throw CocoaError(.fileNoSuchFile) }
+        return try captureRepository(rawDirectory: directory.appending(path: Self.rawCaptureFolderName))
+    }
+
+    /// Capture repository keeping full-size images in `rawDirectory`, which
+    /// is created if needed, made owner-only (0700) and excluded from
+    /// backups. Internal: for tests (in-memory databases, temporary
+    /// folders). It refuses the database's own folder and any folder that
+    /// contains it (`CocoaError(.fileWriteNoPermission)`).
+    func captureRepository(rawDirectory: URL) throws -> any CaptureRepository {
+        if let directory {
+            let database = directory.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+            let raw = rawDirectory.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+            if database.starts(with: raw) { throw CocoaError(.fileWriteNoPermission) }
+        }
+        let folder = RawCaptureFolder(directory: rawDirectory)
+        try folder.prepare()
+        return GRDBCaptureRepository(writer: writer, folder: folder)
     }
 
     private static func configuration() -> Configuration {
