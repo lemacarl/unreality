@@ -23,7 +23,8 @@ struct AppIdentityTests {
         #expect(!AppIdentity.isOwnBundle("com.lemacarl"))
         #expect(!AppIdentity.isOwnBundle("com.lemacarl.unrealityhelper"))
         #expect(!AppIdentity.isOwnBundle("com.lemacarl.other"))
-        // Matched exactly, as macOS reports bundle IDs.
-        #expect(!AppIdentity.isOwnBundle("COM.LEMACARL.UNREALITY"))
+        // Case-insensitive, like the blocklist: fails closed.
+        #expect(AppIdentity.isOwnBundle("COM.LEMACARL.UNREALITY"))
+        #expect(AppIdentity.isOwnBundle("com.lemacarl.Unreality.Helper"))
     }
 }

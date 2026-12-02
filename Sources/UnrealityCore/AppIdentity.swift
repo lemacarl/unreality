@@ -14,8 +14,11 @@ public enum AppIdentity {
     /// nested under its identifier (a future helper, XPC service or login
     /// item, for example `com.lemacarl.unreality.helper`). Activity sources
     /// and the coordinator never read titles of such processes (#67).
+    /// Case-insensitive, like the blocklist's bundle-ID match, so it fails
+    /// closed for an ID that differs only in case.
     public static func isOwnBundle(_ bundleID: String?) -> Bool {
-        guard let bundleID else { return false }
-        return bundleID == bundleIdentifier || bundleID.hasPrefix(bundleIdentifier + ".")
+        guard let id = bundleID?.lowercased() else { return false }
+        let own = bundleIdentifier.lowercased()
+        return id == own || id.hasPrefix(own + ".")
     }
 }

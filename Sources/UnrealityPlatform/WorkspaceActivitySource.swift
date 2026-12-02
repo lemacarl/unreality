@@ -139,7 +139,7 @@ public final class WorkspaceActivitySource: ActivitySource {
 
     /// Unreality's own windows are never read: no feedback loop of captured
     /// titles, and no AX round trips into our own (main) thread.
-    static func isOwnProcess(_ app: FrontmostApp) -> Bool {
+    nonisolated static func isOwnProcess(_ app: FrontmostApp) -> Bool {
         app.processID == ownProcessID || AppIdentity.isOwnBundle(app.bundleID)
     }
 
@@ -174,7 +174,10 @@ public final class WorkspaceActivitySource: ActivitySource {
         }
         // A callback means the app answers again.
         tracking?.unresponsive = false
-        if notification == kAXFocusedWindowChangedNotification { watchFocusedWindow() }
+        // Also when no window is watched (an earlier lookup or removal timed
+        // out): otherwise the focused window's title changes stay unseen
+        // until the next window switch. At most one lookup per callback.
+        if notification == kAXFocusedWindowChangedNotification || tracking?.window == nil { watchFocusedWindow() }
         let title = focusedWindowTitle()
         let url = browserURL(of: app, title: title)
         if let lastEmitted, lastEmitted.title == title, BrowserURLReading.isUnchanged(lastEmitted.url, url) { return }
@@ -217,7 +220,8 @@ public final class WorkspaceActivitySource: ActivitySource {
     /// not answer Accessibility in time is not sent Apple Events either.
     private func browserURL(of app: FrontmostApp, title: String?) -> BrowserURLReading? {
         guard let browserURLProvider, KnownBrowser.isBrowser(app) else { return nil }
-        if tracking?.unresponsive == true { return .unreadable(.failed) }
+        // Also while an observer retry is pending: the app just timed out.
+        if tracking?.unresponsive == true || trackingRetry != nil { return .unreadable(.failed) }
         return browserURLProvider.activeTabURL(of: app, focusedWindowTitle: title)
     }
 

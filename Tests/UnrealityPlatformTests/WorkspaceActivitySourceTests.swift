@@ -125,6 +125,13 @@ struct WorkspaceActivitySourceTests {
         time.advance(by: .seconds(5))
         #expect(asked.isEmpty, "a retry for an app that is not frontmost reads nothing")
 
+        let helper = FrontmostApp(bundleID: "com.lemacarl.unreality.helper", name: "Helper", processID: 4246)
+        source.activated(helper, trigger: .appActivated)
+        asked.removeAll()
+        source.scheduleTrackingRetry(for: helper)
+        time.advance(by: .seconds(5))
+        #expect(asked.isEmpty, "a retry never asks about Unreality's own helpers")
+
         source.scheduleTrackingRetry(for: third)
         source.stop()
         #expect(time.pendingCount == 0)
