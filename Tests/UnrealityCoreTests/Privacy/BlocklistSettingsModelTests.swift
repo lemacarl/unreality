@@ -65,12 +65,12 @@ struct BlocklistSettingsModelTests {
     @Test("entries already covered are refused, naming the entry that covers them")
     func alreadyExcluded() {
         let model = makeModel()
-        #expect(model.addSite("www.chase.com") == .failure(.alreadyExcluded(by: "chase.com")))
-        #expect(model.addApp("COM.APPLE.MAIL") == .failure(.alreadyExcluded(by: "com.apple.mail")))
-        #expect(model.addApp("com.1password.mac") == .failure(.alreadyExcluded(by: "com.1password.*")))
-        #expect(model.addApp("com.1password.beta.*") == .failure(.alreadyExcluded(by: "com.1password.*")))
+        #expect(model.addSite("www.chase.com") == .failure(.alreadyExcluded("chase.com")))
+        #expect(model.addApp("COM.APPLE.MAIL") == .failure(.alreadyExcluded("com.apple.mail")))
+        #expect(model.addApp("com.1password.mac") == .failure(.alreadyExcluded("com.1password.*")))
+        #expect(model.addApp("com.1password.beta.*") == .failure(.alreadyExcluded("com.1password.*")))
         model.addSite("example.com")
-        #expect(model.addSite("Example.com") == .failure(.alreadyExcluded(by: "example.com")))
+        #expect(model.addSite("Example.com") == .failure(.alreadyExcluded("example.com")))
         // An exact entry does not cover a prefix pattern.
         #expect(model.addApp("com.apple.mail.*") == .success("com.apple.mail.*"))
         #expect(store.saveCount == 2)

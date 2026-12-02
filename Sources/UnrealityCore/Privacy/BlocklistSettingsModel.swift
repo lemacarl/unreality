@@ -11,8 +11,9 @@ public enum BlocklistEntryProblem: Error, Sendable, Equatable {
     /// ``Blocklist`` cannot read it as a domain, so it would be ignored (for
     /// example a fullwidth `：` or `／`, or a single label such as `com`).
     case invalidSite
-    /// An entry already excludes it (a default or one of the user's own).
-    case alreadyExcluded(by: String)
+    /// An entry already excludes it (a default or one of the user's own);
+    /// the associated value is that entry.
+    case alreadyExcluded(String)
     /// The list already holds ``UserBlocklist/maxEntries`` entries.
     case tooMany
 }
@@ -96,7 +97,7 @@ public final class BlocklistSettingsModel {
             update { $0.disabledDefaultApps.remove(disabled) }
             return .success(disabled)
         }
-        if let covering = coveringApp(entry) { return .failure(.alreadyExcluded(by: covering)) }
+        if let covering = coveringApp(entry) { return .failure(.alreadyExcluded(covering)) }
         guard blocklist.apps.count < UserBlocklist.maxEntries else { return .failure(.tooMany) }
         update { $0.apps.append(entry) }
         return .success(entry)
@@ -116,7 +117,7 @@ public final class BlocklistSettingsModel {
             return .success(entry)
         }
         if let covering = activeSites.first(where: { Blocklist(domains: [$0]).excludes(host: entry) }) {
-            return .failure(.alreadyExcluded(by: covering))
+            return .failure(.alreadyExcluded(covering))
         }
         guard blocklist.sites.count < UserBlocklist.maxEntries else { return .failure(.tooMany) }
         update { $0.sites.append(entry) }
