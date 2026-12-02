@@ -100,6 +100,12 @@ struct RedactableURL: CustomStringConvertible, CustomDebugStringConvertible, Cus
                 ? .success(RedactableURL(scheme: scheme, host: nil, keepsTitle: false) { _ in scheme + ":" })
                 : .failure(.uncheckableURL)
         }
+        return withHost(host, components: components, scheme: scheme)
+    }
+
+    /// A parsed URL that has a valid host.
+    private static func withHost(_ host: String, components: URLComponents,
+                                 scheme: String) -> Result<RedactableURL, PrivacyDropReason> {
         guard scheme == "http" || scheme == "https" else {
             // Any other scheme with a host (`ftp:`, `wss:`, an app's own
             // scheme) is not a page the rules know how to redact: fail closed.
