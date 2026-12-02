@@ -3,6 +3,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 ### Added
+- Independent lock signals for capture gating (#119): `AnyScreenLockSource` in `UnrealityCore` ORs lock sources; `LockNotificationSource` (lock/unlock and screen-saver distributed notifications, latched), `DisplaySleepSource` (`CGDisplayIsAsleep`) and `FrontmostSystemUISource` (login window or screen saver in front) in `UnrealityPlatform`, combined with the session flag by `AnyScreenLockSource.system()`. `CaptureExclusion` always leaves out the login window and the screen saver. Not wired into the app yet (#108).
 - Documentation skeleton, ADRs 0001–0002, issue/PR templates, agent role configs.
 - SwiftPM package with `UnrealityCore` and `UnrealityPlatform` libraries and Swift Testing targets (Swift 6 language mode) (#10).
 - XcodeGen `project.yml` for a menu-bar-only app shell (macOS 14, `LSUIElement`, bundle ID `com.lemacarl.unreality`) (#10).

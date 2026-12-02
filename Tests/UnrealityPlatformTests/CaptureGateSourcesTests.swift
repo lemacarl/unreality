@@ -76,15 +76,23 @@ struct CaptureGateSourcesIntegrationTests {
     @Test("sees the screen lock and unlock within 30 seconds")
     func lockAndUnlock() async throws {
         let source = CGSessionScreenLockSource()
+        let notifications = LockNotificationSource()
+        let system = AnyScreenLockSource.system()
         var locked = 0
         var unlocked = 0
+        var notified = 0
+        var combined = 0
         print("Lock the screen now, then unlock it.")
         for _ in 0..<30 {
             if source.isScreenLocked() { locked += 1 } else { unlocked += 1 }
+            if notifications.isScreenLocked() { notified += 1 }
+            if system.isScreenLocked() { combined += 1 }
             try await Task.sleep(for: .seconds(1))
         }
         let power = IOKitPowerSource().currentPowerState()
         print("Locked readings: \(locked), unlocked readings: \(unlocked)")
+        // Distributed notifications need a running main run loop, which a test runner may not have.
+        print("Notification lock readings: \(notified), combined lock readings: \(combined)")
         print("On battery: \(power.isOnBattery), level: \(power.batteryLevel.map { String($0) } ?? "none"), "
             + "Low Power Mode: \(power.isLowPowerModeEnabled)")
         #expect(locked > 0)
