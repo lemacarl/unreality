@@ -146,7 +146,7 @@ struct DuplicateFrameDetectorTests {
         }
         #expect(decisions.first == .duplicate)
         #expect(decisions.last == .keep(.changed))
-        #expect(decisions.count > 2)
+        #expect(decisions.count == 8) // 6 cells per word: 7 x 6 = 42 <= 46, 48 > 46
         screen.drawText(left: 700, top: 520, width: 24)
         #expect(detector.check(screen.frame) == .duplicate)
     }
@@ -231,7 +231,7 @@ struct DuplicateFrameDetectorTests {
     }
 
     @Test("a downscaled rendering of the same screen matches the full-size one")
-    func downscaledRendering() {
+    func downscaledRendering() throws {
         var half = [UInt8](repeating: 0, count: 640 * 360)
         for line in 0..<360 {
             for column in 0..<640 {
@@ -241,10 +241,10 @@ struct DuplicateFrameDetectorTests {
                 half[line * 640 + column] = UInt8((sum + 2) / 4)
             }
         }
-        let small = GrayscaleBitmap(width: 640, height: 360, pixels: half)
+        let small = try #require(GrayscaleBitmap(width: 640, height: 360, pixels: half))
         let full = FrameFingerprint(bitmap: base.bitmap, pixelWidth: 1280, pixelHeight: 720)
-        let scaled = small.map { FrameFingerprint(bitmap: $0, pixelWidth: 1280, pixelHeight: 720) }
-        #expect(scaled.map { $0.changedCells(comparedTo: full, cellTolerance: 1) } == 0)
+        let scaled = FrameFingerprint(bitmap: small, pixelWidth: 1280, pixelHeight: 720)
+        #expect(scaled.changedCells(comparedTo: full, cellTolerance: 1) == 0)
     }
 
     @Test("odd sizes, padded rows and images smaller than the grid are averaged without gaps")

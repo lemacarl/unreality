@@ -44,9 +44,11 @@ public struct GrayscaleBitmap: Sendable, CustomStringConvertible, CustomDebugStr
 ///   drops it at once.
 public protocol LuminanceReadable: CapturedImage {
     /// The image as luminance, in memory only, or `nil` if its pixels
-    /// cannot be read. It may be downscaled (keeping the aspect ratio) to
-    /// save work: ``FrameFingerprint`` averages it into a much coarser grid
-    /// anyway.
+    /// cannot be read. Conformers should render it straight into a small
+    /// bitmap (about 4x the grid, such as 512x288) rather than at full
+    /// resolution: ``FrameFingerprint`` averages it into a much coarser grid
+    /// anyway, and a small bitmap bounds both the work per check and the
+    /// legible text held in memory.
     func luminance() -> GrayscaleBitmap?
 }
 

@@ -124,7 +124,7 @@ private struct CaptureSettingsTab: View {
                     in: AppSettings.duplicateFrameToleranceRange
                 ) {
                     LabeledContent(
-                        "Skip screenshots that change at most",
+                        "Skip a screenshot when the screen changed by at most",
                         value: changedShare(settings[AppSettings.duplicateFrameTolerancePermille])
                     )
                 }
@@ -142,9 +142,9 @@ private struct CaptureSettingsTab: View {
         .formStyle(.grouped)
     }
 
-    /// Thousandths of the screen, e.g. 5 -> "0.5% of the screen", 0 -> "no visible change".
+    /// Thousandths of the screen, e.g. 5 -> "0.5% of the screen", 0 -> "only unchanged screens".
     private func changedShare(_ permille: Int) -> String {
-        guard permille > 0 else { return "no visible change" }
+        guard permille > 0 else { return "nothing (unchanged screens only)" }
         let share = (Double(permille) / 1000).formatted(.percent.precision(.fractionLength(0...1)))
         return "\(share) of the screen"
     }

@@ -132,7 +132,8 @@ public enum AppSettings {
     /// Thousandths of the screen (cells of `FrameFingerprint`'s grid) that
     /// may change between two screenshots for the second to count as a
     /// duplicate and be skipped (#24). 0 skips only screens in which no grid
-    /// cell changed noticeably (its mean luminance moved by more than 3/255). Read
+    /// cell changed noticeably (its mean luminance moved by more than
+    /// `DuplicateFrameDetector.defaultCellTolerance`). Read
     /// by `DuplicateFrameDetector` on every check.
     public static let duplicateFrameTolerancePermille = SettingKey<Int>(
         namespace + "duplicateFrameTolerancePermille", default: 5, range: duplicateFrameToleranceRange
