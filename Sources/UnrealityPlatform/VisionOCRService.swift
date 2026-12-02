@@ -68,7 +68,7 @@ public struct VisionOCRService: OCRService {
                 text: candidate.string,
                 confidence: Double(candidate.confidence),
                 boundingBox: OCRBox(
-                    x: Double(box.origin.x), y: Double(box.origin.y),
+                    minX: Double(box.origin.x), minY: Double(box.origin.y),
                     width: Double(box.size.width), height: Double(box.size.height)
                 )
             )

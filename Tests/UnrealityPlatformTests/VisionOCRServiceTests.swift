@@ -52,7 +52,8 @@ struct VisionOCRServiceTests {
         #expect(result.text.lowercased().contains("unreality"))
         let line = try #require(result.lines.first)
         #expect((0...1).contains(line.confidence))
-        for value in [line.boundingBox.x, line.boundingBox.y, line.boundingBox.width, line.boundingBox.height] {
+        let box = line.boundingBox
+        for value in [box.minX, box.minY, box.width, box.height] {
             #expect((0...1).contains(value))
         }
     }

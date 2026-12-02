@@ -4,7 +4,7 @@ import UnrealityCore
 
 @Suite("OCR service and frame text")
 struct OCRTests {
-    private static let box = OCRBox(x: 0.1, y: 0.8, width: 0.5, height: 0.05)
+    private static let box = OCRBox(minX: 0.1, minY: 0.8, width: 0.5, height: 0.05)
     private static let finder = FrontmostApp(bundleID: "com.apple.finder", name: "Finder", processID: 42)
 
     private static func line(_ text: String, confidence: Double = 1) -> OCRLine {
@@ -116,8 +116,9 @@ struct OCRPipelineTests {
             Issue.record("expected a captured frame, got \(outcomes.all.count) outcomes")
             return
         }
+        let box = OCRBox(minX: 0, minY: 0, width: 1, height: 0.1)
         let fake = FakeOCRService(result: OCRResult(lines: [
-            OCRLine(text: "Meeting notes", confidence: 0.9, boundingBox: OCRBox(x: 0, y: 0, width: 1, height: 0.1))
+            OCRLine(text: "Meeting notes", confidence: 0.9, boundingBox: box)
         ]))
         let text = try await FrameTextRecognizer(service: fake).recognize(frame, during: sample)
         #expect(text.capturedAt == frame.capturedAt)

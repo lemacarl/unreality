@@ -13,14 +13,14 @@ public enum OCRError: Error, Sendable, Equatable {
 /// Where a line sits in the image, normalised to 0...1 with the origin at
 /// the bottom left (Vision's convention).
 public struct OCRBox: Sendable, Equatable {
-    public var x: Double
-    public var y: Double
+    public var minX: Double
+    public var minY: Double
     public var width: Double
     public var height: Double
 
-    public init(x: Double, y: Double, width: Double, height: Double) {
-        self.x = x
-        self.y = y
+    public init(minX: Double, minY: Double, width: Double, height: Double) {
+        self.minX = minX
+        self.minY = minY
         self.width = width
         self.height = height
     }
