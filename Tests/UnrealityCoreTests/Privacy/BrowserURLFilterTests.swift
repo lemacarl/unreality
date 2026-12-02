@@ -156,7 +156,9 @@ struct BrowserURLFilterTests {
         "brave://wallet/crypto", "chrome://settings/passwords", "chrome://settings/payments",
         "chrome://settings/addresses", "chrome://settings/autofill", "edge://settings/profiles/passwords",
         "brave://settings/passkeys", "edge://settings/personalinfo", "edge://settings/profiles/personalinfo",
-        "arc://password-manager", "about:logins", "view-source:chrome://password-manager"
+        "arc://password-manager", "about:logins", "view-source:chrome://password-manager",
+        "chrome://password%2Dmanager/", "chrome://wallet./", "chrome://%EF%BD%97allet/",
+        "chrome://settings/%70asswords"
     ])
     func internalPasswordPages(_ url: String) {
         #expect(rules.filter(sample(.url(url), app: chrome)) == nil)

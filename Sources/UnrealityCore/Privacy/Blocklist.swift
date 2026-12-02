@@ -12,8 +12,9 @@ import Foundation
 ///   A leading `*.` or `.`, a scheme, user info, a port and a path are
 ///   ignored, so `https://www.example.com/login` is the entry
 ///   `www.example.com`. Entries and hosts are compared in one canonical
-///   form: percent escapes decoded once, mapped as browsers map names
-///   (fullwidth letters and ideographic full stops to ASCII), lowercase
+///   form: percent escapes decoded once, NFKC-mapped (so fullwidth letters
+///   become ASCII) with ideographic full stops as `.` (a subset of the
+///   UTS 46 mapping browsers apply), lowercase
 ///   ASCII (internationalised names as punycode, so `bücher.de` and
 ///   `xn--bcher-kva.de` are the same entry) without a trailing dot, and
 ///   IPv6 addresses in brackets (`[::1]`; anything else in brackets is not
@@ -100,11 +101,12 @@ public struct Blocklist: Sendable, Equatable {
     /// brackets; `nil` when `host` is empty or not a valid host.
     ///
     /// Percent escapes are decoded once (as browsers do: `ch%61se.com` is
-    /// `chase.com`), then the name is mapped as browsers map it (NFKC, so
-    /// fullwidth letters become ASCII, and the ideographic and fullwidth
-    /// full stops become `.`). A host whose escapes do not decode, or that
+    /// `chase.com`), then NFKC-mapped (fullwidth letters become ASCII) and
+    /// the ideographic and fullwidth full stops become `.`: the parts of
+    /// browsers' UTS 46 mapping that change which site a name is. A host whose escapes do not decode, or that
     /// decodes to a forbidden code point (a `%` left by double encoding,
-    /// say) or a `:` (a port), is not valid. Something in brackets must be
+    /// say), a default-ignorable code point (a variation selector) or a `:`
+    /// (a port), is not valid. Something in brackets must be
     /// an IPv6 address, optionally with a `%25` zone ID; it is not decoded.
     static func canonicalHost(_ host: String) -> String? {
         var host = host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -112,16 +114,22 @@ public struct Blocklist: Sendable, Equatable {
             guard host.hasSuffix("]"), host.count > 2, isIPv6Literal(host.dropFirst().dropLast()) else { return nil }
             return host.lowercased()
         }
+        if host.contains(":") {
+            // A bare IPv6 address, taken as it is (not decoded or mapped, like
+            // one in brackets); anything else with a `:` (a port) is invalid.
+            guard isIPv6Address(Substring(host)) else { return nil }
+            return "[\(host.lowercased())]"
+        }
         guard let decoded = host.removingPercentEncoding else { return nil }
         host = String(String.UnicodeScalarView(
             decoded.precomposedStringWithCompatibilityMapping.unicodeScalars.map(mapLabelSeparator)
         ))
-        guard host.unicodeScalars.allSatisfy({ !forbiddenHostCharacters.contains($0) }) else { return nil }
-        if host.contains(":") {
-            // A bare IPv6 address; anything else with a `:` (a port) is invalid.
-            guard isIPv6Address(Substring(host)) else { return nil }
-            return "[\(host.lowercased())]"
-        }
+        // Default-ignorable code points (variation selectors, joiners) are
+        // removed by browsers' mapping but not by NFKC: fail closed on them.
+        // A `:` that only appears after decoding or mapping is invalid too.
+        guard host.unicodeScalars.allSatisfy({
+            !forbiddenHostCharacters.contains($0) && !$0.properties.isDefaultIgnorableCodePoint && $0 != ":"
+        }) else { return nil }
         host = host.lowercased()
         while host.hasSuffix(".") { host.removeLast() }
         guard !host.isEmpty, let encoded = URLComponents(string: "https://\(host)/")?.encodedHost,

@@ -127,10 +127,14 @@ struct RedactableURL: CustomStringConvertible, CustomDebugStringConvertible, Cus
             return sensitiveAboutPages.contains(String(page))
         }
         guard internalPageSchemes.contains(scheme) else { return false }
-        let page = (components.encodedHost ?? "").lowercased()
+        // Compared in canonical form, like the stored host (`password%2Dmanager`,
+        // `wallet.` and fullwidth letters are the same page).
+        let rawPage = components.encodedHost ?? ""
+        let page = Blocklist.canonicalHost(rawPage) ?? rawPage.lowercased()
         if sensitiveInternalHosts.contains(page) { return true }
         guard page == "settings" else { return false }
-        let path = components.percentEncodedPath.lowercased()
+        let encodedPath = components.percentEncodedPath
+        let path = (encodedPath.removingPercentEncoding ?? encodedPath).lowercased()
         return sensitiveSettingsPathWords.contains { path.contains($0) }
     }
 

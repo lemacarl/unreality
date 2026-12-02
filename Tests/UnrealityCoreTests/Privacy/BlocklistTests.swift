@@ -116,8 +116,10 @@ struct BlocklistTests {
         #expect(Blocklist(domains: ["chase.com"]).excludes(host: "www." + value))
     }
 
-    @Test("fullwidth forbidden characters fail closed after mapping", arguments: [
-        "chase.com\u{FF0F}x", "a\u{FF20}chase.com", "chase.com\u{FF1A}443", "ch\u{FF05}61se.com"
+    @Test("fullwidth forbidden characters and invisible code points fail closed", arguments: [
+        "chase.com\u{FF0F}x", "a\u{FF20}chase.com", "chase.com\u{FF1A}443", "ch\u{FF05}61se.com",
+        "cha\u{FE0F}se.com", "cha%EF%B8%8Fse.com", "cha\u{034F}se.com", "cha\u{200B}se.com", "cha\u{00AD}se.com",
+        "%3A%3A1", "\u{FF1A}\u{FF1A}1"
     ])
     func fullwidthForbidden(_ host: String) {
         #expect(Blocklist.empty.excludes(host: host))

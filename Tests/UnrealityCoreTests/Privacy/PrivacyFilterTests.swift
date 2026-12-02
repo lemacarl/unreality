@@ -159,8 +159,9 @@ struct PrivacyRulesTests {
         #expect(try redacted(raw) == expected)
     }
 
-    @Test("double-encoded hosts fail closed (decoded once, as browsers do)", arguments: [
-        "https://ch%2561se.com/", "https://%2563hase.com/", "https://chase%252Ecom/", "blob:https://ch%2561se.com/1"
+    @Test("double-encoded hosts and invisible code points fail closed", arguments: [
+        "https://ch%2561se.com/", "https://%2563hase.com/", "https://chase%252Ecom/", "blob:https://ch%2561se.com/1",
+        "https://cha%EF%B8%8Fse.com/"
     ])
     func doubleEncodedHost(_ raw: String) {
         #expect(web(raw) == .drop(.uncheckableURL))

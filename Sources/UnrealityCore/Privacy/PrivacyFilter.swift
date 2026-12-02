@@ -55,8 +55,8 @@ public enum PrivacyDropReason: Error, Sendable, Equatable, CaseIterable {
     /// (other than `about:` and `data:`), or had a `\` before its query or
     /// fragment (parsers disagree on its host), or an unknown scheme (not
     /// `http(s)` or a browser-internal page such as `chrome://`), so the
-    /// site could not be checked (fails closed). Wrapped URLs (`blob:`, `view-source:`,
-    /// `filesystem:`) are checked by their inner URL.
+    /// site could not be checked (fails closed). Wrapped URLs (`blob:`,
+    /// `view-source:`, `filesystem:`) are checked by their inner URL.
     case uncheckableURL
     /// A browser-extension page (`chrome-extension://`,
     /// `safari-web-extension://`, ...), for example a password manager's
