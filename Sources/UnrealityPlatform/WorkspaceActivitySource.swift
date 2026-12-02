@@ -10,7 +10,8 @@ import UnrealityCore
 ///   needs the Accessibility permission. Only when the window-title policy
 ///   allows it for the frontmost app does the source read the focused
 ///   window's title and register an `AXObserver` on that one app for focused
-///   window and title changes. Nothing is polled: both paths are notifications.
+///   window and title changes. Nothing is polled: both paths are notifications
+///   (plus at most three observer retries after an activation, see below).
 ///   Without permission (or when the policy says no) samples are app-only.
 /// - Unreality's own processes are always app-only: our own process ID and
 ///   any bundle ID ``AppIdentity/isOwnBundle(_:)`` matches (future helpers,
@@ -151,7 +152,10 @@ public final class WorkspaceActivitySource: ActivitySource {
         stopTracking()
         cancelTrackingRetry()
         trackingRetries = 0
-        guard let app else { return }
+        guard let app else {
+            frontmost = nil
+            return
+        }
         browserURLProvider?.resetCachedState()
         frontmost = app
         var title: String?
@@ -176,7 +180,9 @@ public final class WorkspaceActivitySource: ActivitySource {
         tracking?.unresponsive = false
         // Also when no window is watched (an earlier lookup or removal timed
         // out): otherwise the focused window's title changes stay unseen
-        // until the next window switch. At most one lookup per callback.
+        // until the next window switch. At most one lookup per callback. After
+        // a removal timeout the old window may still notify; only the focused
+        // window's title is read, so that costs AX calls, not accuracy.
         if notification == kAXFocusedWindowChangedNotification || tracking?.window == nil { watchFocusedWindow() }
         let title = focusedWindowTitle()
         let url = browserURL(of: app, title: title)
@@ -238,7 +244,8 @@ public final class WorkspaceActivitySource: ActivitySource {
     // element it is set on (AXUIElement.h), so it is set on the app element
     // and on every window element we use. The calls stop at the first
     // `kAXErrorCannotComplete` (the app did not answer in time), so an
-    // unresponsive app costs at most one timeout per activation.
+    // unresponsive app costs one timeout per activation, plus one per
+    // observer retry (at most about four, ~1 s over 3.5 s).
 
     private func startTracking(_ app: FrontmostApp) {
         let element = AXUIElementCreateApplication(app.processID)
