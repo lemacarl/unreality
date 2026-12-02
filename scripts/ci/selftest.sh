@@ -57,6 +57,7 @@ core_imports() {
 hatches() { bash scripts/ci/check-lint-escape-hatches.sh .; }
 bundle_id() { bash scripts/ci/check-bundle-id.sh .; }
 versions() { bash scripts/ci/check-tool-versions.sh --files-only .; }
+load_versions() { bash scripts/ci/load-tool-versions.sh; }
 
 core="Sources/UnrealityCore"
 tests="Tests/UnrealityCoreTests"
@@ -68,6 +69,7 @@ expect pass "clean: core imports" core_imports
 expect pass "clean: escape hatches" hatches
 expect pass "clean: bundle ID" bundle_id
 expect pass "clean: tool versions" versions
+expect pass "clean: tool versions loader" load_versions
 
 # SwiftLint import rules (the regex guard).
 for dir in "$core" "$tests"; do
@@ -179,6 +181,18 @@ expect "fail:GRDB pin drift" "tool versions: GRDB Package.resolved drift" versio
 fresh
 sed -i '' 's/GRDB.swift.git", exact: "\([0-9.]*\)"/GRDB.swift.git", from: "\1"/' Package.swift
 expect "fail:must pin GRDB with exact:" "tool versions: GRDB not exact-pinned" versions
+
+# Tool versions loader ($GITHUB_ENV): only the expected keys, strict format.
+fresh
+printf 'BASH_ENV=/tmp/probe.sh\n' >>scripts/ci/tool-versions.env
+expect "fail:unexpected lines" "tool versions loader: extra variable" load_versions
+fresh
+sed -i '' 's/^XCODE_VERSION=.*/XCODE_VERSION=26.1.1 probe/' scripts/ci/tool-versions.env
+expect "fail:XCODE_VERSION in scripts/ci/tool-versions.env has an unexpected format" \
+    "tool versions loader: malformed value" load_versions
+fresh
+printf 'SWIFTLINT_VERSION=0.0.1\n' >>scripts/ci/tool-versions.env
+expect "fail:SWIFTLINT_VERSION must appear exactly once" "tool versions loader: duplicate key" load_versions
 
 if [[ "$failures" -gt 0 ]]; then
     echo "::error::CI guard self-test: $failures case(s) failed."

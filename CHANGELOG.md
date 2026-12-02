@@ -33,6 +33,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/).
 - `FilteredEvent.inSession(_:)` reassigns only an event's session ID (#21).
 
 ### Changed
+- CI hardening (#61): the workflow loads only the expected, strictly formatted keys from `scripts/ci/tool-versions.env` into `$GITHUB_ENV` (`scripts/ci/load-tool-versions.sh`, with self-test cases); `install-tools.sh` downloads over HTTPS only, redirects included; Dependabot proposes weekly bumps of the SHA-pinned GitHub Actions.
 - `ActivityCoordinator.init` takes a `WallClock`, for the time of pause and stop boundaries (#21).
 - `ActivityRepository.insert(_:)` now takes a `FilteredEvent`, so excluded or unredacted activity cannot be stored by construction. `ActivityEvent` is read-only (no longer persistable) and redacts its window title and URL (as does `ActivitySample`) in `description`, `debugDescription` and `dump`. GRDB `publicStatementArguments` is set off explicitly, with a test (#20).
 - `CaptureStateStore` is now owned by an `AppModel` held by the app delegate instead of the SwiftUI `App` struct (#15).
