@@ -58,7 +58,10 @@ struct RetentionStorageTests {
         let reading = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         let finished = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async {
+        // A dedicated thread, not a global queue: this test blocks its own
+        // thread on semaphores, and under CI load (Vision models loading in
+        // parallel suites) GCD did not start a global-queue block for 60 s.
+        Thread {
             defer {
                 reading.signal() // also when the read fails, so the test fails instead of hanging
                 finished.signal()
@@ -67,7 +70,7 @@ struct RetentionStorageTests {
                 reading.signal()
                 _ = release.wait(timeout: .now() + 30)
             }
-        }
+        }.start()
         #expect(reading.wait(timeout: .now() + 30) == .success)
 
         #expect(throws: StorageError.wipePending) { try repository.deleteRawCaptures(capturedBefore: start + 1) }

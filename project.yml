@@ -49,15 +49,22 @@ targets:
         INFOPLIST_KEY_NSAppleEventsUsageDescription: >-
           Unreality reads the address of the active tab in this browser to group your
           time by site. Query strings are removed and excluded sites are never stored.
+        # Shown in the camera prompt (#31, docs/PRIVACY.md). Without it macOS
+        # ends the app when it opens the camera.
+        INFOPLIST_KEY_NSCameraUsageDescription: >-
+          Unreality briefly checks one camera frame every few minutes to see whether
+          someone is at the Mac. The frame is analysed on this Mac and never stored.
         # Only applied when signing with a real identity; ad-hoc Debug
         # builds do not get the hardened runtime.
         ENABLE_HARDENED_RUNTIME: YES
-    # The hardened runtime blocks Apple Events without this entitlement;
-    # browser URLs (#19) are read with them. XcodeGen writes the file.
+    # The hardened runtime blocks Apple Events and the camera without these
+    # entitlements; browser URLs (#19) are read with Apple Events, presence
+    # (#31) uses the camera. XcodeGen writes the file.
     entitlements:
       path: App/Unreality.entitlements
       properties:
         com.apple.security.automation.apple-events: true
+        com.apple.security.device.camera: true
     # Signing lives in the xcconfig (not here) so a gitignored
     # Config/Local.xcconfig can override it; target settings in this file
     # would take precedence over the xcconfig. CI passes
