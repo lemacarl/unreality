@@ -1,6 +1,6 @@
 # Architecture
 
-Stack: native Swift ([ADR 0001](decisions/0001-technology-stack.md)). Status: scaffold plus a menu-bar status item and popover driven by `CaptureStateStore` (#12), the Keychain secret store (#14), the SQLite storage layer (#16), a global pause hotkey (#15), a settings window backed by `SettingsStore` (#13), the frontmost app / window title activity source (#17) with browser URL capture (#19) and idle detection (#18), none wired into the app yet, the privacy filter in front of storage (#20), session aggregation of samples into stored events and sessions (#21, not yet wired into the app), launch at login via `SMAppService` (#56), a day timeline window over stored sessions (#22), the screen capture controller with its `ScreenCapturer` protocol (#23, not wired into the app yet) and duplicate-frame detection (#24, not wired in yet); no capture is recorded yet, so the timeline shows its empty state.
+Stack: native Swift ([ADR 0001](decisions/0001-technology-stack.md)). Status: scaffold plus a menu-bar status item and popover driven by `CaptureStateStore` (#12), the Keychain secret store (#14), the SQLite storage layer (#16), a global pause hotkey (#15), a settings window backed by `SettingsStore` (#13), the frontmost app / window title activity source (#17) with browser URL capture (#19) and idle detection (#18), none wired into the app yet, the privacy filter in front of storage (#20), session aggregation of samples into stored events and sessions (#21, not yet wired into the app), launch at login via `SMAppService` (#56), a day timeline window over stored sessions (#22), the screen capture controller with its `ScreenCapturer` protocol (#23, not wired into the app yet), duplicate-frame detection (#24, not wired in yet) and the `FaceDetector` presence protocol with its fake (#30, no camera implementation yet); no capture is recorded yet, so the timeline shows its empty state.
 
 ```mermaid
 flowchart LR
@@ -87,6 +87,19 @@ Frontmost app and focused window title (#17). Protocols and fakes in UnrealityCo
 - `OCRLine`, `OCRResult` and `FrameText` never show their text in `description`, `debugDescription` or `dump`.
 - The ScreenCaptureKit capturer's image type conforms to `CGImageBacked` once both have landed.
 - Tests: `OCRTests` (fake, redaction, attribution, cleaning, errors, and fake capturer -> controller -> recognizer), `VisionOCRServiceTests` (Core Text-rendered text recognised at both levels, blank image, unsupported image).
+
+## Presence (#30)
+`Sources/UnrealityCore/Presence/FaceDetector.swift`. Presence is a yes/no flag per check; no camera image ever leaves the detector. The AVFoundation + Vision implementation is #31, the sparse sampling scheduler #32, storage and timeline markers #33.
+
+| Protocol (core) | Real (platform) | Fake (core) |
+|---|---|---|
+| `FaceDetector` (`Sendable`): `permission() -> CameraPermission` (never prompts), `requestPermission() async` (prompts; explicit user action only), `detectPresence() async throws(FaceDetectionError) -> PresenceSample` (never prompts; warm-up frames dropped, detection on at most one frame, bounded in time, one call at a time, camera released before it returns) | Not yet (#31) | `FakeFaceDetector`: settable permission and the answer to a request, `isPresent`, `nextError` (once), `whileDetecting` hook, records `cameraOpenings` (checks past the permission gate) and whether the camera is open, refuses overlapping checks |
+
+- **No image in the interface.** The frame, and everything derived from it except the flag (face count, boxes, confidences, landmarks), is internal to the implementation and never logged: the protocol returns only a **`PresenceSample`** (`sampledAt`, `isPresent`: at least one face in the frame), so no image type exists in the core for presence, and nothing a caller holds can carry one. A test pins the sample's fields to exactly a `Date` and a `Bool`, and the error payloads to at most a domain and code.
+- **`CameraPermission`**: `notDetermined`, `granted`, `denied`, `restricted` (macOS reports whether the user was asked, unlike Screen Recording). A request only changes `notDetermined`.
+- **`FaceDetectionError`**: `permissionDenied` (camera not opened), `noCamera`, `cameraUnavailable`, `failed(domain:code:)` (the underlying error's domain and code only); a timeout or overlapping call is `cameraUnavailable`. A failed check yields no sample: unknown is the absence of a sample, never "absent".
+- `sampledAt` is the detector clock at the start of the check. Cancelling the calling task should release the camera promptly (`cameraUnavailable`); a caller that paused or stopped meanwhile drops any result (#32).
+- Tests (`FaceDetectorTests`): sample and error payload shapes, the protocol's result, the fake's dating, permission gate (camera never opened without a grant), request semantics, one-shot errors, the camera-open window and overlap refusal.
 
 ## Repository layout
 | Path | Contents |
