@@ -1,0 +1,194 @@
+import Foundation
+import Testing
+import UnrealityCore
+
+@MainActor
+@Suite("ScreenCaptureController capture timeout (#108)")
+struct ScreenCaptureControllerTimeoutTests {
+    private let time = FakeTime()
+    private let state = CaptureStateStore()
+    private let capturer: FakeScreenCapturer
+    private let hold = CaptureHold()
+
+    init() {
+        capturer = FakeScreenCapturer(clock: time)
+    }
+
+    private func makeController() -> ScreenCaptureController {
+        ScreenCaptureController(
+            capturer: capturer, captureState: state, filter: PrivacyFilter(), gate: .unblocked, scheduler: time,
+            interval: .seconds(30), captureTimeout: .seconds(20)
+        )
+    }
+
+    private func sample() -> ActivitySignal {
+        .sample(ActivitySample(
+            timestamp: time.now(), trigger: .appActivated,
+            app: FrontmostApp(bundleID: "com.apple.finder", name: "Finder", processID: 42)
+        ))
+    }
+
+    /// Starts `controller` with a sample in front, recording outcomes.
+    private func start(_ controller: ScreenCaptureController) -> TimeoutLog {
+        let log = TimeoutLog()
+        controller.start { log.record($0) }
+        controller.receive(sample())
+        return log
+    }
+
+    /// Makes every capture hang until ``CaptureHold/release()``.
+    private func holdCaptures() {
+        let hold = hold
+        capturer.whileCapturing = { await hold.wait() }
+    }
+
+    /// Waits (in real time) until `count` captures are hanging in the hold.
+    private func untilHeld(_ count: Int) async throws {
+        var tries = 0
+        while hold.entered < count, tries < 1_000 {
+            tries += 1
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        try #require(hold.entered >= count)
+    }
+
+    /// Lets released captures report back to the main actor.
+    private func settle() async throws {
+        for _ in 0..<25 { try await Task.sleep(for: .milliseconds(2)) }
+    }
+
+    @Test("a hung capture is abandoned after the timeout, and the next tick captures again")
+    func hungCaptureTimesOut() async throws {
+        let controller = makeController()
+        let log = start(controller)
+        holdCaptures()
+        time.advance(by: .seconds(30))
+        try await untilHeld(1)
+        time.advance(by: .seconds(19))
+        #expect(log.entries.isEmpty)
+        time.advance(by: .seconds(1))
+        #expect(log.entries == ["timedOut"])
+
+        capturer.whileCapturing = nil
+        time.advance(by: .seconds(10))
+        await controller.waitForCapture()
+        #expect(log.entries == ["timedOut", "captured 60"])
+
+        hold.release()
+        try await settle()
+        #expect(log.entries == ["timedOut", "captured 60"], "the late frame is discarded, not reported")
+    }
+
+    @Test("a capture that returns in time cancels its timeout")
+    func timelyCaptureCancelsTimeout() async {
+        let controller = makeController()
+        let log = start(controller)
+        time.advance(by: .seconds(30))
+        await controller.waitForCapture()
+        #expect(log.entries == ["captured 30"])
+        #expect(time.pendingCount == 1, "only the repeating tick is left")
+        time.advance(by: .seconds(25))
+        #expect(log.entries == ["captured 30"])
+    }
+
+    @Test("while too many abandoned captures are outstanding no new capture starts")
+    func abandonedLimit() async throws {
+        let controller = makeController()
+        let log = start(controller)
+        holdCaptures()
+        time.advance(by: .seconds(30))
+        try await untilHeld(1)
+        time.advance(by: .seconds(30)) // timeout at 50, second capture at 60
+        try await untilHeld(2)
+        time.advance(by: .seconds(30)) // timeout at 80, tick at 90 starts nothing
+        #expect(log.entries == ["timedOut", "timedOut", "timedOut"])
+        #expect(capturer.captures.count == ScreenCaptureController.maxAbandonedCaptures)
+
+        hold.release()
+        try await settle()
+        time.advance(by: .seconds(30))
+        await controller.waitForCapture()
+        #expect(log.entries == ["timedOut", "timedOut", "timedOut", "captured 120"])
+    }
+
+    @Test("stop cancels the timeout; after a restart a capture still hanging times out again")
+    func restartKeepsTimeout() async throws {
+        let controller = makeController()
+        _ = start(controller)
+        holdCaptures()
+        time.advance(by: .seconds(30))
+        try await untilHeld(1)
+        controller.stop()
+        #expect(time.pendingCount == 0)
+
+        let log = start(controller)
+        time.advance(by: .seconds(20))
+        #expect(log.entries == ["timedOut"])
+        capturer.whileCapturing = nil
+        time.advance(by: .seconds(30))
+        await controller.waitForCapture()
+        #expect(log.entries == ["timedOut", "captured 80"])
+        hold.release()
+        try await settle()
+        #expect(log.entries == ["timedOut", "captured 80"])
+    }
+
+    @Test("a timeout after stop reports nothing")
+    func timeoutAfterStop() async throws {
+        let controller = makeController()
+        let log = start(controller)
+        holdCaptures()
+        time.advance(by: .seconds(30))
+        try await untilHeld(1)
+        controller.stop()
+        time.advance(by: .seconds(60))
+        hold.release()
+        try await settle()
+        #expect(log.entries.isEmpty)
+    }
+}
+
+/// Suspends captures until released and counts how many entered.
+private final class CaptureHold: @unchecked Sendable {
+    private let lock = NSLock()
+    // Guarded by `lock`.
+    private var released = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var count = 0
+
+    var entered: Int { lock.withLock { count } }
+
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let resumeNow = lock.withLock { () -> Bool in
+                count += 1
+                if released { return true }
+                waiting.append(continuation)
+                return false
+            }
+            if resumeNow { continuation.resume() }
+        }
+    }
+
+    func release() {
+        let pending = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            released = true
+            defer { waiting = [] }
+            return waiting
+        }
+        pending.forEach { $0.resume() }
+    }
+}
+
+/// Outcomes as strings: `captured <seconds since start>` or the skip reason.
+@MainActor
+private final class TimeoutLog {
+    private(set) var entries: [String] = []
+
+    func record(_ outcome: ScreenCaptureOutcome) {
+        switch outcome {
+        case let .captured(frame, _): entries.append("captured \(Int(frame.capturedAt.timeIntervalSinceReferenceDate))")
+        case let .skipped(reason): entries.append(reason.rawValue)
+        }
+    }
+}
