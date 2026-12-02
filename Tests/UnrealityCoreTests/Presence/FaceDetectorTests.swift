@@ -124,7 +124,7 @@ struct FaceDetectorTests {
         #expect(fake.permissionRequests == 0)
     }
 
-    @Test("the camera counts as open only while a check runs, and the sample keeps the frame's time")
+    @Test("the camera counts as open only while a check runs, and the sample keeps the check's start time")
     func fakeWhileDetecting() async throws {
         let time = FakeTime(start: Self.start)
         let fake = FakeFaceDetector(clock: time)
