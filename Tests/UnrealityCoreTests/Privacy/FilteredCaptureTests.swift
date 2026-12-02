@@ -51,4 +51,16 @@ struct FilteredCaptureTests {
         filter.rules = PrivacyRules(blocklist: Blocklist(bundleIDPatterns: ["com.example.editor"]))
         #expect(filter.capture(text, thumbnail: thumbnail, fullSize: nil) == nil)
     }
+
+    @Test("a thumbnail larger than the limit on either side is dropped")
+    func oversizedThumbnail() {
+        let text = TestCaptures.frameText(at: date)
+        let limit = FilteredCapture.maxThumbnailPixelSize
+        let fits = TestCaptures.image("thumb", width: limit, height: limit)
+        #expect(PrivacyRules().capture(text, thumbnail: fits, fullSize: nil) != nil)
+        for (width, height) in [(limit + 1, 10), (10, limit + 1)] {
+            let big = TestCaptures.image("full", width: width, height: height)
+            #expect(PrivacyRules().capture(text, thumbnail: big, fullSize: nil) == nil)
+        }
+    }
 }

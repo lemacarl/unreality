@@ -8,7 +8,8 @@ import GRDB
 /// (#43): every delete removes files first, then rows, then truncates the
 /// write-ahead log, as ``ActivityRepository`` does.
 public protocol CaptureRepository: Sendable {
-    /// Stores `capture` and returns it as read back. Takes only a
+    /// Stores `capture` and returns the row as read back (dates at the
+    /// stored millisecond precision). Takes only a
     /// ``FilteredCapture``, which only the privacy rules create. The
     /// full-size image, if any, is written to a new owner-only file and its
     /// `raw_captures` row in the same transaction as the capture row; if
@@ -21,6 +22,8 @@ public protocol CaptureRepository: Sendable {
     func captures(in interval: DateInterval) throws -> [StoredCapture]
 
     /// The thumbnail of capture `id`, or `nil` when there is no such capture.
+    /// Throws ``StorageError/unknownThumbnailFormat(_:)`` for a format this
+    /// version cannot read.
     func thumbnail(ofCapture id: Int64) throws -> EncodedImage?
 
     /// Where the full-size image of `capture` is, or `nil` when it has none
@@ -37,15 +40,27 @@ public protocol CaptureRepository: Sendable {
     func deleteRawCaptures(capturedBefore cutoff: Date) throws -> Int
 
     /// Retention hook for thumbnails and text: deletes the captures taken
-    /// strictly before `cutoff`, and their full-size images
-    /// (``deleteRawCaptures(capturedBefore:)``) first.
+    /// strictly before `cutoff`, then every full-size image taken before it
+    /// (``deleteRawCaptures(capturedBefore:)``), including one whose capture
+    /// was inserted while this ran. Delete-all (#43) passes a future cutoff;
+    /// stop capture first, or a capture taken after the cutoff survives.
+    /// Capture rows are deleted even when a file cannot be; that error is
+    /// thrown afterwards and the file stays tracked for the next run.
     /// - Returns: the number of captures deleted.
     @discardableResult
     func deleteCaptures(capturedBefore cutoff: Date) throws -> Int
 
-    /// Deletes every file in the raw-capture folder that no `raw_captures`
-    /// row tracks (left by a crash between writing a file and committing its
-    /// row). Run it once per launch, before capture starts.
+    /// Deletes one capture: its full-size file first, then its rows, then
+    /// truncates the write-ahead log. An unknown id is not an error.
+    /// - Returns: whether a capture was deleted.
+    @discardableResult
+    func deleteCapture(id: Int64) throws -> Bool
+
+    /// Deletes every capture file (`<UUID>.<image extension>`, regular
+    /// files only) in the raw-capture folder that no `raw_captures` row
+    /// tracks: left by a crash between writing a file and committing its
+    /// row. Anything else in the folder is left alone. Run it once per
+    /// launch, before capture starts.
     /// - Returns: the number of files deleted.
     @discardableResult
     func removeUntrackedRawFiles() throws -> Int
@@ -55,6 +70,12 @@ public protocol CaptureRepository: Sendable {
 struct GRDBCaptureRepository: CaptureRepository {
     let writer: any DatabaseWriter
     let folder: RawCaptureFolder
+    /// Runs after the full-size file is written, inside the transaction.
+    /// A test seam for the rollback path; does nothing in the app.
+    var afterFileWrite: @Sendable () throws -> Void = {}
+    /// Keys per `DELETE ... WHERE id IN (...)`, well under SQLite's limit
+    /// of bound variables.
+    static let deleteChunkSize = 500
 
     /// `captures` columns, and `raw_captures.captured_at`.
     private enum Columns {
@@ -68,7 +89,7 @@ struct GRDBCaptureRepository: CaptureRepository {
     }
 
     func insert(_ capture: FilteredCapture) throws -> StoredCapture {
-        let fileName = capture.fullSize.map { "\(UUID().uuidString).\($0.format.fileExtension)" }
+        let fileName = capture.fullSize.map { RawCaptureFolder.newFileName(for: $0.format) }
         do {
             return try writer.write { database in
                 var rawID: Int64?
@@ -77,14 +98,14 @@ struct GRDBCaptureRepository: CaptureRepository {
                         .inserted(database)
                     rawID = raw.id ?? database.lastInsertedRowID
                     try folder.write(fullSize.data, named: fileName)
+                    try afterFileWrite()
                 }
                 let record = try CaptureInsertRecord(id: nil, capture: capture, rawCaptureID: rawID).inserted(database)
-                return StoredCapture(
-                    id: record.id ?? database.lastInsertedRowID, capturedAt: capture.capturedAt,
-                    appBundleID: capture.appBundleID, text: capture.text,
-                    thumbnailWidth: capture.thumbnail.pixelWidth, thumbnailHeight: capture.thumbnail.pixelHeight,
-                    rawCaptureID: rawID
-                )
+                let id = record.id ?? database.lastInsertedRowID
+                guard let stored = try Self.storedCaptures.filter(Columns.id == id).fetchOne(database) else {
+                    throw StorageError.captureNotFound(id)
+                }
+                return stored
             }
         } catch {
             // The transaction rolled back; do not leave its file behind.
@@ -93,11 +114,15 @@ struct GRDBCaptureRepository: CaptureRepository {
         }
     }
 
+    /// Every column but the thumbnail bytes.
+    private static var storedCaptures: QueryInterfaceRequest<StoredCapture> {
+        StoredCapture.select(Columns.id, Columns.capturedAt, Columns.appBundleID, Columns.text,
+                             Columns.thumbnailWidth, Columns.thumbnailHeight, Columns.rawCaptureID)
+    }
+
     func captures(in interval: DateInterval) throws -> [StoredCapture] {
         try writer.read { database in
-            try StoredCapture
-                .select(Columns.id, Columns.capturedAt, Columns.appBundleID, Columns.text,
-                        Columns.thumbnailWidth, Columns.thumbnailHeight, Columns.rawCaptureID)
+            try Self.storedCaptures
                 .filter(Columns.capturedAt >= interval.start && Columns.capturedAt < interval.end)
                 .order(Columns.capturedAt, Columns.id)
                 .fetchAll(database)
@@ -112,7 +137,9 @@ struct GRDBCaptureRepository: CaptureRepository {
             let data: Data = row["thumbnail"]
             let width: Int = row["thumbnail_width"]
             let height: Int = row["thumbnail_height"]
-            guard let format = EncodedImage.Format(rawValue: formatName) else { return nil }
+            guard let format = EncodedImage.Format(rawValue: formatName) else {
+                throw StorageError.unknownThumbnailFormat(formatName)
+            }
             return EncodedImage(data: data, format: format, pixelWidth: width, pixelHeight: height)
         }
     }
@@ -138,24 +165,44 @@ struct GRDBCaptureRepository: CaptureRepository {
                 firstError = firstError ?? error
             }
         }
-        let deleted = try writer.write { database in try RawCaptureFile.deleteAll(database, keys: removed) }
+        let deleted = try writer.write { database in
+            var count = 0
+            for start in stride(from: 0, to: removed.count, by: Self.deleteChunkSize) {
+                let chunk = removed[start..<min(start + Self.deleteChunkSize, removed.count)]
+                count += try RawCaptureFile.deleteAll(database, keys: Array(chunk))
+            }
+            return count
+        }
         try writer.truncateWriteAheadLog()
         if let firstError { throw firstError }
         return deleted
     }
 
     func deleteCaptures(capturedBefore cutoff: Date) throws -> Int {
-        var rawError: (any Error)?
-        do {
-            _ = try deleteRawCaptures(capturedBefore: cutoff)
-        } catch {
-            rawError = error
-        }
         let deleted = try writer.write { database in
             try StoredCapture.filter(Columns.capturedAt < cutoff).deleteAll(database)
         }
+        // After the rows, so a raw capture whose row was inserted meanwhile
+        // (and just deleted) is caught too. It truncates the log itself;
+        // this truncates it when it had nothing to delete.
+        _ = try deleteRawCaptures(capturedBefore: cutoff)
         try writer.truncateWriteAheadLog()
-        if let rawError { throw rawError }
+        return deleted
+    }
+
+    func deleteCapture(id: Int64) throws -> Bool {
+        let raw = try writer.read { database -> RawCaptureFile? in
+            let sql = "SELECT raw_capture_id FROM captures WHERE id = ?"
+            guard let rawID = try Int64.fetchOne(database, sql: sql, arguments: [id]) else { return nil }
+            return try RawCaptureFile.fetchOne(database, key: rawID)
+        }
+        if let raw { try folder.remove(raw.fileName) }
+        let deleted = try writer.write { database in
+            let deleted = try StoredCapture.deleteOne(database, key: id)
+            if let raw { _ = try RawCaptureFile.deleteOne(database, key: raw.id) }
+            return deleted
+        }
+        try writer.truncateWriteAheadLog()
         return deleted
     }
 
@@ -165,7 +212,7 @@ struct GRDBCaptureRepository: CaptureRepository {
         try writer.write { database in
             let tracked = Set(try String.fetchAll(database, sql: "SELECT file_name FROM raw_captures"))
             var removed = 0
-            for name in try folder.fileNames() where !tracked.contains(name) {
+            for name in try folder.captureFileNames() where !tracked.contains(name) {
                 try folder.remove(name)
                 removed += 1
             }

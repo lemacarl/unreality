@@ -121,20 +121,31 @@ public enum AppSettings {
     )
     public static let rawCaptureRetentionRange = 1...24
 
-    /// Days thumbnails, OCR text and activity events are kept. Read by the
-    /// capture store and retention (#26), which sets the final default; not
-    /// enforced yet.
+    /// Days thumbnails, OCR text and activity events are kept. Default 30
+    /// days (set in #26); enforced by the retention job (#27), not yet.
     public static let contentRetentionDays = SettingKey<Int>(
         namespace + "contentRetentionDays", default: 30, range: contentRetentionRange
     )
     public static let contentRetentionRange = 1...365
+
+    /// Thousandths of the screen (cells of `FrameFingerprint`'s grid) that
+    /// may change between two screenshots for the second to count as a
+    /// duplicate and be skipped (#24). 0 skips only screens in which no grid
+    /// cell changed noticeably (its mean luminance moved by more than
+    /// `DuplicateFrameDetector.defaultCellTolerance`). Read
+    /// by `DuplicateFrameDetector` on every check.
+    public static let duplicateFrameTolerancePermille = SettingKey<Int>(
+        namespace + "duplicateFrameTolerancePermille", default: 5, range: duplicateFrameToleranceRange
+    )
+    public static let duplicateFrameToleranceRange = 0...50
 
     /// Names of every setting, for stores that must tell settings apart from
     /// other data in the same namespace.
     public static let allNames: Set<String> = [
         idleThresholdMinutes.name,
         rawCaptureRetentionHours.name,
-        contentRetentionDays.name
+        contentRetentionDays.name,
+        duplicateFrameTolerancePermille.name
     ]
 }
 

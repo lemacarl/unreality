@@ -172,6 +172,20 @@ struct CaptureRecorderTests {
         #expect(try repository.captures(in: everything).isEmpty)
     }
 
+    @Test("a site added to the blocklist while the text is read drops the result")
+    func siteBlockedDuringRecognition() async throws {
+        defer { cleanUp() }
+        let gate = GatedOCRService()
+        let recorder = recorder(gate)
+        recorder.receive(captured())
+        try await waitUntilStarted(gate)
+        filter.rules = PrivacyRules(blocklist: Blocklist.defaults.union(Blocklist(domains: ["example.com"])))
+        gate.release()
+        await recorder.waitForPending()
+        #expect(outcomes.values == [.dropped(.superseded)])
+        #expect(try repository.captures(in: everything).isEmpty)
+    }
+
     @Test("an app excluded by the current rules, or without a bundle ID, is not stored")
     func excluded() async throws {
         defer { cleanUp() }

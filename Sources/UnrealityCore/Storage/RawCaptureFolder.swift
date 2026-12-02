@@ -1,9 +1,14 @@
 import Foundation
 
 /// The folder holding full-size screenshot files (#26), next to the
-/// database. Owner-only: the folder is 0700 and every file is created 0600
-/// before any image bytes are written to it. Files are named by the
-/// repository (a random UUID plus extension) and tracked in `raw_captures`.
+/// database. Owner-only: the folder is 0700, and every file is created
+/// exclusively with mode 0600 (`O_CREAT | O_EXCL | O_NOFOLLOW`) before any
+/// image bytes are written to it. Files are named by the repository and
+/// tracked in `raw_captures`.
+///
+/// Only names the repository can create (``isCaptureFileName(_:)``: a UUID
+/// and a known image extension) are ever read, written or deleted, so a
+/// wrong folder or a tampered row cannot reach any other file.
 struct RawCaptureFolder: Sendable {
     /// Why a file name was refused.
     enum NameError: Error, Equatable {
@@ -12,6 +17,19 @@ struct RawCaptureFolder: Sendable {
 
     let directory: URL
     private var files: FileManager { FileManager.default }
+
+    /// A new file name for an image in `format`: `<UUID>.<extension>`.
+    static func newFileName(for format: EncodedImage.Format) -> String {
+        "\(UUID().uuidString).\(format.fileExtension)"
+    }
+
+    /// Whether `name` is one ``newFileName(for:)`` could have made.
+    static func isCaptureFileName(_ name: String) -> Bool {
+        let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2, let stem = parts.first, let suffix = parts.last else { return false }
+        return UUID(uuidString: String(stem))?.uuidString == String(stem)
+            && EncodedImage.Format.allCases.contains { $0.fileExtension == String(suffix) }
+    }
 
     /// Creates the folder if needed, makes it owner-only (0700) and
     /// excludes it from backups (Time Machine).
@@ -24,25 +42,20 @@ struct RawCaptureFolder: Sendable {
         try folder.setResourceValues(values)
     }
 
-    /// The file's location. Refuses anything but a plain name inside the
-    /// folder, so a stored name can never point elsewhere.
+    /// The file's location. Refuses any name ``newFileName(for:)`` could
+    /// not have made.
     func url(of fileName: String) throws -> URL {
-        guard !fileName.isEmpty, fileName != ".", fileName != "..", !fileName.contains("/") else {
-            throw NameError.invalidFileName
-        }
+        guard Self.isCaptureFileName(fileName) else { throw NameError.invalidFileName }
         return directory.appending(path: fileName, directoryHint: .notDirectory)
     }
 
-    /// Writes `data` to a new 0600 file. The empty file is created with
-    /// that mode first, so the bytes never sit in a file others could read.
+    /// Writes `data` to a new file, created exclusively with mode 0600; an
+    /// existing file or link of that name is an error, never followed.
     func write(_ data: Data, named fileName: String) throws {
-        let url = try url(of: fileName)
-        let path = url.path(percentEncoded: false)
-        guard files.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
-        let handle = try FileHandle(forWritingTo: url)
+        let path = try url(of: fileName).path(percentEncoded: false)
+        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
         try handle.write(contentsOf: data)
     }
@@ -57,10 +70,18 @@ struct RawCaptureFolder: Sendable {
         }
     }
 
-    /// Names of everything in the folder (empty when it does not exist).
-    func fileNames() throws -> [String] {
+    /// Names of the regular files in the folder that ``isCaptureFileName(_:)``
+    /// accepts (empty when the folder does not exist). Anything else is
+    /// never listed, so never deleted.
+    func captureFileNames() throws -> [String] {
         let path = directory.path(percentEncoded: false)
         guard files.fileExists(atPath: path) else { return [] }
-        return try files.contentsOfDirectory(atPath: path)
+        return try files.contentsOfDirectory(atPath: path).filter { name in
+            guard Self.isCaptureFileName(name) else { return false }
+            let item = directory.appending(path: name).path(percentEncoded: false)
+            // Not following links: a link is never a capture file.
+            let type = (try? files.attributesOfItem(atPath: item))?[.type] as? FileAttributeType
+            return type == .typeRegular
+        }
     }
 }
