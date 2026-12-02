@@ -121,9 +121,8 @@ public enum AppSettings {
     )
     public static let rawCaptureRetentionRange = 1...24
 
-    /// Days thumbnails, OCR text and activity events are kept. Read by the
-    /// capture store and retention (#26), which sets the final default; not
-    /// enforced yet.
+    /// Days thumbnails, OCR text and activity events are kept. Default 30
+    /// days (set in #26); enforced by the retention job (#27), not yet.
     public static let contentRetentionDays = SettingKey<Int>(
         namespace + "contentRetentionDays", default: 30, range: contentRetentionRange
     )

@@ -8,6 +8,7 @@ enum Migrations {
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1_events_sessions", migrate: createEventsAndSessions)
+        migrator.registerMigration("v2_captures", migrate: createCaptures)
         return migrator
     }
 
@@ -33,6 +34,30 @@ enum Migrations {
                 .references("sessions", onDelete: .setNull)
                 .indexed()
             table.check(sql: "ended_at >= started_at")
+        }
+    }
+
+    /// Screenshots kept (#26): `raw_captures` tracks each full-size image
+    /// file in the raw-capture folder so retention (#27) can delete it;
+    /// `captures` holds the thumbnail and OCR text. No full-text index yet.
+    private static func createCaptures(_ database: Database) throws {
+        try database.create(table: "raw_captures") { table in
+            table.autoIncrementedPrimaryKey("id")
+            table.column("captured_at", .datetime).notNull().indexed()
+            table.column("file_name", .text).notNull().unique()
+        }
+        try database.create(table: "captures") { table in
+            table.autoIncrementedPrimaryKey("id")
+            table.column("captured_at", .datetime).notNull().indexed()
+            table.column("app_bundle_id", .text).notNull()
+            table.column("ocr_text", .text).notNull()
+            table.column("thumbnail", .blob).notNull()
+            table.column("thumbnail_format", .text).notNull()
+            table.column("thumbnail_width", .integer).notNull()
+            table.column("thumbnail_height", .integer).notNull()
+            table.column("raw_capture_id", .integer)
+                .references("raw_captures", onDelete: .setNull)
+                .indexed()
         }
     }
 }

@@ -1,10 +1,15 @@
 import Foundation
 import GRDB
 
-/// Errors raised by `ActivityRepository` beyond SQLite's own.
+/// Errors raised by `ActivityRepository` and `CaptureRepository` beyond
+/// SQLite's own.
 public enum StorageError: Error, Equatable {
     /// No session has the given id.
     case sessionNotFound(Int64)
+    /// A capture just inserted could not be read back.
+    case captureNotFound(Int64)
+    /// A stored thumbnail is in a format this version cannot read.
+    case unknownThumbnailFormat(String)
 }
 
 /// Reads and writes recorded activity. Calls are synchronous and thread-safe;
@@ -107,7 +112,7 @@ struct GRDBActivityRepository: ActivityRepository {
         let deleted = try writer.write { database in
             try ActivityEvent.filter(Columns.endedAt < cutoff).deleteAll(database)
         }
-        try truncateWriteAheadLog()
+        try writer.truncateWriteAheadLog()
         return deleted
     }
 
@@ -115,7 +120,7 @@ struct GRDBActivityRepository: ActivityRepository {
         let deleted = try writer.write { database in
             try ActivitySession.filter(Columns.endedAt != nil && Columns.endedAt < cutoff).deleteAll(database)
         }
-        try truncateWriteAheadLog()
+        try writer.truncateWriteAheadLog()
         return deleted
     }
 
@@ -133,16 +138,18 @@ struct GRDBActivityRepository: ActivityRepository {
             try database.execute(sql: "DELETE FROM sessions WHERE ended_at IS NULL")
             return closed + database.changesCount
         }
-        if repaired > 0 { try truncateWriteAheadLog() }
+        if repaired > 0 { try writer.truncateWriteAheadLog() }
         return repaired
     }
+}
 
+extension DatabaseWriter {
     /// `secure_delete` zeroes deleted rows only in the main file; automatic
     /// (PASSIVE) checkpoints leave their copies in `-wal`. A TRUNCATE
     /// checkpoint copies the log back and empties it. The barrier waits for
     /// readers so the checkpoint is not blocked. No-op without a WAL.
-    private func truncateWriteAheadLog() throws {
-        try writer.barrierWriteWithoutTransaction { database in
+    func truncateWriteAheadLog() throws {
+        try barrierWriteWithoutTransaction { database in
             _ = try database.checkpoint(.truncate)
         }
     }
