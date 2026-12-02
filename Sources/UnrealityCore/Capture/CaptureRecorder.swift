@@ -2,7 +2,7 @@ import Foundation
 
 /// Why ``CaptureRecorder`` did not store a captured frame. Carries no
 /// captured data.
-public enum CaptureRecordDropReason: String, Sendable, Equatable, CaseIterable {
+public enum CaptureRecordDropReason: String, Error, Sendable, Equatable, CaseIterable {
     /// Capture was paused, resumed, stopped, or the blocklist changed while
     /// the frame was being read; OCR is not cancellable, so its result is
     /// thrown away instead.
