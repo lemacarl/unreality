@@ -271,6 +271,8 @@ Kept screenshots: a small thumbnail and the OCR text in the database, and option
 | `thumbnail_width`, `thumbnail_height` | INTEGER NOT NULL | pixels |
 | `raw_capture_id` | INTEGER NULL | FK `raw_captures(id)` ON DELETE SET NULL; indexed; `NULL` once the full-size image is deleted |
 
+**Recording** (`Capture/CaptureRecorder.swift`). `CaptureRecorder` (`@MainActor`) takes `ScreenCaptureController`'s outcomes (`receive(_:)`): for each `.captured` frame it runs `FrameTextRecognizer` and the `CaptureImageEncoder` (thumbnail at most `thumbnailMaxPixelSize` = 400 px on the longer side; full size if `keepsFullSize`) off the main actor, then, back on the main actor, drops the result if a pause, resume, `stop()` or blocklist change happened meanwhile (`superseded`), builds the `FilteredCapture` with the filter's current rules (`excludedApp` otherwise) and inserts it from a detached task. Each frame's outcome (`stored`, or `dropped` with a `CaptureRecordDropReason`) goes to the sink passed to `start(_:)`. `CaptureImageEncoder` (core, with `FakeCaptureImageEncoder`) is implemented by `ImageIOCaptureEncoder` (platform: Core Graphics redraw into sRGB for thumbnails, ImageIO JPEG, no properties written); it reads `CGImageBacked` images only, so `ScreenshotImage` needs that conformance (#110) before wiring.
+
 Thumbnails are kept in the database rather than as files, so `secure_delete`, the WAL truncation and deleting the database cover them with no second deletion path.
 
 ### Threading
