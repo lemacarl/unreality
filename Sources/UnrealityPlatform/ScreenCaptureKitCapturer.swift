@@ -3,9 +3,12 @@ import Foundation
 @preconcurrency import ScreenCaptureKit
 import UnrealityCore
 
-/// A screenshot as a `CGImage`, for OCR (#25) and thumbnails (#26).
-/// `CGImage` is immutable, so sharing it across threads is safe.
-public struct ScreenshotImage: CapturedImage, @unchecked Sendable {
+/// A screenshot as a `CGImage`, for OCR (#25), thumbnails (#26) and
+/// duplicate-frame luminance (#24). `CGImage` is immutable, so sharing it
+/// across threads is safe. Its description shows only its size: the image's
+/// colour space can name the display.
+public struct ScreenshotImage: CapturedImage, @unchecked Sendable, CustomStringConvertible,
+    CustomDebugStringConvertible, CustomReflectable {
     public let cgImage: CGImage
 
     public init(_ cgImage: CGImage) {
@@ -14,6 +17,10 @@ public struct ScreenshotImage: CapturedImage, @unchecked Sendable {
 
     public var pixelWidth: Int { cgImage.width }
     public var pixelHeight: Int { cgImage.height }
+
+    public var description: String { "ScreenshotImage(\(pixelWidth)x\(pixelHeight))" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
 }
 
 /// The real ``ScreenCapturer``: one still image of the main display through
