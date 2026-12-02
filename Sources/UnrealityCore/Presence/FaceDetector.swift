@@ -43,7 +43,7 @@ public struct PresenceSample: Sendable, Hashable {
     /// When the check started (the detector's clock when it was asked), not
     /// when the analysed frame arrived, which is at most a few seconds later.
     public let sampledAt: Date
-    /// Whether at least one face was detected in that frame.
+    /// Whether at least one face was detected in the analysed frame.
     public let isPresent: Bool
 
     public init(sampledAt: Date, isPresent: Bool) {
@@ -53,8 +53,8 @@ public struct PresenceSample: Sendable, Hashable {
 }
 
 /// Checks whether someone is in front of the Mac (#30). The real
-/// implementation (#31, AVFoundation and Vision in UnrealityPlatform) takes
-/// a single camera frame per call; ``FakeFaceDetector`` is the test double.
+/// implementation (#31, AVFoundation and Vision in UnrealityPlatform)
+/// analyses a single camera frame per call; ``FakeFaceDetector`` is the test double.
 /// When to check is the presence scheduler's job (#32).
 ///
 /// Contract:
@@ -76,7 +76,9 @@ public struct PresenceSample: Sendable, Hashable {
 ///   (face count, positions, sizes, confidences, landmarks, image
 ///   quality), never leaves the implementation: it is never returned,
 ///   written to disk, logged or sent anywhere, and is discarded as soon as
-///   detection finishes. The only output is a ``PresenceSample``.
+///   detection finishes. The only output is a ``PresenceSample``. The
+///   detector does not log a check's result either; errors are logged by
+///   domain and code only.
 /// - Errors carry no image data and nothing derived from the frame.
 /// - If the calling task is cancelled, the implementation should release
 ///   the camera promptly and throw ``FaceDetectionError/cameraUnavailable``.
@@ -89,8 +91,8 @@ public protocol FaceDetector: Sendable {
     /// asked, otherwise nothing). Explicit user action only.
     @discardableResult
     func requestPermission() async -> CameraPermission
-    /// Takes one camera frame, reports whether a face was in it, and
-    /// discards the frame.
+    /// Checks one camera frame (after warm-up frames are dropped), reports
+    /// whether a face was in it, and discards the frame.
     func detectPresence() async throws(FaceDetectionError) -> PresenceSample
 }
 
