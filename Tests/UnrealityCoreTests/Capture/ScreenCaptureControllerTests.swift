@@ -18,7 +18,8 @@ struct ScreenCaptureControllerTests {
 
     private func makeController(interval: Duration = .seconds(30)) -> ScreenCaptureController {
         ScreenCaptureController(
-            capturer: capturer, captureState: state, filter: filter, scheduler: time, interval: interval
+            capturer: capturer, captureState: state, filter: filter, gate: .unblocked, scheduler: time,
+            interval: interval
         )
     }
 
@@ -301,7 +302,7 @@ extension ScreenCaptureControllerTests {
     func staleTick() async {
         let scheduler = ManualScheduler()
         let controller = ScreenCaptureController(
-            capturer: capturer, captureState: state, filter: filter, scheduler: scheduler
+            capturer: capturer, captureState: state, filter: filter, gate: .unblocked, scheduler: scheduler
         )
         let log = start(controller)
         controller.receive(sample())
