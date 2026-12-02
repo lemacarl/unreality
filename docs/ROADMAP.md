@@ -4,7 +4,7 @@
 |---|---|---|
 | M1 | App skeleton, menu bar, settings, CI | Core features and review follow-up chores (#54, #60, #61, #62) merged; open: bug #66 and the manual test session |
 | M2 | Activity tracking + SQLite + timeline | In progress: storage, activity source, browser URLs, privacy filter, aggregation, timeline and idle detection done; open: wiring capture into the app (#78, #96) |
-| M3 | Screen capture + OCR + retention | In progress: capture controller (#23) and on-device OCR (#25) done; ScreenCaptureKit capturer in review (#103); next: capture store (#26) |
+| M3 | Screen capture + OCR + retention | In progress: screen capture (#23: controller #102, ScreenCaptureKit capturer #103) and on-device OCR (#25) done; next: capture store (#26) |
 | M4 | Webcam presence verification | Not started |
 | M5 | AI summaries (hourly, daily, by project) | Not started |
 | M6 | Privacy controls, onboarding, permissions UX | Not started |

@@ -77,3 +77,12 @@
 **Waiting on the owner:** the offline/firewall and accuracy spot-check in CONTRIBUTING ("OCR on device", `needs-manual-test` on #25).
 
 **Follow-ups filed:** #109 (redact secrets and URL queries in OCR text), #110 (`ScreenshotImage: CGImageBacked`, needed before capture wiring); #26 carry-forwards commented on #26.
+
+## 2026-12-02 — Screen capture foundation (#23)
+**Merged:** #102 (core) and #103 (platform), both squash, each after independent code, functional and privacy/security reviews (#102 two rounds, #103 one round plus fixes). `ScreenCapturer` protocol, `CaptureExclusion` (blocklisted apps, Unreality itself and apps without a bundle ID always left out; redacted description), `CapturedFrame` and `FakeScreenCapturer`; `ScreenCaptureController` captures every 30 s only while running, permitted and a tracked sample that still passes the current rules is frontmost, re-filters at each tick, discards frames when a signal, pause, stop or blocklist change arrives mid-capture, ignores stale timer ticks, and reports `.captured(frame, during: sample)` or a data-free skip reason. `ScreenCaptureKitCapturer` checks the permission before touching ScreenCaptureKit, latches a refusal (stale grants), and draws only an include-list of on-screen windows of allowed apps on the main display (no owner-less windows, no own process, no wallpaper, no cursor). Not wired into the app yet.
+
+**What review caught:** a known browser whose site could not be checked (incognito windows, Firefox, missing Automation or Accessibility, failed reads) would have been screenshotted even when on an excluded site; it now fails closed (`uncheckedSite`). PRIVACY.md overstated site exclusion (tab strip, other windows, PiP, notifications drawn by other processes, Safari private windows) and the no-prompt claim; a site added to the blocklist while frontmost kept being captured; the capturer fell back to a non-main display; a stale grant could make ScreenCaptureKit be asked every tick. CI caught SwiftLint `type_body_length` and `file_length` on the controller tests.
+
+**Waiting on the owner:** the screen capture manual check in CONTRIBUTING ("Screen capture and Screen Recording (#23)", `needs-manual-test` on #23 and #103).
+
+**Follow-ups filed:** #108 (capture timeout, Accessibility loss and wiring order before capture wiring, one shared capturer instance, own-window and revoke checks with the app's grant, multi-display, web apps behind other windows, Timeline window restoration from the #23 comment).
