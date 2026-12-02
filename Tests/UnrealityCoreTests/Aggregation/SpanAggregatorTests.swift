@@ -124,6 +124,27 @@ struct SpanAggregatorTests {
         ], endingAt: 10) == ["+s 0", "app com.a \"doc\" 0-10", "-s 10"])
     }
 
+    @Test("browser readings: a different unreadable reason continues the span; a different URL splits it")
+    func browserReadings() {
+        func browser(_ reading: BrowserURLReading?, at seconds: TimeInterval) -> SpanAggregator.Input {
+            .sample(ActivitySample(
+                timestamp: Fixture.time(seconds), trigger: .titleChanged,
+                app: FrontmostApp(bundleID: "com.apple.Safari", name: nil, processID: 1), windowTitle: nil,
+                browserURL: reading
+            ))
+        }
+        #expect(Fixture.run([
+            browser(.unreadable(.windowMismatch), at: 0), browser(.unreadable(.privateWindow), at: 5),
+            browser(.unreadable(.failed), at: 6), browser(.unreadable(.automationDenied), at: 7)
+        ], endingAt: 10) == ["+s 0", "app com.apple.Safari 0-10", "-s 10"])
+        #expect(Fixture.run([
+            browser(.url("https://a.example/"), at: 0), browser(.unreadable(.privateWindow), at: 5),
+            browser(.url("https://b.example/"), at: 7)
+        ], endingAt: 10) == [
+            "+s 0", "app com.apple.Safari 0-5", "app com.apple.Safari 5-7", "app com.apple.Safari 7-10", "-s 10"
+        ])
+    }
+
     @Test("idle placeholders: idle ends the session; the frontmost app resumes in a new one")
     func idle() {
         let inputs = [
