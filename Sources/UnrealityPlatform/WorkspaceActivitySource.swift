@@ -43,7 +43,7 @@ public final class WorkspaceActivitySource: ActivitySource {
         var unresponsive = false
     }
 
-    private static let ownProcessID = ProcessInfo.processInfo.processIdentifier
+    nonisolated private static let ownProcessID = ProcessInfo.processInfo.processIdentifier
 
     /// Delays before each retry of registering the observer after the app
     /// did not answer in time. Each attempt costs at most one messaging
