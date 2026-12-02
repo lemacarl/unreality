@@ -11,10 +11,10 @@ struct FaceDetectorTests {
     @Test("a presence sample holds only a time and a yes/no flag")
     func sampleHoldsNoImageData() {
         let sample = PresenceSample(sampledAt: Self.start, isPresent: true)
-        let children = Mirror(reflecting: sample).children.map { ($0.label, type(of: $0.value)) }
-        #expect(children.map(\.0) == ["sampledAt", "isPresent"])
-        #expect(children[0].1 == Date.self)
-        #expect(children[1].1 == Bool.self)
+        let children = Mirror(reflecting: sample).children
+        #expect(children.map(\.label) == ["sampledAt", "isPresent"])
+        let types = children.map { ObjectIdentifier(type(of: $0.value)) }
+        #expect(types == [ObjectIdentifier(Date.self), ObjectIdentifier(Bool.self)])
         #expect(!(sample as Any is any CapturedImage))
     }
 
@@ -35,8 +35,9 @@ struct FaceDetectorTests {
             .permissionDenied, .noCamera, .cameraUnavailable, .failed(domain: "AVFoundationErrorDomain", code: -11_814)
         ]
         for error in errors {
-            let types = Self.payloadTypes(of: error)
-            #expect(types.allSatisfy { $0 == String.self || $0 == Int.self })
+            let allowed: Set = [ObjectIdentifier(String.self), ObjectIdentifier(Int.self)]
+            let types = Self.payloadTypes(of: error).map(ObjectIdentifier.init)
+            #expect(types.allSatisfy(allowed.contains))
             #expect(types.count <= 2)
         }
         #expect(Mirror(reflecting: FaceDetectionError.noCamera).children.isEmpty)
