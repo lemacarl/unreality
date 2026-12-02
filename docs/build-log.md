@@ -142,3 +142,11 @@
 **Waiting on the owner:** the "Camera presence check (#31)" manual check in CONTRIBUTING (`needs-manual-test` on #131; checklist on #105).
 
 **Follow-ups filed:** #132 (Continuity Camera discovery key, probe state-machine tests including proof that a cancelled probe opens no camera, long-lived discovery session, choosing a camera).
+
+## 2026-12-02 — Presence in the timeline (#33)
+**Merged:** #141 (squash, after independent code, functional and privacy/security reviews, three rounds). Migration `v3_presence` adds `presence_samples` (time and yes/no flag only). `PresenceRepository` and `PresenceRecorder` (the scheduler's sink) store only successful checks, in order on a serial queue; failed or skipped checks store nothing, and nothing is logged. `RetentionJob` takes the presence repository (no default) and deletes samples after the content window. The timeline reads samples in the same snapshot and shows one marker per check inside its session (at most 16), with a count and a note that a face may not be the user's, does not show they were working, and that time between checks is unknown. PRIVACY.md completes the Camera presence section. Not wired into the app yet (#108).
+
+**What review caught:** hollow markers said "no one in view", claiming absence where the check only found no face (now "no face detected"); the optional retention argument let wiring silently skip presence purges; write order relied on task start order; the wiring and delete-all carry-forwards would have been lost when #33 closed (now on #108, #43 and #130).
+
+**Follow-ups filed:** carry-forward comments on #108 (wiring), #43 (delete-all order, export) and #130 (retention alignment).
+
