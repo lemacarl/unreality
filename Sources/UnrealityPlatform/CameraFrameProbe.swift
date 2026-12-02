@@ -52,8 +52,10 @@ final class CameraFrameProbe: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             continuation.resume(returning: early)
             return
         }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) { [self] in
-            finish(.failure(.cameraUnavailable))
+        // A timeout that fires while `startRunning()` is still blocking the
+        // session queue releases the camera as soon as it returns.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) { [weak self] in
+            self?.finish(.failure(.cameraUnavailable))
         }
         sessionQueue.async { [self] in open() }
     }
@@ -71,6 +73,8 @@ final class CameraFrameProbe: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             let input = try AVCaptureDeviceInput(device: device)
             let output = AVCaptureVideoDataOutput()
             output.alwaysDiscardsLateVideoFrames = true
+            // The same pixel format on every Mac.
+            output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             output.setSampleBufferDelegate(self, queue: frameQueue)
             session.beginConfiguration()
             guard session.canAddInput(input), session.canAddOutput(output) else {
@@ -99,11 +103,15 @@ final class CameraFrameProbe: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     func captureOutput(
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
     ) {
-        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let analyse: Bool = lock.withLock {
+        // Warm-up frames are counted and dropped before their image is touched.
+        let pastWarmUp: Bool = lock.withLock {
             guard answer == nil, !analysing else { return false }
             framesSeen += 1
-            guard framesSeen > warmUpFrames else { return false }
+            return framesSeen > warmUpFrames
+        }
+        guard pastWarmUp, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let analyse: Bool = lock.withLock {
+            guard answer == nil, !analysing else { return false }
             analysing = true
             return true
         }
@@ -123,6 +131,9 @@ final class CameraFrameProbe: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         guard first else { return }
         sessionQueue.async { [self] in
             session.stopRunning()
+            for case let output as AVCaptureVideoDataOutput in session.outputs {
+                output.setSampleBufferDelegate(nil, queue: nil)
+            }
             session.inputs.forEach(session.removeInput)
             session.outputs.forEach(session.removeOutput)
             let (observer, waiting) = lock.withLock {

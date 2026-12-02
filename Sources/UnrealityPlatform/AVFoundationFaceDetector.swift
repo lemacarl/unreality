@@ -10,7 +10,8 @@ import Vision
 /// - Permission is read with `AVCaptureDevice.authorizationStatus(for:)`,
 ///   which never prompts; only ``requestPermission()`` calls
 ///   `requestAccess(for:)`. ``detectPresence()`` checks the permission
-///   before any capture object exists (creating a device input while the
+///   before the probe and its capture session exist, and the probe checks
+///   it again before creating the device input (creating one while the
 ///   status is `notDetermined` would show the prompt).
 /// - Camera: the built-in camera only (`builtInWideAngleCamera`, never a
 ///   Continuity Camera iPhone, an external webcam or a virtual camera, which
@@ -18,9 +19,10 @@ import Vision
 /// - Each check opens the camera, drops ``defaultWarmUpFrames`` frames
 ///   unread while exposure settles, runs Vision on the next frame only and
 ///   releases the camera before returning. It gives up after
-///   ``defaultTimeout`` seconds (`cameraUnavailable`). Cancelling the
-///   calling task releases the camera as soon as AVFoundation lets go; a
-///   task already cancelled never opens it.
+///   ``defaultTimeout`` seconds (`cameraUnavailable`), or as soon as
+///   AVFoundation finishes starting the camera if that takes longer.
+///   Cancelling the calling task releases the camera the same way; a task
+///   already cancelled never opens it.
 /// - One check at a time, process-wide: an overlapping call throws
 ///   `cameraUnavailable` without opening the camera.
 /// - The frame stays inside the capture callback: only the yes/no answer
@@ -99,12 +101,17 @@ public struct AVFoundationFaceDetector: FaceDetector {
         }
     }
 
+    /// `AVErrorApplicationIsNotAuthorizedToUseDevice` (macOS): access was
+    /// revoked after the permission check.
+    static let notAuthorizedCode = -11_852
+
     /// Maps an AVFoundation or Vision error to its domain and code only (no
     /// localised text).
     static func map(_ error: any Error) -> FaceDetectionError {
         let nsError = error as NSError
         if nsError.domain == AVFoundationErrorDomain {
             switch nsError.code {
+            case notAuthorizedCode: return .permissionDenied
             case AVError.Code.deviceNotConnected.rawValue: return .noCamera
             case AVError.Code.deviceInUseByAnotherApplication.rawValue: return .cameraUnavailable
             default: break
@@ -149,7 +156,9 @@ final class CheckExclusivity: @unchecked Sendable {
 /// The real ``CameraUsageSource`` (#31): whether **any** camera (built-in,
 /// external, Continuity or Desk View) is in use by another app, read from
 /// `AVCaptureDevice.isInUseByAnotherApplication`. It never opens a camera
-/// and never prompts.
+/// and never prompts. AVFoundation reports a plain Bool per device with no
+/// "unknown" state, so there is no cannot-tell case to fail closed on; a
+/// camera macOS does not list (none connected) cannot be in use.
 public struct AVFoundationCameraUsageSource: CameraUsageSource {
     private let readings: @Sendable () -> [Bool]
 

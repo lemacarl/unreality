@@ -153,6 +153,8 @@ struct AVFoundationFaceDetectorTests {
             domain: AVFoundationErrorDomain, code: AVError.Code.deviceInUseByAnotherApplication.rawValue
         )
         #expect(AVFoundationFaceDetector.map(busy) == .cameraUnavailable)
+        let revoked = NSError(domain: AVFoundationErrorDomain, code: AVFoundationFaceDetector.notAuthorizedCode)
+        #expect(AVFoundationFaceDetector.map(revoked) == .permissionDenied)
         let other = NSError(domain: "VNErrorDomain", code: 9, userInfo: [NSLocalizedDescriptionKey: "details"])
         #expect(AVFoundationFaceDetector.map(other) == .failed(domain: "VNErrorDomain", code: 9))
     }
@@ -189,27 +191,33 @@ struct AVFoundationFaceDetectorTests {
 
 /// Manual check (CONTRIBUTING.md, "Manual checks"): opens the real camera
 /// once. `UNREALITY_CAMERA_TESTS=1` never prompts; `=prompt` asks for camera
-/// access first. Prints the permission, the outcome and the duration only.
+/// access first. Prints the permission, the outcomes and the durations only.
 @Suite(
     "AVFoundationFaceDetector integration (manual, UNREALITY_CAMERA_TESTS=1 or =prompt)",
     .enabled(if: ["1", "prompt"].contains(ProcessInfo.processInfo.environment["UNREALITY_CAMERA_TESTS"]))
 )
 struct AVFoundationFaceDetectorIntegrationTests {
-    @Test("checks one frame from the built-in camera, or reports why not")
-    func check() async {
+    @Test("checks two frames from the built-in camera, 5 s apart, or reports why not")
+    func check() async throws {
         let detector = AVFoundationFaceDetector()
         if ProcessInfo.processInfo.environment["UNREALITY_CAMERA_TESTS"] == "prompt" {
             await detector.requestPermission()
         }
         print("permission: \(detector.permission().rawValue)")
         print("camera in use by another app: \(AVFoundationCameraUsageSource().isCameraInUseByAnotherApplication())")
-        let start = Date()
-        do {
-            let sample = try await detector.detectPresence()
-            print("face in view: \(sample.isPresent)")
-        } catch {
-            print("no sample: \(error)")
+        // The pauses keep the process (and so any camera it held) alive, so
+        // the light going off shows the detector released the camera.
+        for run in 1...2 {
+            let start = Date()
+            do {
+                let sample = try await detector.detectPresence()
+                print("check \(run): face in view: \(sample.isPresent)")
+            } catch {
+                print("check \(run): no sample: \(error)")
+            }
+            print("check \(run) took \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
+            print("check \(run) done; the camera light should be off for the next 5 s")
+            try await Task.sleep(for: .seconds(5))
         }
-        print("check took \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
     }
 }
