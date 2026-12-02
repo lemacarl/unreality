@@ -21,6 +21,7 @@ struct PauseHotkeyTests {
         #expect(store.state == .paused)
         registrar.press(.defaultPause)
         #expect(store.state == .running)
+        withExtendedLifetime(controller) {}
     }
 
     @Test("a hotkey overridden in code is the one registered")
@@ -77,5 +78,19 @@ struct PauseHotkeyTests {
         let controller = PauseHotkeyController(store: CaptureStateStore(), registrar: registrar)
         #expect(throws: HotkeyError.unavailable(.defaultPause, status: -9_878)) { try controller.activate() }
         #expect(!controller.isActive)
+    }
+
+    @Test("a failed re-registration loses the old binding, as the real registrar does")
+    func failedReregistrationLosesBinding() throws {
+        let registrar = FakeHotkeyRegistrar()
+        let store = CaptureStateStore()
+        try registrar.register(.defaultPause) { store.toggle() }
+        registrar.failure = .unavailable(.defaultPause, status: -9_878)
+        #expect(throws: HotkeyError.unavailable(.defaultPause, status: -9_878)) {
+            try registrar.register(.defaultPause) {}
+        }
+        #expect(registrar.registered.isEmpty)
+        #expect(!registrar.press(.defaultPause))
+        #expect(store.state == .running)
     }
 }
