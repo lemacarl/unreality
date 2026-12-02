@@ -185,21 +185,16 @@ struct WorkspaceActivitySourceIntegrationTests {
         // Renaming the focused window's folder changes its title in place:
         // the window-level kAXTitleChangedNotification path.
         let beforeRename = finderTitleChanges()
-        let renamed = folders[1].deletingLastPathComponent()
-            .appendingPathComponent(folders[1].lastPathComponent + "-renamed", isDirectory: true)
-        try FileManager.default.moveItem(at: folders[1], to: renamed)
-        folders[1] = renamed
+        folders[1] = try rename(folders[1])
         try await wait(seconds: 5) { trusted && finderTitleChanges() > beforeRename }
         let renameChanges = finderTitleChanges() - beforeRename
 
         let titledFinder = finderSamples().filter { $0.windowTitle != nil }.count
         let titleChanges = samples.filter { $0.trigger == .titleChanged }.count
         // Counts only, never title text (it can be sensitive).
-        print("""
-            Accessibility trusted: \(trusted); samples: \(samples.count); \
-            Finder samples with a title: \(titledFinder); Finder title changes: \(finderTitleChanges()); \
-            Finder title changes after rename: \(renameChanges); all title changes: \(titleChanges)
-            """)
+        print("Accessibility trusted: \(trusted); samples: \(samples.count); Finder samples with a title: "
+            + "\(titledFinder); Finder title changes: \(finderTitleChanges()); Finder title changes after rename: "
+            + "\(renameChanges); all title changes: \(titleChanges)")
         #expect(finderActivated())
         #expect(policyAsked)
         if trusted {
@@ -218,6 +213,14 @@ struct WorkspaceActivitySourceIntegrationTests {
             .appendingPathComponent("unreality-ax-test-\(UUID().uuidString)-\(suffix)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         return url
+    }
+
+    /// Renames `folder` in place (neutral suffix) and returns its new URL.
+    private func rename(_ folder: URL) throws -> URL {
+        let renamed = folder.deletingLastPathComponent()
+            .appendingPathComponent(folder.lastPathComponent + "-renamed", isDirectory: true)
+        try FileManager.default.moveItem(at: folder, to: renamed)
+        return renamed
     }
 
     /// Waits until `condition` holds or the deadline `seconds` from now
