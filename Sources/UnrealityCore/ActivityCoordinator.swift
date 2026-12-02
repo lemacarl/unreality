@@ -60,6 +60,10 @@ public final class ActivityCoordinator {
     /// decided against this, not the published state, which the source's own
     /// title-policy checks update in between (#108).
     @ObservationIgnored private var sourceStartedTrusted = false
+    /// Whether trust was seen missing since the source last started: a revoke
+    /// and re-grant between two re-checks still restarts the source, whose
+    /// title tracking stopped at the loss (#108).
+    @ObservationIgnored private var lossSeenSinceSourceStart = false
 
     private static let ownProcessID = ProcessInfo.processInfo.processIdentifier
 
@@ -129,7 +133,9 @@ public final class ActivityCoordinator {
     /// browser in front stops being screenshotted at once (#108).
     public func refreshAccessibilityTrust() {
         updateTrust()
-        if (accessibilityTrust == .trusted) != sourceStartedTrusted, isActive, !captureState.isPaused {
+        let trustedNow = accessibilityTrust == .trusted
+        let changed = trustedNow != sourceStartedTrusted || (sourceStartedTrusted && lossSeenSinceSourceStart)
+        if changed, isActive, !captureState.isPaused {
             startSource()
         }
     }
@@ -137,6 +143,7 @@ public final class ActivityCoordinator {
     /// Updates the published state only; safe to call from source callbacks.
     private func updateTrust() {
         let state = trust.currentState()
+        if state != .trusted { lossSeenSinceSourceStart = true }
         if state != accessibilityTrust { accessibilityTrust = state }
     }
 
@@ -153,6 +160,7 @@ public final class ActivityCoordinator {
     private func startSource() {
         updateTrust()
         sourceStartedTrusted = accessibilityTrust == .trusted
+        lossSeenSinceSourceStart = false
         source.start(
             windowTitlePolicy: { [weak self] app in self?.mayReadTitle(of: app) ?? false },
             handler: { [weak self] sample in self?.receive(sample) }

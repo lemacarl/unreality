@@ -102,6 +102,20 @@ struct AccessibilityLossTests {
         #expect(recorder.titles == ["Downloads", nil])
     }
 
+    @Test("a revoke and re-grant between re-checks still restarts the source")
+    func lossAndRegrant() {
+        let harness = Harness()
+        let recorder = Recorder()
+        harness.coordinator.start(recorder.record)
+        harness.trust.state = .notTrusted
+        harness.source.setTitle("Bank") // the real source stops tracking titles here
+        harness.trust.state = .trusted
+        harness.coordinator.refreshAccessibilityTrust()
+        #expect(harness.source.startCount == 2)
+        harness.coordinator.refreshAccessibilityTrust()
+        #expect(harness.source.startCount == 2, "no restart without a change")
+    }
+
     @Test("an excluded browser's title change without trust ends tracked activity with a boundary")
     func excludedBrowserWithoutTrust() {
         let source = UnrulySource()
@@ -128,7 +142,7 @@ private final class ReasonLog {
     var entries: [String] = []
 }
 
-extension StubFilter {
+private extension StubFilter {
     static func dropping(_ app: FrontmostApp) -> StubFilter {
         let filter = StubFilter()
         filter.dropped = [app.bundleID ?? ""]
