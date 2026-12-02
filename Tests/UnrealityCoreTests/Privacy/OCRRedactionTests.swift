@@ -14,7 +14,10 @@ struct OCRRedactionTests {
         ("https://user:pw@example.com/a", "https://example.com/a"),
         ("www.example.com/search?q=diagnosis", "www.example.com/search"),
         ("example.org/reset?key=12345", "example.org/reset"),
-        ("https://example.com/page#section", "https://example.com/page")
+        ("https://example.com/page#section", "https://example.com/page"),
+        ("https://example.com/app;jsessionid=ABC123", "https://example.com/app"),
+        ("https://user:p@ss@example.com/a", "https://example.com/a"),
+        ("example.com:8443/login?next=1", "example.com:8443/login")
     ])
     func urls(_ input: String, _ expected: String) {
         #expect(redact(input) == expected)
@@ -51,7 +54,11 @@ struct OCRRedactionTests {
         ("Your verification code is 482913", "Your verification code is [code]"),
         ("Enter code 482 913 to sign in", "Enter code [code] to sign in"),
         ("OTP: 9051", "OTP: [code]"),
-        ("Your 2FA passcode: 12345678", "Your 2FA passcode: [code]")
+        ("Your 2FA passcode: 12345678", "Your 2FA passcode: [code]"),
+        ("Your verification code is 482913.", "Your verification code is [code]."),
+        ("code: 482913, valid for 10 minutes", "code: [code], valid for 10 minutes"),
+        ("G-482913 is your verification code.", "G-[code] is your verification code."),
+        ("PIN 1234.", "PIN [code].")
     ])
     func codes(_ input: String, _ expected: String) {
         #expect(redact(input) == expected)
@@ -80,6 +87,21 @@ struct OCRRedactionTests {
         }
         #expect(redact("Authorization: Bearer " + String(repeating: "t0k", count: 8)) == "Authorization: [secret]")
         #expect(redact("-----BEGIN RSA PRIVATE KEY-----") == "[secret]")
+    }
+
+    @Test("host-only URL redaction drops paths too, like stored URLs")
+    func hostOnly() {
+        let line = "Open https://example.com/reset/abc123?x=1 or www.example.org/invite/xyz"
+        #expect(OCRRedaction.redact(line: line, urls: .hostOnly)
+            == "Open https://example.com/ or www.example.org/")
+    }
+
+    @Test("PEM key bodies and over-long lines are not kept")
+    func pemAndLongLines() {
+        #expect(redact(String(repeating: "MIIEvQIBADANBgkqhkiG9w0B", count: 3)) == "[secret]")
+        #expect(redact(String(repeating: "a", count: OCRRedaction.maxLineLength + 1)) == "[long line]")
+        let longest = String(repeating: "word ", count: OCRRedaction.maxLineLength / 5)
+        #expect(redact(longest) == longest)
     }
 
     @Test("password and token assignments keep the name and drop the value")

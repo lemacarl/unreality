@@ -75,7 +75,8 @@ extension PrivacyRules {
               let bundleID = text.bundleID?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         return FilteredCapture(
             capturedAt: text.capturedAt, appBundleID: bundleID,
-            text: OCRRedaction.redact(lines: text.lines.map(\.text)).joined(separator: "\n"), thumbnail: thumbnail,
+            text: OCRRedaction.redact(lines: text.lines.map(\.text), urls: urlRedaction).joined(separator: "\n"),
+            thumbnail: thumbnail,
             fullSize: fullSize
         )
     }

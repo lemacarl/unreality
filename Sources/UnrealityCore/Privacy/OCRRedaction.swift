@@ -5,9 +5,12 @@ import Foundation
 /// `Sendable`, deterministic; works line by line, as OCR reports text.
 ///
 /// What it catches (see docs/PRIVACY.md, "OCR text"):
-/// - URLs: query strings and fragments are removed, and user names and
-///   passwords before `@`, matching the URL redaction of stored URLs. Applies
-///   to `scheme://…`, `www.…` and bare `host.tld/path?…` forms.
+/// - URLs: query strings, fragments, `;` path parameters and user names and
+///   passwords before `@` are removed, and with ``URLRedaction/hostOnly`` the
+///   path of `scheme://` and `www.` URLs too, like stored URLs. Applies to
+///   `scheme://…`, `www.…` and bare `host.tld/path?…` forms.
+/// - Lines longer than ``maxLineLength`` are replaced whole by `[long line]`
+///   (fail closed; also bounds the pattern work per line).
 /// - Card numbers: 13 to 19 digits, optionally grouped by single spaces or
 ///   dashes, that pass the Luhn check, become `[card]`.
 /// - One-time codes: 4 to 8 digit numbers (also `123 456` / `123-456`) on a
@@ -15,8 +18,8 @@ import Foundation
 ///   become `[code]`.
 /// - Well-known API key and token formats (AWS, GitHub, Slack, Stripe,
 ///   Anthropic/OpenAI-style `sk-`, Google API keys, JWTs, `Bearer` tokens,
-///   PEM private key headers) and `password:`/`token=`-style assignments
-///   become `[secret]`.
+///   PEM private key headers and base64 body lines of 60+ characters) and
+///   `password:`/`token=`-style assignments become `[secret]`.
 ///
 /// It is a heuristic: secrets in other formats, split across lines, or
 /// misread by OCR are not caught.
@@ -24,19 +27,27 @@ public enum OCRRedaction {
     public static let card = "[card]"
     public static let code = "[code]"
     public static let secret = "[secret]"
+    public static let longLine = "[long line]"
+    /// Longer OCR lines (in UTF-16 units) are not kept.
+    public static let maxLineLength = 1_000
 
     /// Each line redacted.
-    public static func redact(lines: [String]) -> [String] {
-        lines.map(redact(line:))
+    public static func redact(lines: [String], urls: URLRedaction = .keepPath) -> [String] {
+        lines.map { redact(line: $0, urls: urls) }
     }
 
     /// One line with every rule applied.
-    public static func redact(line: String) -> String {
+    public static func redact(line: String, urls: URLRedaction = .keepPath) -> String {
+        guard line.utf16.count <= maxLineLength else { return longLine }
         var text = line
         // URLs first, so a `?token=…` query goes with the query.
         text = replace(Patterns.urlCredentials, in: text) { match in match[1] }
         text = replace(Patterns.urlQuery, in: text) { match in match[1] }
         text = replace(Patterns.bareURLQuery, in: text) { match in match[1] }
+        if urls == .hostOnly {
+            text = replace(Patterns.urlPath, in: text) { match in match[1] + "/" }
+        }
+        text = replace(Patterns.pemBody, in: text) { _ in secret }
         text = replace(Patterns.privateKey, in: text) { _ in secret }
         text = replace(Patterns.assignment, in: text) { match in "\(match[1]): \(secret)" }
         for pattern in Patterns.tokens {
@@ -110,16 +121,23 @@ private enum Patterns {
         #"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"#,
         #"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{16,}"#
     ].map(regex)
-    nonisolated(unsafe) static let urlCredentials = regex(#"(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/@]+@"#)
-    nonisolated(unsafe) static let urlQuery = regex(#"(?i)(\b(?:[a-z][a-z0-9+.-]*://|www\.)[^\s?#]*)[?#]\S*"#)
+    nonisolated(unsafe) static let urlCredentials = regex(#"(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/]*@"#)
+    nonisolated(unsafe) static let urlQuery = regex(#"(?i)(\b(?:[a-z][a-z0-9+.-]*://|www\.)[^\s?#;]*)[?#;]\S*"#)
     nonisolated(unsafe) static let bareURLQuery = regex(
-        #"(?i)(\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/[^\s?#]*)[?#]\S*"#
+        #"(?i)((?<![\w.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?/[^\s?#;]*)[?#;]\S*"#
     )
+    /// `scheme://host[:port]` or `www.host`, then the path to drop.
+    nonisolated(unsafe) static let urlPath = regex(#"(?i)(\b(?:[a-z][a-z0-9+.-]*://|www\.)[^\s/]+)/\S*"#)
+    nonisolated(unsafe) static let pemBody = regex(#"^[A-Za-z0-9+/]{60,}={0,2}$"#)
     nonisolated(unsafe) static let cardNumber = regex(#"(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])"#)
     nonisolated(unsafe) static let codeKeyword = regex(
         #"(?i)\b(?:code|codes|verification|verify|otp|passcode|pin|2fa|one[- ]time|security code)\b"#
     )
-    nonisolated(unsafe) static let codeNumber = regex(#"(?<![\d.,:/-])(?:\d{3}[ -]\d{3}|\d{4,8})(?![\d.,:/-])"#)
+    /// Not part of a longer number, decimal, time or version; sentence
+    /// punctuation after it, and a letter prefix such as `G-`, are fine.
+    nonisolated(unsafe) static let codeNumber = regex(
+        #"(?<!\d)(?<!\d[.,:/-])(?:\d{3}[ -]\d{3}|\d{4,8})(?!\d|[.,:/-]\d)"#
+    )
 
     private static func regex(_ pattern: String) -> NSRegularExpression {
         do {
