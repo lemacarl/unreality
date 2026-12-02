@@ -50,8 +50,9 @@ public protocol ActivityRepository: Sendable {
     func sessions(overlapping interval: DateInterval) throws -> [ActivitySession]
 
     /// Sessions and events (without titles or URLs) overlapping `interval`,
-    /// for the timeline. The default makes two reads; the GRDB repository
-    /// reads both in one transaction.
+    /// and the presence samples taken in it, for the timeline. The default
+    /// makes two reads and returns no presence; the GRDB repository reads
+    /// all three in one transaction.
     func timelineRecords(overlapping interval: DateInterval) throws -> TimelineRecords
 
     /// Retention hook: deletes events whose end is strictly before `cutoff`

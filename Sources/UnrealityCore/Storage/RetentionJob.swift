@@ -8,6 +8,8 @@ public enum RetentionStep: String, Sendable, CaseIterable {
     case captures
     /// Capture files left untracked by a crash.
     case untrackedFiles
+    /// Presence samples older than the content window (#33).
+    case presence
     /// Truncating the write-ahead log after the deletes.
     case wipe
 }
@@ -18,6 +20,7 @@ public struct RetentionReport: Sendable {
     public var rawCapturesDeleted = 0
     public var capturesDeleted = 0
     public var untrackedFilesDeleted = 0
+    public var presenceSamplesDeleted = 0
     /// Steps that threw, with their error. The other steps still ran. A
     /// step that threw counts 0 here even if some of its deletes committed.
     public var failures: [(step: RetentionStep, error: any Error)] = []
@@ -29,12 +32,13 @@ public struct RetentionReport: Sendable {
 
 /// Deletes expired captures (#27): full-size screenshot files after the
 /// raw-capture window (``AppSettings/rawCaptureRetentionHours``, default 24
-/// hours) and thumbnails with their OCR text after the content window
-/// (``AppSettings/contentRetentionDays``, default 30 days). Both windows are
-/// read at the start of every run, so a changed setting applies on the next
-/// run; a stored value outside the setting's range is clamped, so the raw
-/// window is never over 24 hours. Every run also deletes untracked capture files and ends by
-/// truncating the write-ahead log, retrying one that failed before.
+/// hours), and thumbnails with their OCR text and presence samples (#33)
+/// after the content window (``AppSettings/contentRetentionDays``, default
+/// 30 days). Both windows are read at the start of every run, so a changed
+/// setting applies on the next run; a stored value outside the setting's
+/// range is clamped, so the raw window is never over 24 hours. Every run
+/// also deletes untracked capture files and ends by truncating the
+/// write-ahead log, retrying one that failed before.
 ///
 /// ``start()`` runs immediately (the launch check) and then every
 /// ``interval``. Runs are serialised and synchronous on the scheduler's
@@ -47,6 +51,7 @@ public final class RetentionJob: @unchecked Sendable {
     public static let interval: Duration = .seconds(15 * 60)
 
     private let captures: any CaptureRepository
+    private let presence: (any PresenceRepository)?
     private let settings: any SettingsStore
     private let clock: any WallClock
     private let scheduler: any Scheduler
@@ -58,6 +63,8 @@ public final class RetentionJob: @unchecked Sendable {
 
     public init(
         captures: any CaptureRepository,
+        // Required so wiring decides: without it presence is never purged.
+        presence: (any PresenceRepository)?,
         settings: any SettingsStore,
         clock: any WallClock,
         scheduler: any Scheduler,
@@ -66,6 +73,7 @@ public final class RetentionJob: @unchecked Sendable {
         onReport: @escaping @Sendable (RetentionReport) -> Void = { _ in }
     ) {
         self.captures = captures
+        self.presence = presence
         self.settings = settings
         self.clock = clock
         self.scheduler = scheduler
@@ -120,6 +128,11 @@ public final class RetentionJob: @unchecked Sendable {
                 try captures.deleteCaptures(capturedBefore: contentCutoff)
             } ?? 0
             report.untrackedFilesDeleted = attempt(.untrackedFiles) { try captures.removeUntrackedRawFiles() } ?? 0
+            if let presence {
+                report.presenceSamplesDeleted = attempt(.presence) {
+                    try presence.deleteSamples(sampledBefore: contentCutoff)
+                } ?? 0
+            }
             _ = attempt(.wipe) { try captures.finishPendingWipe() }
             report.failures = failures
             return report

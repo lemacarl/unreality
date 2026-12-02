@@ -37,20 +37,29 @@ public struct TimelineSession: Sendable, Equatable {
     public let isOpen: Bool
     /// Time per app within `interval`, longest first.
     public let apps: [TimelineAppUsage]
+    /// Presence checks taken within `interval` (#33), oldest first. A face
+    /// in view is not necessarily the user's, and time without a check is
+    /// unknown, not absent.
+    public let presence: [PresenceSample]
 
     public init(
         interval: DateInterval,
         continuesFromPreviousDay: Bool,
         continuesToNextDay: Bool,
         isOpen: Bool,
-        apps: [TimelineAppUsage]
+        apps: [TimelineAppUsage],
+        presence: [PresenceSample] = []
     ) {
         self.interval = interval
         self.continuesFromPreviousDay = continuesFromPreviousDay
         self.continuesToNextDay = continuesToNextDay
         self.isOpen = isOpen
         self.apps = apps
+        self.presence = presence
     }
+
+    /// Checks that saw at least one face.
+    public var presentCount: Int { presence.count(where: \.isPresent) }
 }
 
 /// The stored sessions of one local day, ready to display. Built only from
@@ -88,10 +97,14 @@ public struct TimelineDay: Sendable, Equatable {
     /// (idle events have no session and no app), clipped the same way.
     /// Time in apps that `excludes` matches now (an app excluded after its
     /// activity was stored) is cut out of its session and shown as a gap.
+    /// Each `presence` sample goes to the shown session piece it was taken
+    /// in (half-open); samples outside every piece (in a gap, in hidden
+    /// time, after now) are not shown.
     public static func build(
         day: DateInterval,
         sessions: [ActivitySession],
         events: [TimelineEvent],
+        presence: [PresenceSample] = [],
         now: Date,
         excludes: (String) -> Bool = { _ in false }
     ) -> TimelineDay {
@@ -120,7 +133,10 @@ public struct TimelineDay: Sendable, Equatable {
                     continuesFromPreviousDay: piece.start == start && session.startedAt < day.start,
                     continuesToNextDay: isLast && end > day.end,
                     isOpen: isLast && session.endedAt == nil,
-                    apps: usage(of: shown, within: piece)
+                    apps: usage(of: shown, within: piece),
+                    presence: presence
+                        .filter { $0.sampledAt >= piece.start && $0.sampledAt < piece.end }
+                        .sorted { $0.sampledAt < $1.sampledAt }
                 )))
             }
         }

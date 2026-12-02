@@ -17,6 +17,8 @@ private final class RecordingCaptureRepository: CaptureRepository, @unchecked Se
     var rawCutoffsSeen: [Date] { lock.withLock { rawCutoffs } }
     var contentCutoffsSeen: [Date] { lock.withLock { contentCutoffs } }
     func fail(_ steps: Set<String>) { lock.withLock { failingSteps = steps } }
+    /// Logs a call made to another repository, to check the order.
+    func note(_ call: String) { lock.withLock { log.append(call) } }
 
     private func record(_ call: String) throws {
         let fails = lock.withLock {
@@ -60,7 +62,29 @@ struct RetentionJobTests {
     private func makeJob(
         _ repository: any CaptureRepository, time: FakeTime, settings: InMemorySettingsStore = InMemorySettingsStore()
     ) -> RetentionJob {
-        RetentionJob(captures: repository, settings: settings, clock: time, scheduler: time)
+        RetentionJob(captures: repository, presence: nil, settings: settings, clock: time, scheduler: time)
+    }
+
+    @Test("presence samples older than the content window are deleted before the final wipe (#33)")
+    func deletesPresence() throws {
+        let time = FakeTime(start: start)
+        let repository = RecordingCaptureRepository()
+        let presence = RecordingPresenceRepository()
+        presence.onDelete { repository.note("presence") }
+        let settings = InMemorySettingsStore()
+        settings.setValue(7, for: AppSettings.contentRetentionDays)
+        let job = RetentionJob(
+            captures: repository, presence: presence, settings: settings, clock: time, scheduler: time
+        )
+        let report = job.runNow()
+        #expect(repository.calls == ["raw", "captures", "untracked", "presence", "wipe"])
+        #expect(presence.cutoffsSeen == [start - 7 * 24 * hour])
+        #expect(report.presenceSamplesDeleted == 4)
+
+        presence.fail(true)
+        let failed = job.runNow()
+        #expect(failed.failures.map { $0.step } == [.presence])
+        #expect(failed.presenceSamplesDeleted == 0)
     }
 
     @Test("runs at start, then every 15 minutes, with cutoffs from the current settings")
@@ -108,7 +132,8 @@ struct RetentionJobTests {
         let repository = RecordingCaptureRepository()
         let reports = Reports()
         let box = JobBox()
-        let job = RetentionJob(captures: repository, settings: InMemorySettingsStore(), clock: time, scheduler: time,
+        let job = RetentionJob(captures: repository, presence: nil, settings: InMemorySettingsStore(), clock: time,
+                               scheduler: time,
                                onReport: { report in
                                    reports.append(report)
                                    if reports.values.count == 1 { box.job?.runNow() }
@@ -153,7 +178,8 @@ struct RetentionJobTests {
         let youngFile = try #require(try repository.rawCaptureURL(of: young))
         let time = FakeTime(start: start)
         let reports = Reports()
-        let job = RetentionJob(captures: repository, settings: InMemorySettingsStore(), clock: time, scheduler: time,
+        let job = RetentionJob(captures: repository, presence: nil, settings: InMemorySettingsStore(), clock: time,
+                               scheduler: time,
                                onReport: { reports.append($0) })
 
         job.start()

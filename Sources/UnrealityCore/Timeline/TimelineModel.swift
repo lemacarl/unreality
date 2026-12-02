@@ -39,20 +39,23 @@ public final class RepositoryTimelineReader: TimelineReader, @unchecked Sendable
 }
 
 /// Test double for ``TimelineReader``: returns the stored records that
-/// overlap the requested interval, or throws `error` when set. With
-/// `holdsReads`, each read waits until ``releaseHeldRead(at:)``.
+/// overlap the requested interval (presence samples taken in it), or
+/// throws `error` when set. With `holdsReads`, each read waits until
+/// ``releaseHeldRead(at:)``.
 public final class FakeTimelineReader: TimelineReader, @unchecked Sendable {
     private let lock = NSLock()
     private let storedSessions: [ActivitySession]
     private let storedEvents: [TimelineEvent]
+    private let storedPresence: [PresenceSample]
     private var storedError: (any Error)?
     private var intervals: [DateInterval] = []
     private var holding = false
     private var held: [CheckedContinuation<Void, Never>] = []
 
-    public init(sessions: [ActivitySession] = [], events: [TimelineEvent] = []) {
+    public init(sessions: [ActivitySession] = [], events: [TimelineEvent] = [], presence: [PresenceSample] = []) {
         storedSessions = sessions
         storedEvents = events
+        storedPresence = presence
     }
 
     public var error: (any Error)? {
@@ -85,7 +88,8 @@ public final class FakeTimelineReader: TimelineReader, @unchecked Sendable {
                 sessions: storedSessions.filter {
                     $0.startedAt < interval.end && ($0.endedAt ?? .distantFuture) > interval.start
                 },
-                events: storedEvents.filter { $0.startedAt < interval.end && $0.endedAt > interval.start }
+                events: storedEvents.filter { $0.startedAt < interval.end && $0.endedAt > interval.start },
+                presence: storedPresence.filter { $0.sampledAt >= interval.start && $0.sampledAt < interval.end }
             )
         }
     }
@@ -186,8 +190,8 @@ public final class TimelineModel {
             do {
                 let records = try await reader.records(overlapping: day)
                 result = .loaded(TimelineDay.build(
-                    day: day, sessions: records.sessions, events: records.events, now: clock.now(),
-                    excludes: { blocklist.excludes(bundleID: $0) }
+                    day: day, sessions: records.sessions, events: records.events, presence: records.presence,
+                    now: clock.now(), excludes: { blocklist.excludes(bundleID: $0) }
                 ))
             } catch {
                 result = .failed
