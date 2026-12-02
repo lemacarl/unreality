@@ -27,10 +27,13 @@ public struct SecretKey: Hashable, Sendable, CustomStringConvertible {
 
 /// A secret value whose textual representations are redacted.
 ///
-/// `print(secret)`, string interpolation, `dump` and debugger summaries all
-/// show `<redacted>`, so a secret passed to a logger by mistake does not
-/// leak. Read the plaintext only through ``reveal()`` at the point of use
-/// (for example when building an HTTP header), and never log that.
+/// `print(secret)`, string interpolation, `dump` and `po` in LLDB show
+/// `<redacted>`, so a secret passed to a logger by mistake does not leak.
+/// This is not memory protection: the debugger's variable view (Xcode's
+/// variables pane, `frame variable` / `v` in LLDB) reads the stored
+/// property directly and can show the plaintext. Read the plaintext only
+/// through ``reveal()`` at the point of use (for example when building an
+/// HTTP header), and never log that.
 public struct SecretValue: Sendable, Equatable,
     CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     private let plaintext: String
@@ -87,6 +90,10 @@ public enum SecretStoreError: Error, Equatable, Sendable, CustomStringConvertibl
 /// tests and previews use ``InMemorySecretStore``. Secrets must never live
 /// anywhere else (no UserDefaults, files or database), and implementations
 /// must never log secret values.
+///
+/// Calls are synchronous and may block: the Keychain implementation can wait
+/// for the user to answer an access prompt. Callers (the AI client and
+/// settings UI in M5) must call the store off the main actor.
 ///
 /// Contract, checked against the fake by `SecretStoreContractTests`:
 /// - ``secret(for:)`` returns `nil` when no secret is stored for the key.
