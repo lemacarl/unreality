@@ -24,8 +24,10 @@ public protocol ActivitySampleFilter: AnyObject {
 ///   `accessibilityTrust`; without it, samples are app-only (title `nil`)
 ///   and title-change samples are dropped. The coordinator never prompts.
 /// - Titles are never read for a process without a bundle ID (no filter
-///   could match it) or for Unreality's own process. Wherever a title is
-///   withheld, so is the browser URL reading (#19).
+///   could match it) or for Unreality's own processes: its own process ID,
+///   or any bundle ID that ``AppIdentity/isOwnBundle(_:)`` matches (future
+///   helpers, #67). Wherever a title is withheld, so is the browser URL
+///   reading (#19).
 /// - The filter decides which titles may be read and which samples pass
 ///   (for browsers: the site check and URL redaction, #19).
 ///   It is a required parameter with deliberately no pass-through default,
@@ -148,7 +150,9 @@ public final class ActivityCoordinator {
 
     private func mayReadTitle(of app: FrontmostApp) -> Bool {
         updateTrust()
-        guard accessibilityTrust == .trusted, app.bundleID != nil, app.processID != Self.ownProcessID else {
+        guard accessibilityTrust == .trusted, app.bundleID != nil, app.processID != Self.ownProcessID,
+              !AppIdentity.isOwnBundle(app.bundleID)
+        else {
             return false
         }
         return filter.allowsWindowTitle(for: app)

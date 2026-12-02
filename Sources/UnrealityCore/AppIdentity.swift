@@ -9,4 +9,13 @@ public enum AppIdentity {
     /// Stable bundle identifier. Must match `PRODUCT_BUNDLE_IDENTIFIER` in
     /// `project.yml`; changing it makes macOS drop privacy (TCC) grants.
     public static let bundleIdentifier = "com.lemacarl.unreality"
+
+    /// Whether `bundleID` is Unreality's own: the app itself or a bundle
+    /// nested under its identifier (a future helper, XPC service or login
+    /// item, for example `com.lemacarl.unreality.helper`). Activity sources
+    /// and the coordinator never read titles of such processes (#67).
+    public static func isOwnBundle(_ bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        return bundleID == bundleIdentifier || bundleID.hasPrefix(bundleIdentifier + ".")
+    }
 }

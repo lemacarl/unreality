@@ -12,8 +12,16 @@ import UnrealityCore
 ///   window's title and register an `AXObserver` on that one app for focused
 ///   window and title changes. Nothing is polled: both paths are notifications.
 ///   Without permission (or when the policy says no) samples are app-only.
-/// - Unreality's own process is always app-only: the policy is not asked
-///   and no AX call or observer ever targets our own process.
+/// - Unreality's own processes are always app-only: our own process ID and
+///   any bundle ID ``AppIdentity/isOwnBundle(_:)`` matches (future helpers,
+///   #67). The policy is not asked and no AX call or observer targets them.
+/// - An app that has just launched may not answer Accessibility yet. When
+///   registering the observer times out, the source retries a few times
+///   (``trackingRetryDelays``) while the app stays frontmost, instead of
+///   reading no titles until the app is activated again (#67).
+/// - The handler may stop, pause or restart the source. It is always the
+///   last thing called, and the observer callback keeps its observer alive
+///   until it returns, so such a teardown is safe (#67).
 /// - Browser URLs (#19): only when the policy allowed the title and the app
 ///   is a ``KnownBrowser``, the source asks its `BrowserURLProvider` (if
 ///   any) for the active tab's URL: on activation and on every title or
@@ -37,23 +45,34 @@ public final class WorkspaceActivitySource: ActivitySource {
 
     private static let ownProcessID = ProcessInfo.processInfo.processIdentifier
 
+    /// Delays before each retry of registering the observer after the app
+    /// did not answer in time. Each attempt costs at most one messaging
+    /// timeout on the main thread.
+    static let trackingRetryDelays: [Duration] = [.milliseconds(500), .seconds(1), .seconds(2)]
+
     public private(set) var isRunning = false
 
     private let workspace: NSWorkspace
     private let notificationCenter: NotificationCenter
     private let clock: any WallClock
+    private let scheduler: any Scheduler
     private let messagingTimeout: Float
     private let browserURLProvider: (any BrowserURLProvider)?
     private var policy: WindowTitlePolicy?
     private var handler: (@MainActor (ActivitySample) -> Void)?
     private var frontmost: FrontmostApp?
     private var lastEmitted: (title: String?, url: BrowserURLReading?)?
+    /// Retries used since the frontmost app was last activated.
+    private var trackingRetries = 0
     // `nonisolated(unsafe)` only so `deinit` can release them: every other
     // access is main-actor isolated, and deinit has exclusive access.
     nonisolated(unsafe) private var activationObserver: (any NSObjectProtocol)?
     nonisolated(unsafe) private var tracking: Tracking?
+    nonisolated(unsafe) private var trackingRetry: ScheduledWork?
 
     /// - Parameters:
+    ///   - scheduler: runs the observer retries; its actions must run on
+    ///     the main thread.
     ///   - messagingTimeout: seconds to wait for an unresponsive app to
     ///     answer an Accessibility request before giving up on its title.
     ///   - browserURLProvider: reads known browsers' URLs; `nil` reads none
@@ -61,18 +80,21 @@ public final class WorkspaceActivitySource: ActivitySource {
     public init(
         workspace: NSWorkspace = .shared,
         clock: any WallClock = SystemClock(),
+        scheduler: any Scheduler = DispatchScheduler(queue: .main),
         messagingTimeout: Float = 0.25,
         browserURLProvider: (any BrowserURLProvider)? = nil
     ) {
         self.workspace = workspace
         notificationCenter = workspace.notificationCenter
         self.clock = clock
+        self.scheduler = scheduler
         self.messagingTimeout = messagingTimeout
         self.browserURLProvider = browserURLProvider
     }
 
     deinit {
         if let activationObserver { notificationCenter.removeObserver(activationObserver) }
+        trackingRetry?.cancel()
         if let tracking {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(tracking.observer), .commonModes)
         }
@@ -102,6 +124,7 @@ public final class WorkspaceActivitySource: ActivitySource {
         if let activationObserver { notificationCenter.removeObserver(activationObserver) }
         activationObserver = nil
         stopTracking()
+        cancelTrackingRetry()
         browserURLProvider?.resetCachedState()
         isRunning = false
         policy = nil
@@ -114,16 +137,26 @@ public final class WorkspaceActivitySource: ActivitySource {
         FrontmostApp(bundleID: app.bundleIdentifier, name: app.localizedName, processID: app.processIdentifier)
     }
 
-    private func activated(_ app: FrontmostApp?, trigger: ActivitySample.Trigger) {
-        guard isRunning, let app else { return }
+    /// Unreality's own windows are never read: no feedback loop of captured
+    /// titles, and no AX round trips into our own (main) thread.
+    static func isOwnProcess(_ app: FrontmostApp) -> Bool {
+        app.processID == ownProcessID || AppIdentity.isOwnBundle(app.bundleID)
+    }
+
+    /// Internal (not private) for tests, which pass apps directly.
+    func activated(_ app: FrontmostApp?, trigger: ActivitySample.Trigger) {
+        guard isRunning else { return }
+        // Before the nil check: the previous app's observer must not emit
+        // titles while no app (or an unknown one) is frontmost.
         stopTracking()
+        cancelTrackingRetry()
+        trackingRetries = 0
+        guard let app else { return }
         browserURLProvider?.resetCachedState()
         frontmost = app
         var title: String?
         var url: BrowserURLReading?
-        // Unreality's own windows are never read: no feedback loop of
-        // captured titles, and no AX round trips into our own (main) thread.
-        if app.processID != Self.ownProcessID, policy?(app) == true {
+        if !Self.isOwnProcess(app), policy?(app) == true {
             startTracking(app)
             title = focusedWindowTitle()
             url = browserURL(of: app, title: title)
@@ -142,6 +175,38 @@ public final class WorkspaceActivitySource: ActivitySource {
         // A callback means the app answers again.
         tracking?.unresponsive = false
         if notification == kAXFocusedWindowChangedNotification { watchFocusedWindow() }
+        let title = focusedWindowTitle()
+        let url = browserURL(of: app, title: title)
+        if let lastEmitted, lastEmitted.title == title, BrowserURLReading.isUnchanged(lastEmitted.url, url) { return }
+        emit(.titleChanged, app: app, title: title, url: url)
+    }
+
+    /// Schedules the next observer retry for `app`, if any are left.
+    /// Internal (not private) for tests.
+    func scheduleTrackingRetry(for app: FrontmostApp) {
+        guard isRunning, trackingRetries < Self.trackingRetryDelays.count else { return }
+        cancelTrackingRetry()
+        let delay = Self.trackingRetryDelays[trackingRetries]
+        trackingRetries += 1
+        trackingRetry = scheduler.schedule(after: delay, repeating: nil) { [weak self] in
+            MainActor.assumeIsolated { self?.retryTracking(app) }
+        }
+    }
+
+    private func cancelTrackingRetry() {
+        trackingRetry?.cancel()
+        trackingRetry = nil
+    }
+
+    /// Only while `app` is still frontmost and untracked; the policy is
+    /// asked again (trust may have been revoked meanwhile).
+    private func retryTracking(_ app: FrontmostApp) {
+        trackingRetry = nil
+        guard isRunning, frontmost == app, tracking == nil, !Self.isOwnProcess(app), policy?(app) == true else {
+            return
+        }
+        startTracking(app)
+        guard tracking != nil else { return }
         let title = focusedWindowTitle()
         let url = browserURL(of: app, title: title)
         if let lastEmitted, lastEmitted.title == title, BrowserURLReading.isUnchanged(lastEmitted.url, url) { return }
@@ -180,11 +245,14 @@ public final class WorkspaceActivitySource: ActivitySource {
         else { return }
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         // Fails for apps without AX support (no titles then) or when the app
-        // does not answer in time (give up until the next activation).
+        // does not answer in time, as often just after launch: retry later.
         let added = AXObserverAddNotification(
             observer, element, kAXFocusedWindowChangedNotification as CFString, refcon
         )
-        guard added != .cannotComplete else { return }
+        guard added != .cannotComplete else {
+            scheduleTrackingRetry(for: app)
+            return
+        }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         tracking = Tracking(app: app, element: element, observer: observer)
         watchFocusedWindow()
@@ -200,7 +268,16 @@ public final class WorkspaceActivitySource: ActivitySource {
     private func watchFocusedWindow() {
         guard var current = tracking, !current.unresponsive else { return }
         if let window = current.window {
-            AXObserverRemoveNotification(current.observer, window, kAXTitleChangedNotification as CFString)
+            let removed = AXObserverRemoveNotification(
+                current.observer, window, kAXTitleChangedNotification as CFString
+            )
+            if removed == .cannotComplete {
+                // Already timed out once: do not wait again for the lookup.
+                current.window = nil
+                current.unresponsive = true
+                tracking = current
+                return
+            }
         }
         current.window = nil
         var value: CFTypeRef?
@@ -234,13 +311,20 @@ public final class WorkspaceActivitySource: ActivitySource {
 /// C callback for `AXObserver`; `refcon` is the source, unretained. The
 /// observer's run-loop source is on the main run loop and is removed before
 /// the source is released, so the pointer is valid whenever this runs.
+///
+/// The handler may stop, pause or restart the source from inside this
+/// callback, which releases this observer (#67). The callback therefore
+/// holds its own reference to the observer until it returns, and
+/// `accessibilityChanged` calls the handler last.
 private func accessibilityCallback(
-    _: AXObserver,
+    _ observer: AXObserver,
     _: AXUIElement,
     _ notification: CFString,
     _ refcon: UnsafeMutableRawPointer?
 ) {
     guard let refcon else { return }
+    let retained = Unmanaged.passRetained(observer)
+    defer { retained.release() }
     let source = Unmanaged<WorkspaceActivitySource>.fromOpaque(refcon).takeUnretainedValue()
     let name = notification as String
     MainActor.assumeIsolated { source.accessibilityChanged(name) }
