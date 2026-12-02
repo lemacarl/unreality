@@ -24,15 +24,23 @@ public enum ScreenCaptureError: Error, Sendable, Equatable {
 /// out of the image even when they are visible behind another window.
 ///
 /// Fails closed: an app without a bundle ID cannot be matched against the
-/// blocklist and is always left out, as is Unreality itself (its Timeline
-/// and Settings windows).
+/// blocklist and is always left out, as are Unreality itself (its Timeline
+/// and Settings windows), the login window and the screen saver.
 public struct CaptureExclusion: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible,
     CustomReflectable {
     public var blocklist: Blocklist
     /// Always left out, whatever the blocklist says.
     public var alwaysExcludedBundleIDs: Set<String>
 
-    public init(blocklist: Blocklist, alwaysExcludedBundleIDs: Set<String> = [AppIdentity.bundleIdentifier]) {
+    /// The login window (the lock screen and its shield) and the screen
+    /// saver: never captured, so a lock the gate missed cannot be drawn into
+    /// an image (#119).
+    public static let systemUIBundleIDs: Set<String> = ["com.apple.loginwindow", "com.apple.ScreenSaver.Engine"]
+
+    public init(
+        blocklist: Blocklist,
+        alwaysExcludedBundleIDs: Set<String> = systemUIBundleIDs.union([AppIdentity.bundleIdentifier])
+    ) {
         self.blocklist = blocklist
         self.alwaysExcludedBundleIDs = alwaysExcludedBundleIDs
     }
