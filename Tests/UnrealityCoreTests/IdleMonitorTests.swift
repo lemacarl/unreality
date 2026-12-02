@@ -36,7 +36,7 @@ struct IdleMonitorTests {
         settings.setValue(1, for: AppSettings.idleThresholdMinutes)
     }
 
-    private func monitor(source: (any IdleSource)? = nil) -> IdleMonitor {
+    private func makeMonitor(source: (any IdleSource)? = nil) -> IdleMonitor {
         IdleMonitor(source: source ?? self.source, clock: clock, scheduler: clock, settings: settings)
     }
 
@@ -44,7 +44,7 @@ struct IdleMonitorTests {
 
     @Test("idle starts at the last input once the threshold passes, and ends at the next input")
     func transitions() {
-        let monitor = monitor()
+        let monitor = makeMonitor()
         monitor.start(recorder.record)
         advance(55)
         #expect(recorder.transitions.isEmpty)
@@ -62,7 +62,7 @@ struct IdleMonitorTests {
 
     @Test("input before the threshold keeps the user active")
     func activeInput() {
-        let monitor = monitor()
+        let monitor = makeMonitor()
         monitor.start(recorder.record)
         for _ in 0..<10 {
             advance(30)
@@ -75,7 +75,7 @@ struct IdleMonitorTests {
     @Test("a threshold change applies at the next poll; raising it does not end idle")
     func thresholdChange() {
         settings.setValue(5, for: AppSettings.idleThresholdMinutes)
-        let monitor = monitor()
+        let monitor = makeMonitor()
         monitor.start(recorder.record)
         advance(120)
         #expect(recorder.transitions.isEmpty)
@@ -89,7 +89,7 @@ struct IdleMonitorTests {
 
     @Test("stop ends idle at the clock's time, then nothing is reported or polled")
     func stop() {
-        let monitor = monitor()
+        let monitor = makeMonitor()
         monitor.start(recorder.record)
         advance(100)
         monitor.stop()
@@ -103,7 +103,7 @@ struct IdleMonitorTests {
 
     @Test("stop while active reports nothing; start again begins fresh")
     func restart() {
-        let monitor = monitor()
+        let monitor = makeMonitor()
         monitor.start(recorder.record)
         advance(30)
         monitor.stop()
@@ -116,11 +116,11 @@ struct IdleMonitorTests {
 
     @Test("an unusable reading is ignored; a negative one counts as input now")
     func badReadings() {
-        let nan = monitor(source: FixedIdleSource(seconds: .nan))
+        let nan = makeMonitor(source: FixedIdleSource(seconds: .nan))
         nan.start(recorder.record)
         advance(120)
         nan.stop()
-        let negative = monitor(source: FixedIdleSource(seconds: -5))
+        let negative = makeMonitor(source: FixedIdleSource(seconds: -5))
         negative.start(recorder.record)
         advance(120)
         negative.stop()

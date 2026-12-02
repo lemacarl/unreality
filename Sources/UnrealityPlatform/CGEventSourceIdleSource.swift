@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import UnrealityCore
 
 /// The real ``IdleSource``: the time since the last hardware input event
