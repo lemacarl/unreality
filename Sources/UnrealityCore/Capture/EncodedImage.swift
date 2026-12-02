@@ -9,7 +9,9 @@ public struct EncodedImage: Sendable, Equatable, CustomStringConvertible, Custom
     public enum Format: String, Sendable, Equatable, CaseIterable {
         case jpeg
 
-        /// File name extension for a file holding this format.
+        /// File name extension for a file holding this format. Never remove
+        /// a format while files of it can exist: raw-capture deletion only
+        /// touches names with a known extension, so its files would be kept.
         public var fileExtension: String {
             switch self {
             case .jpeg: "jpg"
