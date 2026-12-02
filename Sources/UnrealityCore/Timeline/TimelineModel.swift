@@ -39,8 +39,9 @@ public final class RepositoryTimelineReader: TimelineReader, @unchecked Sendable
 }
 
 /// Test double for ``TimelineReader``: returns the stored records that
-/// overlap the requested interval (presence samples taken in it), or throws `error` when set. With
-/// `holdsReads`, each read waits until ``releaseHeldRead(at:)``.
+/// overlap the requested interval (presence samples taken in it), or
+/// throws `error` when set. With `holdsReads`, each read waits until
+/// ``releaseHeldRead(at:)``.
 public final class FakeTimelineReader: TimelineReader, @unchecked Sendable {
     private let lock = NSLock()
     private let storedSessions: [ActivitySession]

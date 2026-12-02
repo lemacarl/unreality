@@ -69,6 +69,21 @@ struct TimelinePresenceTests {
         #expect(day.sessions.map(\.presence) == [[sample(9.5, true)], [sample(11.5, false)]])
     }
 
+    @Test("a session crossing midnight shows only today's samples; a sample at now or at a start is placed half-open")
+    func edges() async throws {
+        let reader = FakeTimelineReader(
+            sessions: [
+                ActivitySession(id: 1, startedAt: at(-1), endedAt: at(1)),
+                ActivitySession(id: 2, startedAt: at(1), endedAt: at(2)),
+                ActivitySession(id: 3, startedAt: at(3))
+            ],
+            presence: [sample(-0.5, true), sample(0, false), sample(1, true), sample(4, true)]
+        )
+        let sessions = try await load(reader, now: 4).sessions
+        // Before midnight: the previous day. At 1: the second session's start. At now: not shown.
+        #expect(sessions.map(\.presence) == [[sample(0, false)], [sample(1, true)], []])
+    }
+
     @Test("no samples means no markers, not absence")
     func noSamples() async throws {
         let reader = FakeTimelineReader(sessions: [ActivitySession(id: 1, startedAt: at(9), endedAt: at(10))])

@@ -9,9 +9,10 @@ import Foundation
 ///
 /// Pass ``receive(_:)`` as the scheduler's sink. The scheduler already drops
 /// a result taken across a pause, stop, boundary or closed gate, so a sample
-/// that reaches ``receive(_:)`` is current. Before deleting everything
-/// (#43), stop the scheduler, call ``stop()`` and await
-/// ``waitForPending()``.
+/// that reaches ``receive(_:)`` is current. Writes run in order on a private
+/// serial queue (repository calls block). Before deleting everything (#43),
+/// stop the scheduler, call ``stop()`` and await ``waitForPending()``;
+/// `stop()` is final, so recording afterwards needs a new recorder.
 @MainActor
 public final class PresenceRecorder {
     /// False after ``stop()``: later samples are ignored.
@@ -19,6 +20,7 @@ public final class PresenceRecorder {
 
     private let repository: any PresenceRepository
     private let onError: @Sendable (any Error) -> Void
+    private let queue = DispatchQueue(label: "com.lemacarl.unreality.presence-recorder", qos: .utility)
     private var pending: [Int: Task<Void, Never>] = [:]
     private var nextTaskID = 0
 
@@ -29,23 +31,25 @@ public final class PresenceRecorder {
         self.onError = onError
     }
 
-    /// Stores `outcome`'s sample, if it is one, from a detached task
-    /// (repository calls block).
+    /// Stores `outcome`'s sample, if it is one.
     public func receive(_ outcome: PresenceOutcome) {
         guard isActive, case let .sampled(sample) = outcome else { return }
         let id = nextTaskID
         nextTaskID += 1
-        let insert = Task.detached(priority: .utility) { [repository, onError] in
-            do { try repository.insert(sample) } catch { onError(error) }
-        }
+        let (repository, onError, queue) = (repository, onError, queue)
         pending[id] = Task { [weak self] in
-            await insert.value
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                queue.async {
+                    do { try repository.insert(sample) } catch { onError(error) }
+                    done.resume()
+                }
+            }
             self?.pending[id] = nil
         }
     }
 
-    /// Ignores every later sample. A write already under way finishes; await
-    /// ``waitForPending()`` for it.
+    /// Ignores every later sample, for good. A write already under way
+    /// finishes; await ``waitForPending()`` for it.
     public func stop() {
         isActive = false
     }

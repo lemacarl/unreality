@@ -32,13 +32,13 @@ public struct RetentionReport: Sendable {
 
 /// Deletes expired captures (#27): full-size screenshot files after the
 /// raw-capture window (``AppSettings/rawCaptureRetentionHours``, default 24
-/// hours) and thumbnails with their OCR text, and presence samples (#33),
+/// hours), and thumbnails with their OCR text and presence samples (#33)
 /// after the content window (``AppSettings/contentRetentionDays``, default
-/// 30 days). Both windows are
-/// read at the start of every run, so a changed setting applies on the next
-/// run; a stored value outside the setting's range is clamped, so the raw
-/// window is never over 24 hours. Every run also deletes untracked capture files and ends by
-/// truncating the write-ahead log, retrying one that failed before.
+/// 30 days). Both windows are read at the start of every run, so a changed
+/// setting applies on the next run; a stored value outside the setting's
+/// range is clamped, so the raw window is never over 24 hours. Every run
+/// also deletes untracked capture files and ends by truncating the
+/// write-ahead log, retrying one that failed before.
 ///
 /// ``start()`` runs immediately (the launch check) and then every
 /// ``interval``. Runs are serialised and synchronous on the scheduler's
@@ -63,7 +63,8 @@ public final class RetentionJob: @unchecked Sendable {
 
     public init(
         captures: any CaptureRepository,
-        presence: (any PresenceRepository)? = nil,
+        // Required so wiring decides: without it presence is never purged.
+        presence: (any PresenceRepository)?,
         settings: any SettingsStore,
         clock: any WallClock,
         scheduler: any Scheduler,

@@ -76,8 +76,8 @@ struct TimelineView: View {
     }
 
     /// Says what the camera markers can and cannot show (#33).
-    static let presenceNote = "Camera checks: ● someone was in view, ○ no one was. "
-        + "The person in view may not be you, and time between checks is unknown."
+    static let presenceNote = "Camera checks: ● a face was in view, ○ no face was detected. "
+        + "The face may not be yours and does not show you were working; time between checks is unknown."
 
     static func duration(_ seconds: TimeInterval) -> String {
         Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
@@ -124,28 +124,42 @@ private struct TimelineEntryRow: View {
     }
 }
 
-/// One marker per camera check in a session (#33): filled when someone was
-/// in view, hollow when no one was. Shows the time and the flag only.
+/// One marker per camera check in a session (#33): filled when a face was
+/// in view, hollow when no face was detected (not proof no one was there).
+/// Shows the time and the flag only. Long sessions show the latest
+/// ``maxMarkers`` checks; the count covers them all.
 private struct PresenceMarkers: View {
+    static let maxMarkers = 24
     let samples: [PresenceSample]
     let presentCount: Int
 
     var body: some View {
-        HStack(spacing: 3) {
-            ForEach(Array(samples.enumerated()), id: \.offset) { _, sample in
-                Image(systemName: sample.isPresent ? "circle.fill" : "circle")
-                    .font(.system(size: 6))
-                    .help(label(sample))
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                if samples.count > Self.maxMarkers { Text("…").font(.caption2) }
+                ForEach(Array(samples.suffix(Self.maxMarkers).enumerated()), id: \.offset) { _, sample in
+                    Image(systemName: sample.isPresent ? "circle.fill" : "circle")
+                        .font(.system(size: 8))
+                        .padding(2)
+                        .contentShape(Rectangle())
+                        .help(label(sample))
+                }
             }
-            Text("Someone in view at \(presentCount) of \(samples.count) camera checks")
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+            Text(summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private var summary: String {
+        let checks = samples.count == 1 ? "1 camera check" : "\(samples.count) camera checks"
+        return "Face in view at \(presentCount) of \(checks)"
     }
 
     private func label(_ sample: PresenceSample) -> String {
         let time = sample.sampledAt.formatted(date: .omitted, time: .shortened)
-        return sample.isPresent ? "\(time): someone in view" : "\(time): no one in view"
+        return sample.isPresent ? "\(time): a face was in view" : "\(time): no face detected"
     }
 }
