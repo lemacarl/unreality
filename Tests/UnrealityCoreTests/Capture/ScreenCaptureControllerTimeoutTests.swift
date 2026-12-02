@@ -24,7 +24,7 @@ struct ScreenCaptureControllerTimeoutTests {
     private func sample() -> ActivitySignal {
         .sample(ActivitySample(
             timestamp: time.now(), trigger: .appActivated,
-            app: FrontmostApp(bundleID: "com.apple.finder", name: "Finder", processID: 42)
+            app: FrontmostApp(bundleID: "com.apple.finder", name: "Finder", processID: 42), windowTitle: nil
         ))
     }
 
@@ -122,15 +122,15 @@ struct ScreenCaptureControllerTimeoutTests {
         #expect(time.pendingCount == 0)
 
         let log = start(controller)
-        time.advance(by: .seconds(20))
+        time.advance(by: .seconds(20)) // the re-armed timeout falls due at 50
         #expect(log.entries == ["timedOut"])
         capturer.whileCapturing = nil
-        time.advance(by: .seconds(30))
+        time.advance(by: .seconds(10)) // the restarted timer's first tick
         await controller.waitForCapture()
-        #expect(log.entries == ["timedOut", "captured 80"])
+        #expect(log.entries == ["timedOut", "captured 60"])
         hold.release()
         try await settle()
-        #expect(log.entries == ["timedOut", "captured 80"])
+        #expect(log.entries == ["timedOut", "captured 60"])
     }
 
     @Test("a timeout after stop reports nothing")

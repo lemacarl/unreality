@@ -195,7 +195,8 @@ public final class ScreenCaptureController {
         if state != permission { permission = state }
     }
 
-    /// Waits for the capture in progress, if any, to finish and report.
+    /// Waits for the capture in progress, if any, to finish and report. A
+    /// hung capture is waited for past its timeout: tests only.
     public func waitForCapture() async {
         await inFlight?.value
     }
