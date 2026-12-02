@@ -3,7 +3,7 @@
 | Milestone | Scope | Status |
 |---|---|---|
 | M1 | App skeleton, menu bar, settings, CI | Core features and review follow-up chores (#54, #60, #61, #62) merged; open: bug #66 and the manual test session |
-| M2 | Activity tracking + SQLite + timeline | In progress: storage, activity source, privacy filter, aggregation done; browser URL in review; idle and timeline open |
+| M2 | Activity tracking + SQLite + timeline | In progress: storage, activity source, browser URLs, privacy filter, aggregation, timeline and idle detection done; open: wiring capture into the app (#78, #96) |
 | M3 | Screen capture + OCR + retention | Not started |
 | M4 | Webcam presence verification | Not started |
 | M5 | AI summaries (hourly, daily, by project) | Not started |
