@@ -109,6 +109,13 @@ struct OCRRedactionTests {
         #expect(redact("password: hunter2") == "password: [secret]")
         #expect(redact("API_KEY=abc123def") == "API_KEY: [secret]")
         #expect(redact("client_secret = s3cr3t") == "client_secret: [secret]")
+        #expect(redact("DB_PASSWORD=hunter2hunter2") == "DB_PASSWORD: [secret]")
+        #expect(redact("export GITHUB_TOKEN=abcdefabcdef") == "export GITHUB_TOKEN: [secret]")
+        #expect(redact("aws_secret_access_key = wJalrXUtnFEMIEXAMPLE") == "aws_secret_access_key: [secret]")
+        #expect(redact(#""password": "hunter2","#) == #""password": [secret]"#)
+        #expect(redact("access_token: Bearer " + String(repeating: "t0k", count: 8)) == "access_token: [secret]")
+        #expect(redact("tokens: 5") == "tokens: 5")
+        #expect(redact("secretary: Ann") == "secretary: Ann")
     }
 
     @Test("stored capture text is redacted before it is built, line by line")

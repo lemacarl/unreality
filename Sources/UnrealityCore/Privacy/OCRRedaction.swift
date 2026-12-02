@@ -19,7 +19,8 @@ import Foundation
 /// - Well-known API key and token formats (AWS, GitHub, Slack, Stripe,
 ///   Anthropic/OpenAI-style `sk-`, Google API keys, JWTs, `Bearer` tokens,
 ///   PEM private key headers and base64 body lines of 60+ characters) and
-///   `password:`/`token=`-style assignments become `[secret]`.
+///   `password:`/`token=`-style assignments (also `DB_PASSWORD=`,
+///   `"api_key":`) become `[secret]`.
 ///
 /// It is a heuristic: secrets in other formats, split across lines, or
 /// misread by OCR are not caught.
@@ -49,10 +50,11 @@ public enum OCRRedaction {
         }
         text = replace(Patterns.pemBody, in: text) { _ in secret }
         text = replace(Patterns.privateKey, in: text) { _ in secret }
-        text = replace(Patterns.assignment, in: text) { match in "\(match[1]): \(secret)" }
+        // Token formats before assignments, so `token: Bearer …` loses the token.
         for pattern in Patterns.tokens {
             text = replace(pattern, in: text) { _ in secret }
         }
+        text = replace(Patterns.assignment, in: text) { match in "\(match[1]): \(secret)" }
         text = replace(Patterns.cardNumber, in: text) { match in
             luhnValid(match[0].filter(\.isNumber)) ? card : match[0]
         }
@@ -106,9 +108,12 @@ public enum OCRRedaction {
 /// share across threads once created.
 private enum Patterns {
     nonisolated(unsafe) static let privateKey = regex(#"-----BEGIN [A-Z ]*PRIVATE KEY-----"#)
+    /// A key ending in a secret-like word, with any identifier prefix
+    /// (`DB_PASSWORD`, `aws_secret_access_key`) and an optional closing quote
+    /// (`"password":`), then `:` or `=` and the value.
     nonisolated(unsafe) static let assignment = regex(
-        #"(?i)\b(password|passwd|pwd|secret|client[_-]?secret|token|access[_-]?token"#
-            + #"|api[_-]?key|access[_-]?key)\s*[:=]\s*\S+"#
+        #"(?i)(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*?(?:password|passwd|pwd|secret|token"#
+            + #"|api[_-]?key|access[_-]?key)["']?)\s*[:=]\s*\S+"#
     )
     nonisolated(unsafe) static let tokens: [NSRegularExpression] = [
         #"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"#,
