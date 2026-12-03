@@ -176,6 +176,23 @@ struct DataExportTests {
         #expect(try files.contentsOfDirectory(atPath: destination.path(percentEncoded: false)) == ["mine.txt"])
     }
 
+    @Test("a destination in the database's folder is refused, for both formats")
+    func refusesDataFolder() throws {
+        let fixture = try setUp()
+        defer { try? files.removeItem(at: fixture.directory) }
+        let data = fixture.directory.appending(path: "data")
+        let before = try files.contentsOfDirectory(atPath: data.path(percentEncoded: false)).sorted()
+        for destination in [data.appending(path: DatabaseManager.fileName), data.appending(path: "x.json"),
+                            data.appending(path: DatabaseManager.rawCaptureFolderName).appending(path: "x")] {
+            for format in DataExportFormat.allCases {
+                #expect(throws: CocoaError.self) {
+                    try fixture.manager.exportData(as: format, to: destination, exportedAt: exportedAt)
+                }
+            }
+        }
+        #expect(try files.contentsOfDirectory(atPath: data.path(percentEncoded: false)).sorted() == before)
+    }
+
     @Test("an empty database exports every table with no rows")
     func empty() throws {
         let directory = TestCaptures.temporaryDirectory()

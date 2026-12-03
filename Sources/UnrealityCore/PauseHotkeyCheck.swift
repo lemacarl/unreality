@@ -14,8 +14,12 @@ public enum PauseHotkeyStatus: Sendable, Equatable {
     case untested
     /// Waiting for the user's test press.
     case testing
-    /// A test press of this shortcut reached Unreality.
+    /// A test press of this shortcut reached Unreality in this session.
     case verified
+    /// A test press reached Unreality in an earlier session. Not re-checked
+    /// at launch: an app that took the keys since then goes unnoticed until
+    /// the next test, so Settings offers one.
+    case verifiedEarlier
     /// The test window ended without the press arriving: another app or a
     /// system shortcut most likely takes it.
     case notReceived
@@ -24,7 +28,7 @@ public enum PauseHotkeyStatus: Sendable, Equatable {
     /// Settings should flag it.
     public var needsAttention: Bool {
         switch self {
-        case .verified, .testing, .inactive: false
+        case .verified, .verifiedEarlier, .testing, .inactive: false
         case .unsupported, .unavailable, .untested, .notReceived: true
         }
     }
@@ -35,6 +39,9 @@ public enum PauseHotkeyStatus: Sendable, Equatable {
 /// marks the shortcut verified. The verified combination is remembered
 /// (``AppSettings/pauseHotkeyVerifiedID``), so it is not flagged at every
 /// launch; another combination starts untested.
+///
+/// The check owns its controller's ``PauseHotkeyController/pressInterceptor``
+/// and registration: start and stop the shortcut through the check.
 ///
 /// A press reaching the app is the only reliable signal: Carbon's
 /// `RegisterEventHotKey` succeeds even when another process holds the
@@ -51,6 +58,8 @@ public final class PauseHotkeyCheck {
     @ObservationIgnored private let scheduler: any Scheduler
     @ObservationIgnored private var timeout: ScheduledWork?
     @ObservationIgnored private var testID = 0
+    /// The status before the test under way, restored by ``cancelTest()``.
+    @ObservationIgnored private var statusBeforeTest: PauseHotkeyStatus = .inactive
 
     public init(controller: PauseHotkeyController, settings: SettingsModel, scheduler: any Scheduler) {
         self.controller = controller
@@ -69,10 +78,13 @@ public final class PauseHotkeyCheck {
 
     /// Registers the shortcut and sets ``status``. Errors are reported
     /// through ``status``, not thrown: the menu bar remains a way to pause.
+    /// Does nothing while already registered, so a test under way or a
+    /// failed result is kept.
     public func activate() {
+        guard !controller.isActive || status == .inactive else { return }
         do {
             try controller.activate()
-            status = isRemembered ? .verified : .untested
+            status = isRemembered ? .verifiedEarlier : .untested
         } catch let HotkeyError.unsupported(_, reason) {
             status = .unsupported(reason)
         } catch {
@@ -88,6 +100,7 @@ public final class PauseHotkeyCheck {
         timeout?.cancel()
         testID += 1
         let id = testID
+        if status != .testing { statusBeforeTest = status }
         status = .testing
         timeout = scheduler.schedule(after: Self.testWindow, repeating: nil) { [weak self] in
             if Thread.isMainThread {
@@ -103,7 +116,15 @@ public final class PauseHotkeyCheck {
     public func cancelTest() {
         guard status == .testing else { return }
         finishTest()
-        status = isRemembered ? .verified : .untested
+        status = statusBeforeTest
+    }
+
+    /// Unregisters the shortcut and ends any test without a result. Stop
+    /// it here, not on the controller, so ``status`` stays true.
+    public func stop() {
+        finishTest()
+        controller.stop()
+        status = .inactive
     }
 
     private var isRemembered: Bool {

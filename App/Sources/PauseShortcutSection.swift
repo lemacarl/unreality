@@ -45,14 +45,14 @@ extension PauseHotkeyStatus {
     /// A test can start once the shortcut is registered.
     var isTestable: Bool {
         switch self {
-        case .untested, .verified, .notReceived: true
+        case .untested, .verified, .verifiedEarlier, .notReceived: true
         case .inactive, .unsupported, .unavailable, .testing: false
         }
     }
 
     var symbolName: String {
         switch self {
-        case .verified: "checkmark.circle"
+        case .verified, .verifiedEarlier: "checkmark.circle"
         case .testing: "keyboard"
         case .inactive: "circle.dashed"
         case .untested, .notReceived, .unavailable, .unsupported: "exclamationmark.triangle"
@@ -69,8 +69,10 @@ extension PauseHotkeyStatus {
         case .untested: return "Not tested yet. Another app may use the same keys."
         case .testing: return "Press \(hotkey.displayString) now. This press will not pause capture."
         case .verified: return "Works: the test press reached \(AppIdentity.displayName)."
+        case .verifiedEarlier: return "Worked when last tested. Test again if pressing it stops pausing capture."
         case .notReceived:
-            return "The test press did not arrive. Another app or a macOS shortcut probably uses these keys. \(fallback)"
+            return "No press arrived within 10 seconds. If you pressed it, another app or a macOS shortcut "
+                + "probably uses these keys. \(fallback)"
         }
     }
 
@@ -78,9 +80,9 @@ extension PauseHotkeyStatus {
     func caption(for hotkey: Hotkey) -> String {
         let shortcut = hotkey.displayString
         switch self {
-        case .verified, .testing, .inactive: return "Shortcut: \(shortcut)"
+        case .verified, .verifiedEarlier, .testing, .inactive: return "Shortcut: \(shortcut)"
         case .untested: return "Shortcut \(shortcut) is not tested. Test it in Settings."
-        case .notReceived: return "Shortcut \(shortcut) did not work in its test."
+        case .notReceived: return "Shortcut \(shortcut) did not arrive in its test."
         case .unavailable, .unsupported: return "Shortcut \(shortcut) could not be registered."
         }
     }
@@ -90,7 +92,7 @@ extension HotkeyUnsupportedReason {
     var explanation: String {
         switch self {
         case .needsCommandOrControl: "it needs Command or Control"
-        case .clashesWithMenuShortcuts: "Command plus one key belongs to app menus"
+        case .clashesWithAppShortcuts: "Command or Control plus one key belongs to app menus and text editing"
         case .reservedBySystem: "macOS uses it"
         }
     }

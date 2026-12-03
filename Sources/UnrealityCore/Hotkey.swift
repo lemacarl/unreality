@@ -106,7 +106,8 @@ public final class PauseHotkeyController {
     public let hotkey: Hotkey
     public private(set) var isActive = false
     /// Sees each press first; returning true consumes it, so capture is not
-    /// toggled (used by ``PauseHotkeyCheck`` while the user tests the key).
+    /// toggled. Owned by ``PauseHotkeyCheck``, which sets it in its `init`
+    /// for tests of the key; nothing else should set it.
     public var pressInterceptor: (@MainActor () -> Bool)?
     private let store: CaptureStateStore
     private let registrar: any HotkeyRegistrar

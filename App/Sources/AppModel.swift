@@ -33,6 +33,8 @@ final class AppModel {
     let capture: CaptureServices?
     /// Delete-all (#43); `nil` when the database could not be opened.
     let dataDeletion: DeleteAllDataModel?
+    /// Settings > Privacy export (#162); `nil` without a database.
+    let dataExport: DataExportModel?
     /// What the hourly summary run last reported (#151), for the AI tab.
     let summaryStatus: SummaryStatusModel
     /// First-run onboarding (#40). Capture starts only once it is complete.
@@ -97,16 +99,9 @@ final class AppModel {
         self.settingsWindow = settingsWindow
         let timeline = TimelineModel(reader: timelineReader, clock: SystemClock(), privacyFilter: privacyFilter)
         self.timeline = timeline
-        if case let .success(manager) = database {
-            // Capture also stops the hourly summary run (#151); presence (#33) joins when it is wired.
-            let participants: [any DataDeletionParticipant] = capture.map { [$0] } ?? []
-            dataDeletion = DeleteAllDataModel(
-                participants: participants, erase: { _ = try manager.deleteAllData() },
-                onFinished: { _ = timeline.reload() }
-            )
-        } else {
-            dataDeletion = nil
-        }
+        let controls = (try? database.get()).map { Self.dataControls($0, capture: capture, timeline: timeline) }
+        dataDeletion = controls?.deletion
+        dataExport = controls?.export
         // The label follows the keyboard layout at launch (#59).
         let hotkeyController = PauseHotkeyController(
             store: captureState, registrar: hotkeys, hotkey: pauseHotkey.labelled(by: keyLabels)
@@ -114,6 +109,25 @@ final class AppModel {
         pauseShortcut = PauseHotkeyCheck(
             controller: hotkeyController, settings: settings, scheduler: DispatchScheduler(queue: .main)
         )
+    }
+
+    /// Delete-all (#43) and export (#162) on the app's database, never
+    /// both at once: each is checked when it actually starts.
+    private static func dataControls(
+        _ manager: DatabaseManager, capture: CaptureServices?, timeline: TimelineModel
+    ) -> (deletion: DeleteAllDataModel, export: DataExportModel) {
+        // Capture also stops the hourly summary run (#151); presence (#33) joins when it is wired.
+        let participants: [any DataDeletionParticipant] = capture.map { [$0] } ?? []
+        let deletion = DeleteAllDataModel(
+            participants: participants, erase: { _ = try manager.deleteAllData() },
+            onFinished: { _ = timeline.reload() }
+        )
+        let export = DataExportModel { format, url in
+            try manager.exportData(as: format, to: url, exportedAt: Date())
+        }
+        deletion.isBlocked = { [weak export] in export?.state == .exporting }
+        export.isBlocked = { [weak deletion] in deletion?.state == .deleting }
+        return (deletion, export)
     }
 
     /// Starts capture once onboarding is complete (#40): at once if it

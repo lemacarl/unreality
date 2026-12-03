@@ -17,7 +17,9 @@ struct SettingsView: View {
                 .tabItem { Label("Capture", systemImage: "camera.viewfinder") }
             PermissionsSettingsTab(capture: model.capture)
                 .tabItem { Label("Permissions", systemImage: "lock.shield") }
-            PrivacySettingsTab(settings: model.settings, dataDeletion: model.dataDeletion)
+            PrivacySettingsTab(
+                settings: model.settings, dataExport: model.dataExport, dataDeletion: model.dataDeletion
+            )
                 .tabItem { Label("Privacy", systemImage: "hand.raised") }
             BlocklistSettingsTab(model: model.blocklist)
                 .tabItem { Label("Exclusions", systemImage: "nosign") }
@@ -141,6 +143,7 @@ private struct CaptureSettingsTab: View {
 
 private struct PrivacySettingsTab: View {
     let settings: SettingsModel
+    let dataExport: DataExportModel?
     let dataDeletion: DeleteAllDataModel?
 
     var body: some View {
@@ -173,7 +176,8 @@ private struct PrivacySettingsTab: View {
                 )
                     .foregroundStyle(.secondary)
             }
-            DeleteAllDataSection(model: dataDeletion)
+            DataExportSection(model: dataExport, isDeleting: dataDeletion?.state == .deleting)
+            DeleteAllDataSection(model: dataDeletion, isExporting: dataExport?.state == .exporting)
         }
         .formStyle(.grouped)
     }
