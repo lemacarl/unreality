@@ -52,7 +52,7 @@ struct PermissionsOverviewTests {
         #expect(row?.actions == actions)
         #expect((row?.effect == nil) == (access == .granted))
         if access != .granted {
-            #expect(row?.effect?.contains("still tracked") == true) // activity goes on without it
+            #expect(row?.effect?.hasSuffix("Apps, window titles, sites and idle time are still recorded.") == true)
         }
     }
 
@@ -61,7 +61,9 @@ struct PermissionsOverviewTests {
         let row = Self.row(.accessibility, accessibility: .notTrusted)
         #expect(row?.status == .off)
         #expect(row?.actions == [.request, .openSettings])
-        #expect(row?.effect?.contains("Window titles") == true)
+        #expect(row?.effect == "Window titles and browser sites are not read, so activity is recorded by app name "
+            + "only, and no screenshots are taken while a browser is in front. Other apps' screenshots and screen "
+            + "text are still recorded.")
         #expect(Self.row(.accessibility, accessibility: .trusted)?.status == .granted)
     }
 
@@ -86,6 +88,10 @@ struct PermissionsOverviewTests {
         // Browsers that quit meanwhile or cannot be read are left out.
         #expect(row?.browsers == browsers.filter { $0.permission != .notRunning && $0.permission != .notApplicable })
         #expect((row?.effect == nil) == status.isSatisfied)
+        if !status.isSatisfied {
+            #expect(row?.effect == "Sites in browsers without it are not checked, so no screenshots are taken while "
+                + "those browsers are in front. Their time is still recorded, without titles or sites.")
+        }
     }
 
     @Test("camera not wired: not used, never read or asked for")
@@ -93,7 +99,8 @@ struct PermissionsOverviewTests {
         let row = Self.row(.camera, camera: nil)
         #expect(row?.status == .notUsed)
         #expect(row?.actions.isEmpty == true)
-        #expect(row?.effect?.contains("does not use the camera") == true)
+        #expect(row?.effect == nil) // nothing is missing: the camera is not used
+        #expect(row?.status.label.contains("never asked") == true)
     }
 
     @Test("camera: each state once it is used", arguments: [
@@ -106,7 +113,8 @@ struct PermissionsOverviewTests {
         let row = Self.row(.camera, camera: permission)
         #expect(row?.status == status)
         #expect(row?.actions == actions)
-        #expect((row?.effect == nil) == (permission == .granted))
+        #expect(row?.effect == (permission == .granted
+            ? nil : "No presence checks are made, so the timeline shows no presence markers."))
     }
 
     @Test("every permission links to its own Privacy & Security page")

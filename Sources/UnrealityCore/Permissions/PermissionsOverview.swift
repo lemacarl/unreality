@@ -29,10 +29,10 @@ public enum AppPermission: String, Sendable, Equatable, CaseIterable, Identifiab
         case .accessibility:
             "Reads the title of the window in front, and lets the site in a browser be checked."
         case .automation:
-            "Reads the address of the page in Safari and Chrome-family browsers, once per browser you allow, "
-                + "so excluded sites are never captured."
+            "Reads the address of the page in front in Safari and Chrome-family browsers, to record the site "
+                + "and to keep excluded sites out. macOS asks once per browser."
         case .camera:
-            "Checks now and then whether someone is in front of the Mac; images are never stored or sent."
+            "For presence checks: whether someone is in front of the Mac. Camera images are never stored or sent."
         }
     }
 
@@ -81,7 +81,7 @@ public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
         case .partial: "Off for some browsers"
         case .noBrowserRunning: "No supported browser running"
         case .restricted: "Blocked by a device policy"
-        case .notUsed: "Not used"
+        case .notUsed: "Not used in this version (never asked for)"
         }
     }
 
@@ -98,7 +98,8 @@ public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
 public enum PermissionAction: String, Sendable, Equatable, CaseIterable {
     /// Ask macOS, which may show its prompt. Only from a button the user pressed.
     case request
-    /// Ask macOS again after a lost grant (Screen Recording, #29).
+    /// Ask macOS again after a lost grant (Screen Recording, #29). May show
+    /// the macOS prompt, so only from a button the user pressed.
     case checkAgain
     /// Open the permission's page in System Settings (``AppPermission/settingsURL``).
     case openSettings
@@ -170,18 +171,26 @@ public enum PermissionsOverview {
         case .notGranted:
             PermissionRow(
                 permission: .screenRecording, status: .off,
-                effect: "No screenshots or screen text are recorded. Apps and idle time are still tracked.",
+                effect: "No screenshots or screen text are recorded. " + screenRecordingContinues,
                 actions: [.request, .openSettings]
             )
         case .lost:
             PermissionRow(
                 permission: .screenRecording, status: .lost,
                 effect: "Screenshots are paused until it is on again (macOS 15 and later ask about once a month). "
-                    + "Apps and idle time are still tracked.",
+                    + screenRecordingContinues,
                 actions: [.openSettings, .checkAgain]
             )
         }
     }
+
+    static let screenRecordingContinues = "Apps, window titles, sites and idle time are still recorded."
+    static let accessibilityOffEffect = "Window titles and browser sites are not read, so activity is recorded "
+        + "by app name only, and no screenshots are taken while a browser is in front. Other apps' screenshots "
+        + "and screen text are still recorded."
+    static let automationOffEffect = "Sites in browsers without it are not checked, so no screenshots are taken "
+        + "while those browsers are in front. Their time is still recorded, without titles or sites."
+    static let cameraOffEffect = "No presence checks are made, so the timeline shows no presence markers."
 
     static func accessibilityRow(_ trust: AccessibilityTrustState) -> PermissionRow {
         switch trust {
@@ -190,8 +199,7 @@ public enum PermissionsOverview {
         case .notTrusted:
             PermissionRow(
                 permission: .accessibility, status: .off,
-                effect: "Window titles and browser sites are not read, so only app names are recorded, "
-                    + "and browsers are not captured.",
+                effect: accessibilityOffEffect,
                 actions: [.request, .openSettings]
             )
         }
@@ -225,8 +233,7 @@ public enum PermissionsOverview {
         if browsers.count > granted.count + undecided.count { actions.append(.openSettings) }
         let effect: String? = status.isSatisfied
             ? nil
-            : "Sites in browsers without it are not checked, so those browsers are not captured. "
-                + "Their time is still recorded, without titles or sites."
+            : automationOffEffect
         return PermissionRow(
             permission: .automation, status: status, effect: effect, actions: actions, browsers: browsers
         )
@@ -234,12 +241,9 @@ public enum PermissionsOverview {
 
     static func cameraRow(_ camera: CameraPermission?) -> PermissionRow {
         guard let camera else {
-            return PermissionRow(
-                permission: .camera, status: .notUsed,
-                effect: "This version does not use the camera and never asks for it.", actions: []
-            )
+            return PermissionRow(permission: .camera, status: .notUsed, effect: nil, actions: [])
         }
-        let noChecks = "No presence checks are made, so time away from the desk is not told apart."
+        let noChecks = cameraOffEffect
         return switch camera {
         case .granted:
             PermissionRow(permission: .camera, status: .granted, effect: nil, actions: [])
