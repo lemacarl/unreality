@@ -117,6 +117,10 @@ struct UserBlocklistStorageTests {
         #expect(read.apps == ["com.*.x"])
         #expect(read.sites == ["com", "chase.com：443"])
         #expect(!read.apps.contains(where: BlocklistEntryValidation.isValidApp))
+        // A pattern the typed form refuses but Blocklist applies is not flagged.
+        #expect(BlocklistEntryValidation.isValidApp("foo.*"))
+        #expect(Blocklist(bundleIDPatterns: ["foo.*"]).excludes(bundleID: "foo.bar"))
+        #expect(!BlocklistEntryValidation.isValidApp("*") && !BlocklistEntryValidation.isValidApp(".*"))
         #expect(!read.sites.contains(where: BlocklistEntryValidation.isValidSite))
     }
 

@@ -203,7 +203,7 @@ public struct PrivacyRules: Sendable, Equatable {
 /// are never read and their samples (also app-only ones) are dropped.
 ///
 /// The app keeps one instance as the single source of truth for the user's
-/// rules: update ``rules`` to apply a changed blocklist (settings UI, M6),
+/// rules: update ``rules`` to apply a changed blocklist (`BlocklistSettingsModel`),
 /// and build stored events through ``event(from:until:url:source:sessionID:)``
 /// on this instance, then hand the `Sendable` `FilteredEvent` to storage,
 /// rather than keeping a copy of the rules that could go stale.
