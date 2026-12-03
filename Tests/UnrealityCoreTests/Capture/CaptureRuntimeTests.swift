@@ -164,6 +164,16 @@ struct CaptureRuntimeTests {
         #expect(runtime.lastSkipReason == nil)
     }
 
+    @Test("pausing or resuming clears the last skip reason (#162)")
+    func pauseClearsSkip() async {
+        capturer.permissionState = .notGranted
+        await runtime.start()
+        await tick()
+        #expect(runtime.lastSkipReason == .permissionNotGranted)
+        state.pause()
+        #expect(runtime.lastSkipReason == nil)
+    }
+
     @Test("a raw-capture retention failure stops keeping full-size images until a run succeeds")
     func retentionFailures() async {
         await runtime.start()

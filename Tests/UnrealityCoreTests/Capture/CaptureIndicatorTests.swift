@@ -33,26 +33,34 @@ struct CaptureIndicatorTests {
         #expect(indicator(skip: .idle) == .blocked(.idle))
     }
 
-    @Test("each skip reason maps to a block, or to running for a passing failure", arguments: [
-        (ScreenCaptureSkipReason.screenLocked, CaptureIndicator.blocked(.screenLocked)),
+    static let skipMapping: [(ScreenCaptureSkipReason, CaptureIndicator)] = [
+        (.noTrackedActivity, .blocked(.excluded)),
+        (.screenLocked, .blocked(.screenLocked)),
         (.idle, .blocked(.idle)),
         (.lowPower, .blocked(.lowPower)),
-        (.noTrackedActivity, .blocked(.nothingTracked)),
-        (.uncheckedSite, .blocked(.nothingTracked)),
-        (.browserAutomationOff, .blocked(.nothingTracked)),
+        (.uncheckedSite, .blocked(.siteUnchecked)),
+        (.browserAutomationOff, .blocked(.siteUnchecked)),
+        (.failed, .blocked(.screenshotsFailing)),
+        (.timedOut, .blocked(.screenshotsFailing)),
         (.permissionNotGranted, .running), // the live permission decides
         (.busy, .running),
-        (.superseded, .running),
-        (.failed, .running),
-        (.timedOut, .running)
-    ])
+        (.superseded, .running)
+    ]
+
+    @Test("each skip reason maps to a block, or to running for a passing skip", arguments: skipMapping)
     func skips(skip: ScreenCaptureSkipReason, expected: CaptureIndicator) {
         #expect(indicator(skip: skip) == expected)
     }
 
-    @Test("every skip reason is covered by the mapping test")
+    @Test("the mapping test covers every skip reason")
     func allSkipsCovered() {
-        #expect(ScreenCaptureSkipReason.allCases.count == 11)
+        #expect(Set(Self.skipMapping.map(\.0)) == Set(ScreenCaptureSkipReason.allCases))
+    }
+
+    @Test("only nothing-recorded blocks say activity stops")
+    func recordsActivity() {
+        let stopping = CaptureBlockReason.allCases.filter { !$0.recordsActivity }
+        #expect(stopping == [.unavailable, .notStarted, .excluded])
     }
 
     @Test("only blocks the user can fix need action")

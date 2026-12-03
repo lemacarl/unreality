@@ -46,7 +46,9 @@ public final class CaptureRuntime {
     public private(set) var isRunning = false
     /// The skip reason of the last tick that did not capture, or `nil` once a
     /// frame is captured (handed to the recorder or found to be a duplicate,
-    /// so the indicator shows capture running, #162). Memory only.
+    /// so the indicator shows capture running, #162), on pause or resume, and
+    /// for ``ScreenCaptureSkipReason/noTrackedActivity`` when a tracked
+    /// sample arrives. Memory only.
     public private(set) var lastSkipReason: ScreenCaptureSkipReason?
     /// The last recorder drop reason, or `nil` after a stored frame.
     public private(set) var lastDropReason: CaptureRecordDropReason?
@@ -142,7 +144,11 @@ public final class CaptureRuntime {
         recorder.keepsFullSize = keepsFullSize && !retentionFailing
         recorder.start { [weak self] in self?.recorded($0) }
         controller.start { [weak self] in self?.captured($0) }
-        subscription = captureState.onChange { [weak self] _ in self?.resetDetector() }
+        subscription = captureState.onChange { [weak self] _ in
+            self?.resetDetector()
+            // A reason from before a pause or resume no longer holds (#162).
+            self?.lastSkipReason = nil
+        }
         coordinator.startSignals { [weak self] in self?.received($0) }
         idleMonitor.start { [weak self] transition in
             Task { @MainActor in
@@ -214,6 +220,9 @@ public final class CaptureRuntime {
         case .boundary:
             resetDetector()
         case let .sample(sample):
+            // Tracked activity is in front again: it is recorded from now on,
+            // so the indicator need not wait for the next tick (#162).
+            if lastSkipReason == .noTrackedActivity { lastSkipReason = nil }
             let key = SampleKey(sample)
             if key != lastSampleKey {
                 detector.reset()
@@ -231,7 +240,7 @@ public final class CaptureRuntime {
             lastBlocklist = blocklist
         }
         guard case let .captured(frame, _) = outcome else {
-            if case let .skipped(reason) = outcome { lastSkipReason = reason }
+            if case let .skipped(reason) = outcome, lastSkipReason != reason { lastSkipReason = reason }
             return
         }
         // Trust changed and the source sent a new snapshot: the frame may show

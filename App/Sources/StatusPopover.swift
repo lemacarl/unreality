@@ -118,13 +118,19 @@ extension AppModel {
 
 /// Presentation of the capture indicator for the menu bar (UI-only, so it
 /// lives in the app shell rather than the core). Names no app, window or site.
+/// A crossed-out eye means nothing is recorded; an eye means activity is
+/// recorded, even when screenshots are not.
 extension CaptureIndicator {
     /// SF Symbol for the status item; rendered as a template image.
     var symbolName: String {
         switch self {
         case .running: "eye"
         case .paused: "eye.slash"
-        case let .blocked(reason): reason.needsAction ? "eye.trianglebadge.exclamationmark" : "eye.slash.circle"
+        case let .blocked(reason) where reason.needsAction: "eye.trianglebadge.exclamationmark"
+        // Not shown on the icon: an onlooker or a screen share would see
+        // when an excluded app or site is in front. The popover says it.
+        case .blocked(.excluded): "eye"
+        case let .blocked(reason): reason.recordsActivity ? "eye.circle" : "eye.slash.circle"
         }
     }
 
@@ -132,21 +138,26 @@ extension CaptureIndicator {
         switch self {
         case .running: "Capture running"
         case .paused: "Capture paused"
-        case let .blocked(reason): reason.needsAction ? "Capture blocked" : "Capture waiting"
+        case let .blocked(reason) where reason.recordsActivity:
+            reason.needsAction ? "Screenshots blocked" : "Screenshots waiting"
+        case let .blocked(reason): reason.needsAction ? "Capture blocked" : "Not recording"
         }
     }
 
     /// Why capture is blocked or waiting; `nil` while running or paused.
     var detail: String? {
         guard case let .blocked(reason) = self else { return nil }
+        let still = " Activity is still recorded."
         return switch reason {
         case .unavailable: "The database could not be opened, so nothing is recorded."
         case .notStarted: "Capture is starting or stopped."
-        case .screenRecordingOff: "Screen Recording is off: no screenshots are taken. Activity is still recorded."
-        case .screenLocked: "The screen is locked or asleep."
-        case .idle: "No recent keyboard, mouse or trackpad input."
-        case .lowPower: "Low Power Mode is on or the battery is low."
-        case .nothingTracked: "Nothing tracked is in front (an excluded or unchecked app or site)."
+        case .excluded: "An excluded app or site, or no app, is in front."
+        case .screenRecordingOff: "Screen Recording is off, so no screenshots are taken." + still
+        case .screenLocked: "The screen is locked or asleep." + still
+        case .idle: "No recent keyboard, mouse or trackpad input; the time is recorded as idle."
+        case .lowPower: "Low Power Mode is on or the battery is low." + still
+        case .siteUnchecked: "The site in front could not be checked, so it is not captured." + still
+        case .screenshotsFailing: "The last screenshot failed or timed out." + still
         }
     }
 
