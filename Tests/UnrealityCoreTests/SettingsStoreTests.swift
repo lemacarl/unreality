@@ -83,8 +83,9 @@ struct SettingKeyTests {
             AppSettings.idleThresholdMinutes, AppSettings.rawCaptureRetentionHours, AppSettings.contentRetentionDays,
             AppSettings.duplicateFrameTolerancePermille
         ]
-        #expect(Set(keys.map(\.name)) == AppSettings.allNames)
-        #expect(AppSettings.allNames.count == keys.count)
+        let boolKeys = [AppSettings.aiSummariesEnabled]
+        #expect(Set(keys.map(\.name) + boolKeys.map(\.name)) == AppSettings.allNames)
+        #expect(AppSettings.allNames.count == keys.count + boolKeys.count)
         for key in keys {
             #expect(key.sanitize(key.defaultValue) == key.defaultValue, "\(key.name)")
         }

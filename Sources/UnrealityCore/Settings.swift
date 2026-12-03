@@ -139,13 +139,20 @@ public enum AppSettings {
     )
     public static let duplicateFrameToleranceRange = 0...50
 
+    /// Whether Unreality may send summarisation text to the Claude API
+    /// (#34). Off by default: nothing leaves the device until the user turns
+    /// it on and stores an API key. Read by `ClaudeAIClient` before every
+    /// request; the AI settings tab (#39) shows it.
+    public static let aiSummariesEnabled = SettingKey<Bool>(namespace + "aiSummariesEnabled", default: false)
+
     /// Names of every setting, for stores that must tell settings apart from
     /// other data in the same namespace.
     public static let allNames: Set<String> = [
         idleThresholdMinutes.name,
         rawCaptureRetentionHours.name,
         contentRetentionDays.name,
-        duplicateFrameTolerancePermille.name
+        duplicateFrameTolerancePermille.name,
+        aiSummariesEnabled.name
     ]
 }
 
