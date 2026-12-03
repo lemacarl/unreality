@@ -20,6 +20,9 @@ final class CaptureServices {
     /// earlier lock notifications. The presence gate must share this one
     /// instance when it is wired (#119).
     let lockSource: AnyScreenLockSource
+    /// Automation permission per running browser (#142). Shares the activity
+    /// source's URL provider; prompts only from a button the user pressed.
+    let browserAutomation: BrowserAutomationModel
     private let capturer: ScreenCaptureKitCapturer
     private let trust: SystemAccessibilityTrust
     /// Kept so `stop()` can wait for the last activity writes before quitting.
@@ -51,8 +54,9 @@ final class CaptureServices {
             captureState: captureState, filter: filter, recognizer: FrameTextRecognizer(service: VisionOCRService()),
             encoder: ImageIOCaptureEncoder(), repository: captures
         )
+        let browserURLs = AppleEventBrowserURLProvider()
         let coordinator = ActivityCoordinator(
-            source: WorkspaceActivitySource(browserURLProvider: AppleEventBrowserURLProvider()),
+            source: WorkspaceActivitySource(browserURLProvider: browserURLs),
             captureState: captureState, trust: trust, filter: filter, clock: clock
         )
         let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "capture")
@@ -71,6 +75,7 @@ final class CaptureServices {
             }
         )
         self.writer = writer
+        browserAutomation = BrowserAutomationModel(provider: browserURLs, apps: WorkspaceRunningApps())
         self.coordinator = coordinator
         self.controller = controller
         self.lockSource = lockSource
@@ -109,10 +114,11 @@ final class CaptureServices {
         activity = nil
     }
 
-    /// Re-reads both permissions without prompting.
+    /// Re-reads the permissions without prompting.
     func refreshPermissions() {
         controller.refreshPermission()
         coordinator.refreshAccessibilityTrust()
+        browserAutomation.refresh()
     }
 
     /// Shows the system Screen Recording prompt (only on the user's request).
@@ -125,6 +131,20 @@ final class CaptureServices {
     func requestAccessibility() {
         _ = trust.requestAccess()
         coordinator.refreshAccessibilityTrust()
+    }
+
+    /// Shows the system Automation prompt for one browser (only on the
+    /// user's request; nothing happens unless it is undecided).
+    func requestAutomation(for browser: BrowserAutomationEntry) {
+        Task { await browserAutomation.request(browser) }
+    }
+
+    /// Opens System Settings > Privacy & Security > Automation, where a
+    /// denied browser is turned back on (macOS does not prompt again).
+    func openAutomationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     /// Retention on a utility queue; failed steps are logged by name only.
