@@ -136,11 +136,16 @@ public enum HourlySummaryPrompt {
         return rounded == 0 && seconds > 0 ? "<1" : String(rounded)
     }
 
-    /// `text` on one line, cut to `maxLength` Unicode scalars (default
-    /// ``maxFieldLength``), with control and invisible characters turned
-    /// into spaces and angle brackets (also fullwidth ones) replaced, so
-    /// recorded text cannot close the data tag.
-    public static func clean(_ text: String, maxLength: Int = maxFieldLength) -> String {
+    /// `text` on one line, cut to ``maxFieldLength`` Unicode scalars, with
+    /// control and invisible characters turned into spaces and angle
+    /// brackets (also fullwidth ones) replaced, so recorded text cannot close
+    /// the data tag.
+    public static func clean(_ text: String) -> String {
+        clean(text, maxLength: maxFieldLength)
+    }
+
+    /// ``clean(_:)`` with another length limit, in Unicode scalars.
+    public static func clean(_ text: String, maxLength: Int) -> String {
         let mapped = text.map { character -> Character in
             if character == "<" || character == "＜" { return "‹" }
             if character == ">" || character == "＞" { return "›" }
