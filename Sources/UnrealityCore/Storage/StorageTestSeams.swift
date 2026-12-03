@@ -36,4 +36,24 @@ extension DatabaseManager {
             try body()
         }
     }
+
+    /// Creates a table holding one row, as a later migration (hourly
+    /// summaries, #151) would add, for the delete-all tests.
+    func createTableWithOneRow(named name: String) throws {
+        let table = name.quotedDatabaseIdentifier
+        try writer.write { database in
+            try database.execute(sql: "CREATE TABLE \(table) (id INTEGER PRIMARY KEY, text TEXT)")
+            try database.execute(sql: "INSERT INTO \(table) (text) VALUES ('later-table')")
+        }
+    }
+
+    /// Names of the tables delete-all empties.
+    func dataTableNames() throws -> [String] {
+        try writer.read { try Self.dataTables($0) }
+    }
+
+    /// Rows in `table`.
+    func rowCount(of table: String) throws -> Int {
+        try writer.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM \(table.quotedDatabaseIdentifier)") ?? 0 }
+    }
 }
