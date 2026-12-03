@@ -45,7 +45,8 @@ public final class CaptureRuntime {
     /// True between a completed ``start()`` and ``stop()``.
     public private(set) var isRunning = false
     /// The skip reason of the last tick that did not capture, or `nil` once a
-    /// frame is handed to the recorder. Memory only.
+    /// frame is captured (handed to the recorder or found to be a duplicate,
+    /// so the indicator shows capture running, #162). Memory only.
     public private(set) var lastSkipReason: ScreenCaptureSkipReason?
     /// The last recorder drop reason, or `nil` after a stored frame.
     public private(set) var lastDropReason: CaptureRecordDropReason?
@@ -239,11 +240,11 @@ public final class CaptureRuntime {
             lastSkipReason = .superseded
             return
         }
+        lastSkipReason = nil
         if detector.check(frame).isDuplicate {
             duplicateCount += 1
             return
         }
-        lastSkipReason = nil
         recorder.receive(outcome)
     }
 

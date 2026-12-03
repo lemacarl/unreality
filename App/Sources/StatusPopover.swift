@@ -11,22 +11,30 @@ struct StatusPopover: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     private var store: CaptureStateStore { model.captureState }
+    private var indicator: CaptureIndicator { model.captureIndicator }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: store.state.symbolName)
-                    .foregroundStyle(store.isPaused ? Color.secondary : Color.accentColor)
+                Image(systemName: indicator.symbolName)
+                    .foregroundStyle(indicator.tint)
                     .font(.title2)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(AppIdentity.displayName)
                         .font(.headline)
-                    Text(store.state.title)
+                    Text(indicator.title)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    if let detail = indicator.detail {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
+            .accessibilityElement(children: .combine)
 
             CaptureStatusView(capture: model.capture)
 
@@ -38,7 +46,7 @@ struct StatusPopover: View {
             }
             .controlSize(.large)
             .accessibilityLabel(store.state.toggleActionTitle)
-            .accessibilityValue(store.state.title)
+            .accessibilityValue(indicator.title)
 
             Text(hotkeyCaption)
                 .font(.caption)
@@ -97,14 +105,26 @@ extension Hotkey {
     }
 }
 
-/// Presentation of `CaptureState` for the menu bar (UI-only, so it lives in
-/// the app shell rather than the core).
-extension CaptureState {
+extension AppModel {
+    /// What the menu-bar icon and the popover show (#162), from live state.
+    var captureIndicator: CaptureIndicator {
+        CaptureIndicator(
+            state: captureState.state, isAvailable: capture != nil, isRunning: capture?.runtime.isRunning ?? false,
+            screenRecording: capture?.controller.permission ?? .granted,
+            lastSkipReason: capture?.runtime.lastSkipReason
+        )
+    }
+}
+
+/// Presentation of the capture indicator for the menu bar (UI-only, so it
+/// lives in the app shell rather than the core). Names no app, window or site.
+extension CaptureIndicator {
     /// SF Symbol for the status item; rendered as a template image.
     var symbolName: String {
         switch self {
         case .running: "eye"
         case .paused: "eye.slash"
+        case let .blocked(reason): reason.needsAction ? "eye.trianglebadge.exclamationmark" : "eye.slash.circle"
         }
     }
 
@@ -112,9 +132,34 @@ extension CaptureState {
         switch self {
         case .running: "Capture running"
         case .paused: "Capture paused"
+        case let .blocked(reason): reason.needsAction ? "Capture blocked" : "Capture waiting"
         }
     }
 
+    /// Why capture is blocked or waiting; `nil` while running or paused.
+    var detail: String? {
+        guard case let .blocked(reason) = self else { return nil }
+        return switch reason {
+        case .unavailable: "The database could not be opened, so nothing is recorded."
+        case .notStarted: "Capture is starting or stopped."
+        case .screenRecordingOff: "Screen Recording is off: no screenshots are taken. Activity is still recorded."
+        case .screenLocked: "The screen is locked or asleep."
+        case .idle: "No recent keyboard, mouse or trackpad input."
+        case .lowPower: "Low Power Mode is on or the battery is low."
+        case .nothingTracked: "Nothing tracked is in front (an excluded or unchecked app or site)."
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .running: .accentColor
+        case .paused: .secondary
+        case let .blocked(reason): reason.needsAction ? .orange : .secondary
+        }
+    }
+}
+
+extension CaptureState {
     var toggleActionTitle: String {
         switch self {
         case .running: "Pause Capture"
