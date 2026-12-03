@@ -36,6 +36,12 @@ public enum HourlySummaryGap: Sendable, Equatable {
     /// would fail the same way. (A 400 `badRequest` is deferred instead: it
     /// can come from parameters the app controls, such as a model change.)
     case rejected(AIClientError)
+    /// Too little was recorded to tell what the hour was spent on
+    /// (``HourlySummarizer/minimumActiveSeconds``); nothing was sent (#38).
+    case insufficientData
+    /// The reply named or claimed more than was sent (``SummaryGrounding``),
+    /// so it is not kept (#38).
+    case ungrounded(SummaryGrounding.Problem)
 }
 
 /// What summarising one hour came to.
@@ -62,6 +68,11 @@ public enum HourlySummaryOutcome: Sendable, Equatable {
 /// see ``AIClient``). Repository reads are synchronous: call it off the
 /// main actor.
 public struct HourlySummarizer: Sendable {
+    /// An hour with less app and web time than this is not sent: a minute
+    /// or two cannot say what the work was, and a model asked anyway tends
+    /// to fill the gap (#38).
+    public static let minimumActiveSeconds: TimeInterval = 120
+
     private let client: any AIClient
     private let activity: any ActivityRepository
     private let captures: any CaptureRepository
@@ -91,11 +102,17 @@ public struct HourlySummarizer: Sendable {
     /// Summarises an already built input.
     public func summarize(_ input: HourlySummaryInput) async -> HourlySummaryOutcome {
         guard let request = HourlySummaryPrompt.request(for: input, timeZone: timeZone) else { return .noActivity }
+        guard input.activeSeconds >= Self.minimumActiveSeconds else { return .noSummary(.insufficientData) }
         guard !Task.isCancelled else { return .deferred(.cancelled) }
         do {
             let response = try await client.complete(request)
             let text = response.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard response.stopReason == .endTurn, !text.isEmpty else { return .noSummary(.incomplete) }
+            if let problem = SummaryGrounding.problem(
+                in: text, sent: SummaryGrounding.sentText(of: request), limit: input.durationLimit
+            ) {
+                return .noSummary(.ungrounded(problem))
+            }
             return .summarized(HourlySummary(
                 hour: input.hour, text: text, model: response.model,
                 inputTokens: response.inputTokens, outputTokens: response.outputTokens
