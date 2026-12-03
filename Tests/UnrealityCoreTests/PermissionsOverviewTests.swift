@@ -37,11 +37,11 @@ struct PermissionsOverviewTests {
             screenRecording: .granted, accessibility: .trusted, browsers: [Self.browser(Self.safari, .granted)],
             camera: .granted
         )
-        #expect(rows.allSatisfy { $0.status == .on && $0.effect == nil && $0.actions.isEmpty })
+        #expect(rows.allSatisfy { $0.status == .granted && $0.effect == nil && $0.actions.isEmpty })
     }
 
     @Test("Screen Recording: each state, its degraded mode and actions", arguments: [
-        (ScreenRecordingAccess.granted, PermissionStatus.on, [PermissionAction]()),
+        (ScreenRecordingAccess.granted, PermissionStatus.granted, [PermissionAction]()),
         (.notGranted, .off, [.request, .openSettings]),
         (.lost, .lost, [.openSettings, .checkAgain])
     ])
@@ -61,12 +61,12 @@ struct PermissionsOverviewTests {
         #expect(row?.status == .off)
         #expect(row?.actions == [.request, .openSettings])
         #expect(row?.effect?.contains("Window titles") == true)
-        #expect(Self.row(.accessibility, accessibility: .trusted)?.status == .on)
+        #expect(Self.row(.accessibility, accessibility: .trusted)?.status == .granted)
     }
 
     @Test("Automation: summarised over the running browsers", arguments: [
         ([BrowserAutomationPermission](), PermissionStatus.noBrowserRunning, [PermissionAction]()),
-        ([.granted, .granted], .on, []),
+        ([.granted, .granted], .granted, []),
         ([.granted, .notDetermined], .partial, [.request]),
         ([.denied, .granted], .partial, [.openSettings]),
         ([.notDetermined, .notDetermined], .off, [.request]),
@@ -92,7 +92,7 @@ struct PermissionsOverviewTests {
     }
 
     @Test("camera: each state once it is used", arguments: [
-        (CameraPermission.granted, PermissionStatus.on, [PermissionAction]()),
+        (CameraPermission.granted, PermissionStatus.granted, [PermissionAction]()),
         (.notDetermined, .off, [.request]),
         (.denied, .denied, [.openSettings]),
         (.restricted, .restricted, [])
