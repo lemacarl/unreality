@@ -129,7 +129,7 @@ struct RunnerRig {
 
 /// A scheduler whose actions run only when the test says, even after they
 /// were cancelled: like a `DispatchScheduler` timer already firing.
-final class ManualScheduler: Scheduler, @unchecked Sendable {
+final class FiringScheduler: Scheduler, @unchecked Sendable {
     private let lock = NSLock()
     private var scheduled: [@Sendable () -> Void] = []
 

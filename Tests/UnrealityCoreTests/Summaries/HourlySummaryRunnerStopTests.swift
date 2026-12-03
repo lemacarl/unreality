@@ -28,7 +28,7 @@ struct HourlySummaryRunnerStopTests {
     @Test("a tick already firing when stop() lands, or from before a later start(), starts no run")
     func staleTick() async throws {
         let client = FakeAIClient()
-        let scheduler = ManualScheduler()
+        let scheduler = FiringScheduler()
         let rig = try Rig(client: client, scheduler: scheduler)
         try rig.activity(inHour: 0)
         rig.runner.start()
