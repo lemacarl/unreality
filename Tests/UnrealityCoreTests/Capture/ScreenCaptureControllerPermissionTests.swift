@@ -68,7 +68,6 @@ struct ScreenCaptureControllerPermissionTests {
         #expect(controller.access == .granted)
         #expect(outcomes.entries == ["captured", "permissionNotGranted", "permissionNotGranted", "captured"])
         #expect(capturer.permissionRequests == 0)
-        #expect(capturer.refusalResets == 0)
     }
 
     @Test("a capture macOS refuses reads lost, also when the permission check still says granted")
@@ -80,6 +79,8 @@ struct ScreenCaptureControllerPermissionTests {
         #expect(controller.permission == .notGranted)
         #expect(controller.access == .lost)
         #expect(outcomes.entries == ["permissionNotGranted"])
+        // The fake has no refusal latch, so it reads granted again at the next
+        // check; ScreenCaptureKitCapturerTests covers the real capturer's latch.
     }
 
     @Test("granted after launch, then lost, reads lost")

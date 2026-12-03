@@ -164,11 +164,11 @@ final class CaptureServices {
 
     /// Opens System Settings > Privacy & Security > Screen Recording, where
     /// a denied or lost grant is turned back on (#29): macOS shows its prompt
-    /// only once per app. The capturer trusts its permission check again, so
-    /// capture resumes at the next tick after the grant, with no relaunch
-    /// where macOS reports it (the popover asks for one otherwise).
+    /// only once per app. Opening it asks macOS nothing; capture resumes at
+    /// the next tick once the permission reads granted, or after "Check
+    /// Again" (``requestScreenRecording()``) where macOS still reports the
+    /// old refusal.
     func openScreenRecordingSettings() {
-        capturer.resetRefusal()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
         }
