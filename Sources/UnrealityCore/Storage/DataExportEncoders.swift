@@ -113,15 +113,19 @@ struct ExportCSVEncoder {
     }
 
     /// Characters that make a spreadsheet read a cell as a formula.
-    private static let formulaStarts: Set<Character> = ["=", "+", "-", "@", "\t", "\r", "\n"]
+    /// Unicode scalars, not Characters: `"\r\n"` is one Character that
+    /// equals neither `"\r"` nor `"\n"`.
+    private static let formulaStarts: Set<Unicode.Scalar> = ["=", "+", "-", "@", "\t", "\r", "\n"]
 
     static func neutralised(_ text: String) -> String {
-        guard let first = text.first, formulaStarts.contains(first) else { return text }
+        guard let first = text.unicodeScalars.first, formulaStarts.contains(first) else { return text }
         return "'" + text
     }
 
     static func quoted(_ text: String) -> String {
-        guard text.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) else { return text }
+        guard text.unicodeScalars.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) else {
+            return text
+        }
         return "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }

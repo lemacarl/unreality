@@ -190,7 +190,7 @@ struct ExportColumn {
 }
 
 /// One exported value.
-enum ExportValue: Equatable {
+enum ExportValue: Sendable, Equatable {
     case null
     case integer(Int64)
     case real(Double)
