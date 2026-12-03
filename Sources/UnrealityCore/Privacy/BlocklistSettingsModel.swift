@@ -95,6 +95,9 @@ public final class BlocklistSettingsModel {
     @ObservationIgnored private let filter: PrivacyFilter
 
     /// Loads the stored blocklist and applies it to `filter` immediately.
+    /// The stored list reaches the filter only here, so the app must create
+    /// this model at launch, before anything samples or captures, never
+    /// lazily when the settings window opens.
     public init(store: any BlocklistStore, filter: PrivacyFilter) {
         self.store = store
         self.filter = filter
@@ -106,7 +109,6 @@ public final class BlocklistSettingsModel {
     /// pattern) or the bundle ID of an app the user picked. Typing a default
     /// that is switched off switches it back on. An entry a broader one
     /// covers is still stored, so it stays excluded if that one goes.
-    @discardableResult
     public func addApp(_ text: String, isChosenApp: Bool = false) -> Result<BlocklistAddition, BlocklistEntryProblem> {
         let validated = isChosenApp ? BlocklistEntryValidation.chosenApp(text) : BlocklistEntryValidation.app(text)
         guard case let .success(entry) = validated else { return validated.map { BlocklistAddition(entry: $0) } }
@@ -125,7 +127,6 @@ public final class BlocklistSettingsModel {
     /// Adds a site, stored in canonical form. Typing a default that is
     /// switched off switches it back on. An entry a broader one covers is
     /// still stored, so it stays excluded if that one goes.
-    @discardableResult
     public func addSite(_ text: String) -> Result<BlocklistAddition, BlocklistEntryProblem> {
         let validated = BlocklistEntryValidation.site(text)
         guard case let .success(entry) = validated else { return validated.map { BlocklistAddition(entry: $0) } }
@@ -149,12 +150,12 @@ public final class BlocklistSettingsModel {
     }
 
     /// Whether the default app `pattern` is switched on.
-    public func isDefaultAppExcluded(_ pattern: String) -> Bool {
+    public func isDefaultAppEnabled(_ pattern: String) -> Bool {
         !blocklist.disabledDefaultApps.contains(pattern)
     }
 
     /// Whether the default site `domain` is switched on.
-    public func isDefaultSiteExcluded(_ domain: String) -> Bool {
+    public func isDefaultSiteEnabled(_ domain: String) -> Bool {
         !blocklist.disabledDefaultSites.contains(domain)
     }
 
@@ -188,11 +189,11 @@ public final class BlocklistSettingsModel {
     }
 
     private var activeApps: [String] {
-        DefaultExclusions.allBundleIDPatterns.filter(isDefaultAppExcluded) + blocklist.apps
+        DefaultExclusions.allBundleIDPatterns.filter(isDefaultAppEnabled) + blocklist.apps
     }
 
     private var activeSites: [String] {
-        DefaultExclusions.allDomains.filter(isDefaultSiteExcluded) + blocklist.sites
+        DefaultExclusions.allDomains.filter(isDefaultSiteEnabled) + blocklist.sites
     }
 
     /// An active prefix pattern that already covers `entry`.

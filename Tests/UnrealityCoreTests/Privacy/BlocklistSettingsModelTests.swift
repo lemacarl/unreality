@@ -69,8 +69,8 @@ struct BlocklistSettingsModelTests {
         #expect(model.addSite("https://CHASE.com/x") == .failure(.alreadyExcluded("chase.com")))
         #expect(model.addApp("COM.APPLE.MAIL") == .failure(.alreadyExcluded("com.apple.mail")))
         #expect(model.addApp("com.1password.*") == .failure(.alreadyExcluded("com.1password.*")))
-        model.addSite("example.com")
-        model.addApp("com.example.vault")
+        _ = model.addSite("example.com")
+        _ = model.addApp("com.example.vault")
         #expect(model.addSite("Example.com") == .failure(.alreadyExcluded("example.com")))
         #expect(model.addApp("COM.example.Vault", isChosenApp: true) == .failure(.alreadyExcluded("com.example.vault")))
         #expect(store.saveCount == 2)
@@ -112,8 +112,8 @@ struct BlocklistSettingsModelTests {
     @Test("removing an entry applies at once and persists")
     func remove() {
         let model = makeModel()
-        model.addApp("com.example.vault")
-        model.addSite("example.com")
+        _ = model.addApp("com.example.vault")
+        _ = model.addSite("example.com")
         model.removeApp("com.example.vault")
         model.removeSite("example.com")
         #expect(filter.allowsWindowTitle(for: app("com.example.vault")))
@@ -125,10 +125,10 @@ struct BlocklistSettingsModelTests {
     @Test("defaults can be switched off and back on, and persist")
     func toggleDefaults() {
         let model = makeModel()
-        #expect(model.isDefaultSiteExcluded("chase.com"))
+        #expect(model.isDefaultSiteEnabled("chase.com"))
         model.setDefaultSite("chase.com", excluded: false)
         model.setDefaultApp("com.apple.mail", excluded: false)
-        #expect(!model.isDefaultSiteExcluded("chase.com"))
+        #expect(!model.isDefaultSiteEnabled("chase.com"))
         #expect(model.hasDisabledDefaults)
         #expect(!filter.rules.blocklist.excludes(host: "chase.com"))
         #expect(filter.allowsWindowTitle(for: app("com.apple.mail")))
@@ -176,7 +176,44 @@ struct BlocklistSettingsModelTests {
     func keepsRedaction() {
         filter.rules.urlRedaction = .hostOnly
         let model = makeModel()
-        model.addSite("example.com")
+        _ = model.addSite("example.com")
         #expect(filter.rules.urlRedaction == .hostOnly)
+    }
+
+    @Test("no-op changes do not save")
+    func noOpChanges() {
+        let model = makeModel()
+        model.removeApp("com.example.none")
+        model.removeSite("none.example")
+        model.setDefaultSite("chase.com", excluded: true)
+        model.setDefaultApp("com.apple.mail", excluded: true)
+        model.restoreDefaults()
+        #expect(store.saveCount == 0)
+    }
+
+    @Test("the filter has the change before the store saves it")
+    func appliesBeforeSaving() {
+        let spy = OrderSpyStore(filter: filter)
+        let model = BlocklistSettingsModel(store: spy, filter: filter)
+        _ = model.addSite("example.com")
+        #expect(spy.filterHadSavedList == [true])
+    }
+}
+
+/// Records, at each save, whether the filter already applied the saved list.
+@MainActor
+private final class OrderSpyStore: BlocklistStore, @unchecked Sendable {
+    // @unchecked: used on the main actor only, from one test.
+    let filter: PrivacyFilter
+    var filterHadSavedList: [Bool] = []
+
+    init(filter: PrivacyFilter) { self.filter = filter }
+
+    nonisolated func load() -> UserBlocklist { .empty }
+
+    nonisolated func save(_ blocklist: UserBlocklist) {
+        MainActor.assumeIsolated {
+            filterHadSavedList.append(filter.rules.blocklist == blocklist.effectiveBlocklist)
+        }
     }
 }

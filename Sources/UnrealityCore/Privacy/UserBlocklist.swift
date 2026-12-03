@@ -56,7 +56,8 @@ extension UserBlocklist {
         static let disabledDefaultSites = "disabledDefaultSites"
     }
 
-    /// The stored format's version.
+    /// The stored format's version. A reader that finds a higher one keeps
+    /// the user's entries it can parse and switches no default off.
     public static let formatVersion = 1
 
     /// Stored as one dictionary of string arrays, so a write is atomic and
@@ -118,7 +119,9 @@ extension UserBlocklist {
 /// In-memory ``BlocklistStore`` for tests and previews. Stores the property
 /// list form, so reads go through the same validation as the real store.
 public final class InMemoryBlocklistStore: BlocklistStore, @unchecked Sendable {
-    // @unchecked: all mutable state is guarded by `lock`.
+    // @unchecked: all mutable state is guarded by `lock`. The stored object
+    // is a property list (or, from `setRawObject`, test data that is never
+    // mutated after it is set).
     private let lock = NSLock()
     private var stored: Any?
     private var saves = 0
