@@ -66,7 +66,8 @@ extension DatabaseManager {
             // The counters of ``configurationTables`` stay, so a project id is
             // never given again to a new project.
             for table in ["sqlite_sequence", "sqlite_stat1", "sqlite_stat4"] where try database.tableExists(table) {
-                try database.execute(sql: "DELETE FROM \(table)" + (table == "sqlite_sequence" ? keptCounters : ""))
+                let filter = table == "sqlite_sequence" ? Self.keptCounters : ""
+                try database.execute(sql: "DELETE FROM \(table)" + filter)
             }
             guard let folder else { return (result, nil) }
             var fileError: (any Error)?
