@@ -65,7 +65,7 @@ public enum DailySummaryPrompt {
         }
         var lines = [
             "Day: \(clock.day(input.day.start)) (UTC\(dayOffset))",
-            "Hours with a summary: \(input.hours.count); with no recorded activity: \(input.noActivityHours); "
+            "Hours with a summary: \(input.hours.count); with nothing to summarise: \(input.noActivityHours); "
                 + "without a summary: \(input.hoursWithoutSummary)",
             ""
         ]

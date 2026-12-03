@@ -33,8 +33,9 @@ public struct DailySummaryInput: Sendable, Equatable, CustomStringConvertible, C
     /// Hours the hourly run found nothing to send for.
     public let noActivityHours: Int
     /// Hours the hourly run finished without a summary (refused,
-    /// incomplete, rejected, gave up, unreadable, empty text), including
-    /// pending hours it will no longer try (older than its lookback).
+    /// incomplete, rejected, gave up, unreadable, empty text). A pending row
+    /// it will no longer try (older than its lookback) is not counted, like
+    /// an hour with no row: both are unknown.
     public let hoursWithoutSummary: Int
     /// Hours of the day the hourly run may still summarise: a pending row
     /// or no final record yet, within its lookback. The day is not rolled
@@ -44,7 +45,8 @@ public struct DailySummaryInput: Sendable, Equatable, CustomStringConvertible, C
     /// hour is waiting.
     public let isReady: Bool
 
-    /// Builds the input from hourly `records` at `now`.
+    /// Builds the input from hourly `records` at `now`. `day` must come
+    /// from ``day(containing:timeZone:)`` with the same `timeZone`.
     ///
     /// Pass the records of `day` and of the hour before it
     /// (``recordRange(for:)``), so records stored under another time
@@ -67,10 +69,9 @@ public struct DailySummaryInput: Sendable, Equatable, CustomStringConvertible, C
             case .noActivity: noActivity += 1
             case .noSummary, .unreadable: without += 1
             case .pending:
-                // Superseded by a final record of another zone's hour, or
-                // waiting (counted below), or never tried again.
-                let superseded = finals.contains { HourlySummaryRunner.overlaps($0.hour, record.hour) }
-                if !superseded && record.hour.start < earliest { without += 1 }
+                // Superseded by a final record of another zone's hour,
+                // waiting (counted below), or never tried again (unknown).
+                break
             }
         }
         self.hours = hours

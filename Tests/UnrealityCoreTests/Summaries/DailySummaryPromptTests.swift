@@ -12,7 +12,7 @@ struct DailySummaryPromptTests {
         let expected = """
             <hourly_summaries>
             Day: 2026-12-02 (UTC+00:00)
-            Hours with a summary: 3; with no recorded activity: 1; without a summary: 1
+            Hours with a summary: 3; with nothing to summarise: 1; without a summary: 1
 
             09:00–10:00: Planned the daily rollup in Xcode.
             11:00–12:00: Wrote tests for the rollup and read the Swift docs.
@@ -52,7 +52,8 @@ struct DailySummaryPromptTests {
     func daylightSaving() throws {
         let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
         // 2026-10-25: 02:00 summer time (00:00 UTC), then 02:00 winter time (01:00 UTC).
-        let day = DateInterval(start: Date(timeIntervalSince1970: 1_792_879_200), duration: 25 * 3_600)
+        let day = DailySummaryInput.day(containing: Date(timeIntervalSince1970: 1_792_929_600), timeZone: berlin)
+        #expect(day == DateInterval(start: Date(timeIntervalSince1970: 1_792_879_200), duration: 25 * 3_600))
         let records = [1_792_886_400, 1_792_890_000].enumerated().map { index, start in
             let hour = DateInterval(start: Date(timeIntervalSince1970: TimeInterval(start)), duration: 3_600)
             let summary = HourlySummary(hour: hour, text: "Hour \(index).", model: "m", inputTokens: 1, outputTokens: 1)

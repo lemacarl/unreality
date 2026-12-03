@@ -15,8 +15,8 @@ struct DailySummaryInputTests {
         #expect(input.hours.map(\.interval) == [9, 11, 15].map(Fixtures.hour))
         #expect(input.hours[1].text == "Wrote tests for the rollup\nand read the Swift docs.")
         #expect(input.noActivityHours == 1)
-        // Refused, unreadable, empty text, and a pending hour past the hourly run's lookback.
-        #expect(input.hoursWithoutSummary == 4)
+        // Refused, unreadable and empty text; a pending hour past the hourly run's lookback is unknown.
+        #expect(input.hoursWithoutSummary == 3)
         #expect(input.waitingHours == 0 && input.isReady)
     }
 
