@@ -52,7 +52,9 @@ struct PermissionsOverviewTests {
         #expect(row?.actions == actions)
         #expect((row?.effect == nil) == (access == .granted))
         if access != .granted {
-            #expect(row?.effect?.hasSuffix("Apps, window titles, sites and idle time are still recorded.") == true)
+            let continues = "Apps and idle time are still recorded, and window titles and sites "
+                + "where their permissions allow."
+            #expect(row?.effect?.hasSuffix(continues) == true)
         }
     }
 

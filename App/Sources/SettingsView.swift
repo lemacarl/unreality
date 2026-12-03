@@ -15,6 +15,8 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             CaptureSettingsTab(settings: model.settings)
                 .tabItem { Label("Capture", systemImage: "camera.viewfinder") }
+            PermissionsSettingsTab(capture: model.capture)
+                .tabItem { Label("Permissions", systemImage: "lock.shield") }
             PrivacySettingsTab(settings: model.settings, dataDeletion: model.dataDeletion)
                 .tabItem { Label("Privacy", systemImage: "hand.raised") }
             BlocklistSettingsTab(model: model.blocklist)
