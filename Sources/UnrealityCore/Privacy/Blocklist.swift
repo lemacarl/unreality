@@ -25,7 +25,8 @@ import Foundation
 ///
 /// Empty or invalid entries are ignored. The defaults (``defaults``, listed
 /// in docs/PRIVACY.md) are extended with the user's own entries via
-/// ``union(_:)``; the settings UI that collects them comes later (M6).
+/// ``union(_:)``; ``UserBlocklist/effectiveBlocklist`` builds the list the
+/// filter applies, including defaults the user switched off (#42).
 public struct Blocklist: Sendable, Equatable {
     /// Exact bundle identifiers, lowercased.
     public let bundleIDs: Set<String>
@@ -214,7 +215,7 @@ public struct Blocklist: Sendable, Equatable {
 }
 
 extension Blocklist {
-    /// Built-in exclusions, applied unless the user removes them (M6).
+    /// Built-in exclusions, applied unless the user switches them off (#42).
     /// Keep in sync with docs/PRIVACY.md, "Default exclusions" (a test
     /// compares them).
     public static let defaults = Blocklist(
