@@ -51,6 +51,34 @@ struct HourlySummaryRepositoryTests {
         #expect(try repository.records(in: Self.everything).allSatisfy(\.isFinal))
     }
 
+    @Test("a row this version cannot read comes back as final, and the other rows still do")
+    func unreadable() throws {
+        let database = try DatabaseManager.inMemory()
+        let repository = database.hourlySummaryRepository()
+        try repository.save(Self.summary(0))
+        try database.insertSummaryRow(hour: Self.hour(1), status: "rewritten_by_a_newer_build")
+        try database.insertSummaryRow(hour: Self.hour(2), status: "no_summary", gapReason: "a_newer_reason")
+        try database.insertSummaryRow(hour: Self.hour(3), status: "summarized") // no text
+        let records = try repository.records(in: Self.everything)
+        #expect(records.map(\.state) == [
+            records[0].state, .unreadable, .unreadable, .unreadable
+        ])
+        #expect(records.first == Self.summary(0))
+        #expect(records.allSatisfy(\.isFinal))
+    }
+
+    @Test("an unreadable record, or a summary of another hour, is refused")
+    func refusesUnstorable() throws {
+        let repository = try DatabaseManager.inMemory().hourlySummaryRepository()
+        #expect(throws: StorageError.unstorableSummaryRecord) {
+            try repository.save(HourlySummaryRecord(hour: Self.hour(0), state: .unreadable))
+        }
+        #expect(throws: StorageError.unstorableSummaryRecord) {
+            try repository.save(HourlySummaryRecord(hour: Self.hour(1), state: Self.summary(0).state))
+        }
+        #expect(try repository.records(in: Self.everything).isEmpty)
+    }
+
     @Test("a gap maps to its stored reason; a rejection does not keep its error")
     func gapReasons() {
         #expect(HourlySummaryGapReason(.refused) == .refused)

@@ -20,6 +20,9 @@ public enum StorageError: Error, Equatable {
     /// refuses to touch (not a name the store creates). Their rows were
     /// deleted; any such file was left alone.
     case invalidRawFileNames(Int)
+    /// An hourly summary record that cannot be stored: `.unreadable`, or a
+    /// summary of another hour than its record's (#151).
+    case unstorableSummaryRecord
 }
 
 /// Reads and writes recorded activity. Calls are synchronous and thread-safe;

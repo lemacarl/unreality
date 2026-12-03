@@ -35,6 +35,9 @@ public struct HourlySummaryRecord: Sendable, Equatable, CustomStringConvertible,
         case noActivity
         /// Not summarised yet; deferred `attempts` times so far.
         case pending(attempts: Int)
+        /// A row this version cannot read (written by a newer build, or
+        /// damaged). Final, so the hour is never sent again because of it.
+        case unreadable
     }
 
     public let hour: DateInterval
@@ -57,6 +60,7 @@ public struct HourlySummaryRecord: Sendable, Equatable, CustomStringConvertible,
         case let .noSummary(reason): "HourlySummaryRecord(\(hour.start), noSummary: \(reason.rawValue))"
         case .noActivity: "HourlySummaryRecord(\(hour.start), noActivity)"
         case let .pending(attempts): "HourlySummaryRecord(\(hour.start), pending: \(attempts))"
+        case .unreadable: "HourlySummaryRecord(\(hour.start), unreadable)"
         }
     }
     public var customMirror: Mirror { Mirror(self, children: ["hour": hour], displayStyle: .struct) }
@@ -69,16 +73,21 @@ public struct HourlySummaryRecord: Sendable, Equatable, CustomStringConvertible,
 /// Never log what this returns: summary text describes what the user did.
 public protocol HourlySummaryRepository: Sendable {
     /// Stores `record`, replacing any record of the hour with the same start.
+    /// A `.summarized` record's summary must be of the record's hour; an
+    /// `.unreadable` record is not stored (`StorageError.unstorableSummaryRecord`).
     func save(_ record: HourlySummaryRecord) throws
 
     /// Records of the hours starting in `interval` (half-open), oldest first.
+    /// A row this version cannot read comes back as `.unreadable`, which is
+    /// final, rather than being dropped or failing the read.
     func records(in interval: DateInterval) throws -> [HourlySummaryRecord]
 
     /// Retention and delete-all hook: deletes the records of hours that
     /// started strictly before `cutoff` (an hour is deleted as soon as any
     /// of it is older than the cutoff), then truncates the write-ahead log
-    /// as ``ActivityRepository`` does. Delete-all (#43) passes a future
-    /// cutoff after stopping the hourly run.
+    /// as ``ActivityRepository`` does. To delete everything, pass
+    /// `Date.distantFuture` (rows written while the clock was ahead can
+    /// start in the future) after stopping the hourly run.
     /// - Returns: the number of records deleted.
     @discardableResult
     func deleteRecords(hourStartedBefore cutoff: Date) throws -> Int
@@ -89,13 +98,14 @@ public protocol HourlySummaryRepository: Sendable {
 struct HourlySummaryRow: Codable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "hourly_summaries"
 
-    enum Status: String, Codable {
+    enum Status: String {
         case summarized, noSummary = "no_summary", noActivity = "no_activity", pending
     }
 
     var hourStart: Date
     var hourEnd: Date
-    var status: Status
+    /// Read as text so an unknown value (a newer build) is not a decode error.
+    var status: String
     var text: String?
     var model: String?
     var inputTokens: Int?
@@ -112,49 +122,53 @@ struct HourlySummaryRow: Codable, FetchableRecord, PersistableRecord {
         static let hourStart = Column(CodingKeys.hourStart)
     }
 
-    init(_ record: HourlySummaryRecord) {
+    init(_ record: HourlySummaryRecord) throws {
         hourStart = record.hour.start
         hourEnd = record.hour.end
         attempts = 0
         switch record.state {
         case let .summarized(summary):
-            status = .summarized
+            guard summary.hour == record.hour else { throw StorageError.unstorableSummaryRecord }
+            status = Status.summarized.rawValue
             text = summary.text
             model = summary.model
             inputTokens = summary.inputTokens
             outputTokens = summary.outputTokens
         case let .noSummary(reason):
-            status = .noSummary
+            status = Status.noSummary.rawValue
             gapReason = reason.rawValue
         case .noActivity:
-            status = .noActivity
+            status = Status.noActivity.rawValue
         case let .pending(count):
-            status = .pending
-            attempts = count
+            status = Status.pending.rawValue
+            attempts = max(0, count)
+        case .unreadable:
+            throw StorageError.unstorableSummaryRecord
         }
     }
 
-    /// The record, or `nil` for a row this version cannot read (an unknown
-    /// gap reason or a summary without its text), which is then skipped.
-    var record: HourlySummaryRecord? {
-        guard hourEnd > hourStart else { return nil }
-        let hour = DateInterval(start: hourStart, end: hourEnd)
-        let state: HourlySummaryRecord.State
+    /// The record; `.unreadable` for a row this version cannot read (an
+    /// unknown status or gap reason, or a summary without its text).
+    var record: HourlySummaryRecord {
+        let hour = DateInterval(start: hourStart, end: max(hourStart, hourEnd))
+        return HourlySummaryRecord(hour: hour, state: state(of: hour) ?? .unreadable)
+    }
+
+    private func state(of hour: DateInterval) -> HourlySummaryRecord.State? {
+        guard hourEnd > hourStart, let status = Status(rawValue: status) else { return nil }
         switch status {
         case .summarized:
             guard let text, let model else { return nil }
-            state = .summarized(HourlySummary(
+            return .summarized(HourlySummary(
                 hour: hour, text: text, model: model, inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0
             ))
         case .noSummary:
-            guard let reason = gapReason.flatMap(HourlySummaryGapReason.init(rawValue:)) else { return nil }
-            state = .noSummary(reason)
+            return gapReason.flatMap(HourlySummaryGapReason.init(rawValue:)).map { .noSummary($0) }
         case .noActivity:
-            state = .noActivity
+            return .noActivity
         case .pending:
-            state = .pending(attempts: attempts)
+            return .pending(attempts: max(0, attempts))
         }
-        return HourlySummaryRecord(hour: hour, state: state)
     }
 }
 
@@ -177,7 +191,7 @@ struct GRDBHourlySummaryRepository: HourlySummaryRepository {
                     && HourlySummaryRow.Columns.hourStart < interval.end)
                 .order(HourlySummaryRow.Columns.hourStart)
                 .fetchAll(database)
-                .compactMap(\.record)
+                .map(\.record)
         }
     }
 

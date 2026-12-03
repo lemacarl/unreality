@@ -69,8 +69,8 @@ public final class RetentionJob: @unchecked Sendable {
         captures: any CaptureRepository,
         // Required so wiring decides: without it presence is never purged.
         presence: (any PresenceRepository)?,
-        // `nil` only in tests that do not cover summaries; the app passes its repository.
-        summaries: (any HourlySummaryRepository)? = nil,
+        // Required too: without it summaries are never purged (#151).
+        summaries: (any HourlySummaryRepository)?,
         settings: any SettingsStore,
         clock: any WallClock,
         scheduler: any Scheduler,
