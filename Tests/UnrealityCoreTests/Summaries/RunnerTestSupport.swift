@@ -90,6 +90,7 @@ struct RunnerRig {
 
     let fixtures: SummaryFixtures
     let summaries: any HourlySummaryRepository
+    let days: any DailySummaryRepository
     let settings = InMemorySettingsStore()
     let time = FakeTime(start: Self.now)
     let rules = Locked(PrivacyRules())
@@ -101,11 +102,12 @@ struct RunnerRig {
     init(client: any AIClient, enabled: Bool = true, scheduler: (any Scheduler)? = nil) throws {
         fixtures = try SummaryFixtures()
         summaries = fixtures.database.hourlySummaryRepository()
+        days = fixtures.database.dailySummaryRepository()
         settings.setValue(enabled, for: AppSettings.aiSummariesEnabled)
         let (rules, zone, flushes, statuses) = (rules, zone, flushes, statuses)
         runner = HourlySummaryRunner(
             client: client, activity: fixtures.activity, captures: fixtures.captures, summaries: summaries,
-            settings: settings, clock: time, scheduler: scheduler ?? time, timeZone: { zone.value },
+            dailySummaries: days, settings: settings, clock: time, scheduler: scheduler ?? time, timeZone: { zone.value },
             rules: { rules.value },
             flushActivity: { flushes.append($0) }, onStatus: { statuses.append($0) }
         )

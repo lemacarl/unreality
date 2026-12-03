@@ -190,8 +190,10 @@ Control (`HourlySummaryRunner+Control.swift`), with a `Scheduler`:
 
 Tests: `HourlySummaryRunnerTests`, `HourlySummaryRunnerControlTests` and `HourlySummaryRunnerStopTests` (`FiringScheduler` fires cancelled ticks; FakeAIClient and a gated client whose calls wait until released or cancelled, `FakeTime` as clock and scheduler, in-memory database; waits use `Task.sleep`, never `DispatchQueue.global`).
 
+Daily run (#179, `HourlySummaryRunner+Daily.swift`): the runner also takes a `DailySummaryRepository`. When the hourly pass of a run ends `.idle`, `rollUpDays(in:)` takes the previous `dayLookback` (2) local days (`previousDays(before:in:)`, via `DailySummaryInput.day(containing:timeZone:)`), drops days that started before the content cutoff (`contentRetentionDays`; retention deletes their rows, so they would be sent again on every run), reads the stored day records from a day before the oldest, and for each day, oldest first, that no final day record overlaps (the hourly overlap rule, for time zone changes): `DailySummarizer.summarize(day:now:)` with `now` from the clock. Outcomes are stored as for hours: `.summarized`, `.noActivity`, `.noSummary(reason)`; `.notReady` stores nothing; `.deferred` goes through the shared `endingStatus(for:pauses:)` (off, missing key, account pause) or is counted (`.pending(attempts:)`, `.noSummary(.gaveUp)` at `maxAttempts`), ending the run with `.retrying`. The call runs in the run's task, not `inFlight`: `stop()` cancels it, `rulesChanged()` does not (the request is stored text only). Tests: `HourlySummaryRunnerDailyTests`.
+
 ## Daily summaries (#36)
-Pure logic in UnrealityCore (`Summaries/`), tested against stored hourly records and `FakeAIClient`; nothing calls the real API in tests. Not stored or run in the app yet (follow-up issue).
+Pure logic in UnrealityCore (`Summaries/`), tested against stored hourly records and `FakeAIClient`; nothing calls the real API in tests. Run in the app by `HourlySummaryRunner` after each hourly pass (see Daily run).
 
 | Type | Role |
 |---|---|
