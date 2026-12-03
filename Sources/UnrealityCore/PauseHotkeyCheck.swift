@@ -58,6 +58,8 @@ public final class PauseHotkeyCheck {
     @ObservationIgnored private let scheduler: any Scheduler
     @ObservationIgnored private var timeout: ScheduledWork?
     @ObservationIgnored private var testID = 0
+    /// The status before the test under way, restored by ``cancelTest()``.
+    @ObservationIgnored private var statusBeforeTest: PauseHotkeyStatus = .inactive
 
     public init(controller: PauseHotkeyController, settings: SettingsModel, scheduler: any Scheduler) {
         self.controller = controller
@@ -98,6 +100,7 @@ public final class PauseHotkeyCheck {
         timeout?.cancel()
         testID += 1
         let id = testID
+        if status != .testing { statusBeforeTest = status }
         status = .testing
         timeout = scheduler.schedule(after: Self.testWindow, repeating: nil) { [weak self] in
             if Thread.isMainThread {
@@ -109,12 +112,11 @@ public final class PauseHotkeyCheck {
     }
 
     /// Ends a test early without a result (for example when the window
-    /// showing it closes): remembered success reads as earlier, otherwise
-    /// untested.
+    /// showing it closes); the status returns to what it was before.
     public func cancelTest() {
         guard status == .testing else { return }
         finishTest()
-        status = isRemembered ? .verifiedEarlier : .untested
+        status = statusBeforeTest
     }
 
     /// Unregisters the shortcut and ends any test without a result. Stop

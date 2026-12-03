@@ -118,10 +118,28 @@ struct PauseHotkeyCheckTests {
         #expect(check.status == .testing)
         check.cancelTest()
         #expect(check.status == .untested)
+        check.cancelTest()
+        #expect(check.status == .untested)
         time.advance(by: PauseHotkeyCheck.testWindow)
         #expect(check.status == .untested)
         registrar.press(.defaultPause)
         #expect(store.isPaused)
+        withExtendedLifetime(check) {}
+    }
+
+    @Test("cancelling keeps a failed result, and a retest after a failure can succeed")
+    func cancelAndRetestAfterFailure() {
+        let (check, _) = makeCheck()
+        check.activate()
+        check.beginTest()
+        time.advance(by: PauseHotkeyCheck.testWindow)
+        check.beginTest()
+        check.cancelTest()
+        #expect(check.status == .notReceived)
+        check.beginTest()
+        registrar.press(.defaultPause)
+        #expect(check.status == .verified)
+        #expect(settings[AppSettings.pauseHotkeyVerifiedID] == PauseHotkeyCheck.storedID(for: .defaultPause))
     }
 
     @Test("a test press while paused is consumed and leaves capture paused")
@@ -208,42 +226,5 @@ struct PauseHotkeyCheckTests {
         #expect(PauseHotkeyCheck.storedID(for: zero) == 1)
         let largest = Hotkey(keyCode: 0xFFF, modifiers: [.command, .option, .control, .shift], keyLabel: "")
         #expect(AppSettings.pauseHotkeyVerifiedRange.contains(PauseHotkeyCheck.storedID(for: largest)))
-    }
-}
-
-@Suite("Hotkey validation (#59)")
-struct HotkeyValidationTests {
-    private func hotkey(_ keyCode: UInt32, _ modifiers: Hotkey.Modifiers) -> Hotkey {
-        Hotkey(keyCode: keyCode, modifiers: modifiers, keyLabel: "")
-    }
-
-    @Test("the default shortcut is supported")
-    func defaultSupported() {
-        #expect(Hotkey.defaultPause.unsupportedReason == nil)
-        #expect(hotkey(35, [.control, .shift]).unsupportedReason == nil)
-        #expect(hotkey(0, [.command, .shift]).unsupportedReason == nil)
-    }
-
-    @Test("shortcuts without Command or Control are rejected", arguments: [
-        Hotkey.Modifiers(), [.shift], [.option], [.option, .shift]
-    ])
-    func needsCommandOrControl(_ modifiers: Hotkey.Modifiers) {
-        #expect(hotkey(35, modifiers).unsupportedReason == .needsCommandOrControl)
-    }
-
-    @Test("Command or Control plus a key alone is rejected")
-    func appShortcuts() {
-        #expect(hotkey(8, [.command]).unsupportedReason == .clashesWithAppShortcuts)
-        #expect(hotkey(0, [.control]).unsupportedReason == .clashesWithAppShortcuts)
-    }
-
-    @Test("system shortcuts are rejected", arguments: [
-        (48, Hotkey.Modifiers([.command])), (48, [.command, .shift]), (49, [.command]), (49, [.command, .option]),
-        (49, [.control]), (49, [.control, .command]), (21, [.command, .shift]), (22, [.command, .shift]),
-        (23, [.command, .shift]), (20, [.command, .shift, .control]), (53, [.command, .option]),
-        (12, [.command, .control]), (10, [.command]), (126, [.control]), (123, [.control]), (120, [.control])
-    ] as [(UInt32, Hotkey.Modifiers)])
-    func reserved(_ keyCode: UInt32, _ modifiers: Hotkey.Modifiers) {
-        #expect(hotkey(keyCode, modifiers).unsupportedReason == .reservedBySystem)
     }
 }

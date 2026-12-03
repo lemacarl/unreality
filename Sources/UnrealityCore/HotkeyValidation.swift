@@ -2,14 +2,16 @@
 /// registration, because `RegisterEventHotKey` accepts many combinations that
 /// then never reach the app.
 public enum HotkeyUnsupportedReason: Sendable, Hashable {
-    /// No Command or Control: macOS 15 and later refuse global shortcuts
-    /// whose only modifiers are Option and/or Shift, and a bare key or
-    /// Shift-key would swallow ordinary typing. Bare function keys are
+    /// No Command or Control: macOS 15 and later refuse Option-only and
+    /// Option-Shift-only shortcuts, and a bare key or Shift-key would
+    /// swallow ordinary typing. Bare function keys are
     /// refused too, for one simple rule (rebinding, #13, may relax it).
     case needsCommandOrControl
     /// Command or Control plus a key alone: app menus use the Command ones
     /// (Command-C, Command-Q), text editing and Terminal the Control ones
     /// (Control-A, Control-C), so a global binding would take them away.
+    /// Only these densest clashes are refused; combinations with more
+    /// modifiers can still clash (Command-Shift-Z), which the test shows.
     case clashesWithAppShortcuts
     /// macOS keeps this combination for itself (app switcher, Spotlight,
     /// input sources, screenshots, Force Quit, lock screen).
@@ -21,7 +23,7 @@ extension Hotkey {
     private enum Key {
         static let three: UInt32 = 20, four: UInt32 = 21, five: UInt32 = 23, six: UInt32 = 22
         static let quit: UInt32 = 12, tab: UInt32 = 48, space: UInt32 = 49, grave: UInt32 = 50, escape: UInt32 = 53
-        static let isoSection: UInt32 = 10, functionTwo: UInt32 = 120, functionThree: UInt32 = 99
+        static let dock: UInt32 = 2, isoSection: UInt32 = 10, functionTwo: UInt32 = 120, functionThree: UInt32 = 99
         static let arrows: [UInt32] = [123, 124, 125, 126] // left, right, down, up
     }
 
@@ -40,7 +42,7 @@ extension Hotkey {
             (Key.three, [.command, .shift]), (Key.four, [.command, .shift]), // screenshots
             (Key.five, [.command, .shift]), (Key.six, [.command, .shift]),
             (Key.three, [.command, .shift, .control]), (Key.four, [.command, .shift, .control]),
-            (Key.escape, [.command, .option]), // Force Quit
+            (Key.escape, [.command, .option]), (Key.dock, [.command, .option]), // Force Quit, Dock hiding
             (Key.quit, [.command, .control]) // Lock Screen
         ]
         let spaces = Key.arrows.map { ($0, Modifiers.control) } // Mission Control, App Exposé, Spaces
