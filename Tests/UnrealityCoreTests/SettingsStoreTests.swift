@@ -84,7 +84,7 @@ struct SettingKeyTests {
             AppSettings.duplicateFrameTolerancePermille, AppSettings.onboardingCompletedVersion,
             AppSettings.pauseHotkeyVerifiedID
         ]
-        let boolKeys = [AppSettings.aiSummariesEnabled]
+        let boolKeys = [AppSettings.aiSummariesEnabled] + KnownBrowser.urlReadable.map(AppSettings.browserURLsEnabled)
         #expect(Set(keys.map(\.name) + boolKeys.map(\.name)) == AppSettings.allNames)
         #expect(AppSettings.allNames.count == keys.count + boolKeys.count)
         for key in keys {

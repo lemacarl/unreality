@@ -106,6 +106,9 @@ struct UserDefaultsSettingsStoreTests {
         store.setValue(true, for: AppSettings.aiSummariesEnabled)
         store.setValue(1, for: AppSettings.onboardingCompletedVersion)
         store.setValue(1, for: AppSettings.pauseHotkeyVerifiedID)
+        for browser in KnownBrowser.urlReadable {
+            store.setValue(true, for: AppSettings.browserURLsEnabled(browser))
+        }
         let domain = try #require(defaults.persistentDomain(forName: suite.name))
         #expect(Set(domain.keys) == AppSettings.allNames)
         #expect(domain.values.allSatisfy { $0 is NSNumber })

@@ -28,6 +28,16 @@ public struct KnownBrowser: Sendable, Hashable {
     /// Lowercased bundle identifier prefixes, each ending in `.`.
     public let bundleIDPrefixes: [String]
 
+    /// Stable identifier for settings: the name's letters, lowercased
+    /// ("googlechrome"). Shipped names are never renamed.
+    public var id: String { name.lowercased().filter { $0.isLetter && $0.isASCII } }
+
+    /// Whether the active tab's URL can be read at all.
+    public var readsURLs: Bool { scripting != .unsupported }
+
+    /// Known browsers whose URL can be read, each with its own opt-in (#72).
+    public static var urlReadable: [KnownBrowser] { all.filter(\.readsURLs) }
+
     public init(name: String, scripting: Scripting, bundleIDs: [String], bundleIDPrefixes: [String] = []) {
         self.name = name
         self.scripting = scripting
@@ -112,6 +122,9 @@ public enum BrowserURLReading: Sendable, Equatable {
 
 /// Why a known browser's URL could not be read. Carries no captured data.
 public enum BrowserURLUnavailability: String, Sendable, CaseIterable {
+    /// The user has not turned on URL reading for this browser (#72); it is
+    /// off by default, and the browser is not asked.
+    case notOptedIn
     /// The user denied Unreality's Automation permission for this browser.
     case automationDenied
     /// Automation permission for this browser has not been decided yet.
