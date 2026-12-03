@@ -85,6 +85,11 @@ public final class DatabaseManager: Sendable {
         GRDBPresenceRepository(writer: writer)
     }
 
+    /// Hourly summary repository over this database (#151).
+    public func hourlySummaryRepository() -> any HourlySummaryRepository {
+        GRDBHourlySummaryRepository(writer: writer)
+    }
+
     /// Name of the raw-capture folder inside the database's directory. The
     /// `.noindex` suffix keeps Spotlight from indexing its images.
     public static let rawCaptureFolderName = "RawCaptures.noindex"
