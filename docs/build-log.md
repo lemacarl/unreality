@@ -250,3 +250,7 @@
 - an immediate rerun after a deferral
 - a deterministic test for the hand-off after `stop()`/`start()`
 
+- **2026-12-03:** #174 merged: activity retention (#130). `RetentionJob` deletes activity events (window titles, URLs, idle spans) and closed sessions whose end is before the content window (`settings_contentRetentionDays`, default 30 days), events first; open sessions are never deleted, though their old events are. Decision: reuse the content window rather than a new setting, so activity, screen text, presence (answers the #141 note) and summaries all expire together. The app passes the shared database's activity repository.
+  - **What review caught:** three PRIVACY.md sentences still said activity was kept (blocking); undocumented silent failure of the activity steps (only logged, `retentionFailing` ignores them); the claim that the hourly lookback is never cut short (not true with a 1-day window: one partial summary at the edge); clock-skew and open-session wording; the Settings footer now names summaries and says deletion happens while Unreality runs.
+  - **Manual check:** comment on #105 (`needs-manual-test` on #174).
+  - **Follow-ups:** #177 (skip WAL truncation in delete hooks that delete nothing). Activity step failures are not shown in the UI yet (status UI #154).
