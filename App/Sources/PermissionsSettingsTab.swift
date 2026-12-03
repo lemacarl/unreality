@@ -111,7 +111,7 @@ extension PermissionStatus {
     /// SF Symbol shown next to the status.
     var symbolName: String {
         switch self {
-        case .on: "checkmark.circle.fill"
+        case .granted: "checkmark.circle.fill"
         case .noBrowserRunning, .notUsed: "minus.circle"
         case .off, .denied, .lost, .partial, .restricted: "exclamationmark.triangle.fill"
         }
