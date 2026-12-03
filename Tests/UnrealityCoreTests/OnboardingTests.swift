@@ -43,7 +43,7 @@ struct OnboardingContentTests {
     func retentionDefaultsMatch() {
         let text = OnboardingContent.pages.flatMap { [$0.summary] + $0.points }.joined(separator: " ")
         #expect(text.contains("\(AppSettings.contentRetentionDays.defaultValue) days by default"))
-        #expect(text.contains("within \(AppSettings.rawCaptureRetentionHours.defaultValue) hours"))
+        #expect(text.contains("for \(AppSettings.rawCaptureRetentionHours.defaultValue) hours by default"))
         #expect(text.contains("for \(AppSettings.idleThresholdMinutes.defaultValue) minutes"))
     }
 
@@ -122,17 +122,29 @@ struct OnboardingModelTests {
         #expect(makeModel(version: 3).isComplete)
     }
 
-    @Test("a completed onboarding is not shown again and ignores new handlers")
+    @Test("a completed onboarding runs a new handler at once, and finishing again does not repeat it")
     func alreadyComplete() {
         store.setValue(1, for: AppSettings.onboardingCompletedVersion)
         let model = makeModel()
         #expect(model.isComplete)
         var calls = 0
         model.onFinish { calls += 1 }
+        #expect(calls == 1)
         model.next()
         model.next()
         model.finish()
-        #expect(calls == 0)
+        #expect(calls == 1)
+    }
+
+    @Test("a single page is both first and last and can be finished at once")
+    func singlePage() {
+        let model = OnboardingModel(settings: store, pages: [page(.welcome)], version: 1)
+        #expect(model.isFirstPage)
+        #expect(model.isLastPage)
+        model.next()
+        #expect(model.index == 0)
+        model.finish()
+        #expect(model.isComplete)
     }
 
     @Test("a newer version is shown again; an older one is still complete")

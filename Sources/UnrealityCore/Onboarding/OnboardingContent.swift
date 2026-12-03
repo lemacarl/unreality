@@ -1,5 +1,3 @@
-import Foundation
-
 /// A kind of data Unreality records or can send. First-run onboarding (#40)
 /// explains each one before capture starts; `OnboardingTests` fails if a
 /// case is added without a page covering it.
@@ -46,6 +44,9 @@ public struct OnboardingPage: Sendable, Equatable, Identifiable {
 /// it in step with docs/PRIVACY.md. Raise ``version`` only when a change
 /// should be shown again to people who finished an earlier version (a new
 /// signal, or data leaving the Mac in a new way), not for wording fixes.
+/// Raise it when the camera check is wired in (#31, #32: version 1 says the
+/// camera is not used) and when AI summaries can be switched on (#39),
+/// unless that switch repeats the disclosure itself.
 public enum OnboardingContent {
     public static let version = 1
 
@@ -59,7 +60,8 @@ public enum OnboardingContent {
         summary: "\(app) keeps a private record of how you spend time on this Mac, so it can show and summarise "
             + "your day. These pages explain what it records, how long it keeps it and what can leave your Mac.",
         points: [
-            "Everything is stored on this Mac, in a database only your user account can open.",
+            "Everything is stored on this Mac, in files only your user account can open (other apps you run "
+                + "can read them too, and Time Machine may back them up).",
             "Nothing is sent anywhere unless you switch on AI summaries.",
             "Capture starts only when you finish this overview."
         ],
@@ -73,8 +75,9 @@ public enum OnboardingContent {
         points: [
             "The window title of the app in front, once you allow Accessibility.",
             "The address of the page in Safari and Chrome-family browsers you allow, without the part after "
-                + "? or # and without any password in it. Chrome's incognito windows are not read; Safari's "
-                + "private windows cannot be told apart from normal ones, so their addresses are read too.",
+                + "? or # and without sign-in details written into it; the rest of the address is kept. "
+                + "Chrome's incognito windows are not read; Safari's private windows cannot be told apart from "
+                + "normal ones, so their addresses are read too.",
             "Idle time: when there is no keyboard, mouse or trackpad input for 5 minutes (change it in Settings).",
             "Kept for 30 days by default (Settings > Privacy)."
         ],
@@ -88,11 +91,14 @@ public enum OnboardingContent {
         points: [
             "No screenshot while an excluded app or site is in front, the screen is locked, you are idle, "
                 + "or in Low Power Mode or on low battery. One that shows nothing new is not kept.",
-            "Windows of excluded apps are left out of every image.",
+            "Windows of excluded apps are left out of every image. Other tabs and windows of an allowed browser, "
+                + "and notifications from excluded apps, can still appear in screenshots and screen text.",
+            "Safari private windows are captured like any other window. Chrome's incognito windows are not.",
             "Text on screen is read on this Mac. Card numbers, one-time codes and password-like values are "
                 + "removed where recognised, then the text is stored.",
-            "A small thumbnail and the text are kept for 30 days by default. The full-size screenshot is "
-                + "deleted within 24 hours (at the next launch if \(app) was not running)."
+            "A small thumbnail and the text are kept for 30 days by default. The full-size screenshot is kept "
+                + "for 24 hours by default, then deleted at the next clean-up (every 15 minutes while \(app) "
+                + "runs, otherwise at its next launch)."
         ],
         signals: [.screenshots, .screenText]
     )
@@ -118,7 +124,8 @@ public enum OnboardingContent {
             "When on, text from your record (which apps you used, window titles, web addresses and screen text) "
                 + "is sent to Anthropic's Claude API to write a summary of each hour.",
             "Screenshots and camera images are never sent.",
-            "Apps and sites you exclude are left out.",
+            "Apps and sites you exclude are left out, except text they show elsewhere on screen, such as "
+                + "notifications or other browser tabs.",
             "Switching summaries on is not available in this version yet."
         ],
         signals: [.aiSummaries]
@@ -127,11 +134,12 @@ public enum OnboardingContent {
     static let controls = OnboardingPage(
         id: .controls,
         title: "You are in control",
-        summary: "The menu-bar icon always shows whether \(app) is recording.",
+        summary: "The menu-bar icon shows when \(app) is paused or stopped; its menu says exactly what is "
+            + "being recorded.",
         points: [
             "Pause and resume from the menu-bar icon or with the keyboard shortcut shown there.",
-            "Password managers, messaging and mail apps, and webmail and banking sites are excluded by default. "
-                + "Add your own in Settings > Exclusions.",
+            "Password managers, messaging and mail apps, webmail, and some well-known banking and payment sites "
+                + "are excluded by default. Add your own bank and anything else in Settings > Exclusions.",
             "Change how long things are kept, or delete everything, in Settings > Privacy.",
             "macOS asks you before \(app) can read window titles, the screen, a browser or the camera. "
                 + "You can turn each permission off again in System Settings."
