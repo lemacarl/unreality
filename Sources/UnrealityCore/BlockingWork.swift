@@ -12,6 +12,11 @@ import Foundation
 /// A dedicated `Thread` per call costs a little more to start but never
 /// takes a pool thread. GCD's global queues are no better here: Vision can
 /// starve them too (#131).
+///
+/// Unlike `Task.detached(...).value`, the thread is not raised to the
+/// awaiting task's priority: pass the QoS the work needs. Calls are not
+/// limited; each one blocked (on a busy database writer, say) holds a
+/// thread until it returns.
 public enum BlockingWork {
     /// Runs `work` on a new thread and returns its result. Cancelling the
     /// calling task does not stop `work`, as with `Task.detached`.

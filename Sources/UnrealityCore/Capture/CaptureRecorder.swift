@@ -148,13 +148,13 @@ public final class CaptureRecorder {
             return report(.dropped(.excludedApp), ticket)
         }
         let repository = repository
-        guard let stored = await BlockingWork.run({ try? repository.insert(capture) }) else {
+        guard let stored = await BlockingWork.run(qos: .userInitiated, { try? repository.insert(capture) }) else {
             return report(.dropped(.storageFailed), ticket)
         }
         // A pause, stop or blocklist change while it was written, including
         // while it waited for another database write: undo it.
         guard isCurrent(ticket) else {
-            _ = await BlockingWork.run { try? repository.deleteCapture(id: stored.id) }
+            _ = await BlockingWork.run(qos: .userInitiated) { try? repository.deleteCapture(id: stored.id) }
             return report(.dropped(.superseded), ticket)
         }
         report(.stored(stored), ticket)

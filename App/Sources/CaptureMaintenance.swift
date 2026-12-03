@@ -29,7 +29,7 @@ final class CaptureMaintenance {
         let job = makeJob()
         self.job = job
         let launchCleanup = launchCleanup
-        let cleanup = Task.detached(priority: .utility) { launchCleanup() }
+        let cleanup = Task { await BlockingWork.run { launchCleanup() } }
         self.cleanup = cleanup
         Task {
             await cleanup.value
