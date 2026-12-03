@@ -34,6 +34,37 @@ struct BrowserAutomationModelTests {
         #expect(model.browsers[1].app.processID == 11) // lowest process ID per bundle
         #expect(model.browsersNeedingAccess.map(\.name) == ["Google Chrome", "Safari"])
         #expect(provider.permissionRequests.isEmpty)
+        #expect(provider.urlQueries.isEmpty)
+        #expect(provider.resetCount == 0)
+    }
+
+    @Test("excluded browsers are neither listed nor prompted for")
+    func excludedBrowsersLeftOut() async {
+        let entry = BrowserAutomationEntry(app: Self.safari, name: "Safari", permission: .notDetermined)
+        let model = BrowserAutomationModel(
+            provider: provider, apps: FakeRunningAppsSource(apps: [Self.safari, Self.chrome]),
+            isTracked: { $0.bundleID != "com.apple.Safari" }
+        )
+        model.refresh()
+        #expect(model.browsers.map(\.name) == ["Google Chrome"])
+        await model.request(entry)
+        #expect(provider.permissionRequests.isEmpty)
+    }
+
+    @Test("a request goes to the browser's current process, found by bundle ID")
+    func requestFindsCurrentProcess() async {
+        let apps = FakeRunningAppsSource(apps: [Self.safari])
+        let model = BrowserAutomationModel(provider: provider, apps: apps)
+        model.refresh()
+        let relaunched = FrontmostApp(bundleID: "com.apple.Safari", name: "Safari", processID: 99)
+        apps.apps = [FrontmostApp(bundleID: "com.apple.finder", name: "Finder", processID: 10), relaunched]
+        await model.request(model.browsers[0]) // process 10 is now Finder
+        #expect(provider.permissionRequests == [relaunched])
+        apps.apps = []
+        provider.permissions["com.apple.Safari"] = .notDetermined
+        await model.request(BrowserAutomationEntry(app: relaunched, name: "Safari", permission: .notDetermined))
+        #expect(provider.permissionRequests.count == 1) // quit: no prompt
+        #expect(model.browsers.isEmpty)
     }
 
     @Test("a request prompts once for an undecided browser and shows the answer")

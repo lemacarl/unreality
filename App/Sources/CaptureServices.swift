@@ -75,7 +75,9 @@ final class CaptureServices {
             }
         )
         self.writer = writer
-        browserAutomation = BrowserAutomationModel(provider: browserURLs, apps: WorkspaceRunningApps())
+        browserAutomation = BrowserAutomationModel(
+            provider: browserURLs, apps: WorkspaceRunningApps(), isTracked: { filter.allowsWindowTitle(for: $0) }
+        )
         self.coordinator = coordinator
         self.controller = controller
         self.lockSource = lockSource
