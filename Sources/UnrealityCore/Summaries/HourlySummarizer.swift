@@ -1,0 +1,112 @@
+import Foundation
+
+/// A finished summary of one hour. `description` and `dump` never show the
+/// text.
+public struct HourlySummary: Sendable, Equatable, CustomStringConvertible, CustomReflectable {
+    public let hour: DateInterval
+    public let text: String
+    /// The model id the API reported.
+    public let model: String
+    public let inputTokens: Int
+    public let outputTokens: Int
+
+    public init(hour: DateInterval, text: String, model: String, inputTokens: Int, outputTokens: Int) {
+        self.hour = hour
+        self.text = text
+        self.model = model
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+    }
+
+    public var description: String {
+        "HourlySummary(\(hour.start), \(text.count) characters, \(model), in: \(inputTokens), out: \(outputTokens))"
+    }
+    public var customMirror: Mirror { Mirror(self, children: ["model": model], displayStyle: .struct) }
+}
+
+/// Why an hour gets no summary. Final for that hour's text: do not send
+/// the same text again.
+public enum HourlySummaryGap: Sendable, Equatable {
+    /// The model declined the request.
+    case refused
+    /// The reply was cut off at the token limit, was empty, or stopped for
+    /// another reason; a partial reply is never kept as a summary.
+    case incomplete
+    /// The request itself was rejected (malformed or too large); sending it
+    /// again would fail the same way.
+    case rejected(AIClientError)
+}
+
+/// What summarising one hour came to.
+public enum HourlySummaryOutcome: Sendable, Equatable {
+    case summarized(HourlySummary)
+    /// Nothing recorded in the hour passed the privacy rules; nothing was sent.
+    case noActivity
+    /// Store "no summary" for the hour and do not resend (see ``HourlySummaryGap``).
+    case noSummary(HourlySummaryGap)
+    /// Not summarised now, but worth trying in a later run: AI summaries
+    /// are off or have no key, the account needs attention, or the error is
+    /// transient (``AIClientError/isRetryable``) or a cancellation. Try no
+    /// sooner than the next run: the client already retried what it could.
+    case deferred(AIClientError)
+}
+
+/// Summarises one hour of recorded activity with an ``AIClient`` (#35):
+/// reads the hour's events and captures, re-applies the privacy rules
+/// (``HourlySummaryInput``), sends one request (``HourlySummaryPrompt``) and
+/// turns the reply or error into an ``HourlySummaryOutcome``.
+///
+/// It does not store anything or schedule itself. Callers must not run two
+/// summaries at once for the same client (one call can take a long time;
+/// see ``AIClient``). Repository reads are synchronous: call it off the
+/// main actor.
+public struct HourlySummarizer: Sendable {
+    private let client: any AIClient
+    private let activity: any ActivityRepository
+    private let captures: any CaptureRepository
+    private let timeZone: TimeZone
+
+    public init(
+        client: any AIClient, activity: any ActivityRepository, captures: any CaptureRepository, timeZone: TimeZone
+    ) {
+        self.client = client
+        self.activity = activity
+        self.captures = captures
+        self.timeZone = timeZone
+    }
+
+    /// Reads `hour`'s records and summarises them under `rules` (the
+    /// privacy rules in force now). Throws only storage errors.
+    public func summarize(hour: DateInterval, rules: PrivacyRules) async throws -> HourlySummaryOutcome {
+        let input = HourlySummaryInput(
+            hour: hour, events: try activity.events(overlapping: hour), captures: try captures.captures(in: hour),
+            rules: rules
+        )
+        return await summarize(input)
+    }
+
+    /// Summarises an already built input.
+    public func summarize(_ input: HourlySummaryInput) async -> HourlySummaryOutcome {
+        guard let request = HourlySummaryPrompt.request(for: input, timeZone: timeZone) else { return .noActivity }
+        guard !Task.isCancelled else { return .deferred(.cancelled) }
+        do {
+            let response = try await client.complete(request)
+            let text = response.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard response.stopReason == .endTurn, !text.isEmpty else { return .noSummary(.incomplete) }
+            return .summarized(HourlySummary(
+                hour: input.hour, text: text, model: response.model,
+                inputTokens: response.inputTokens, outputTokens: response.outputTokens
+            ))
+        } catch {
+            return Self.outcome(for: error)
+        }
+    }
+
+    static func outcome(for error: AIClientError) -> HourlySummaryOutcome {
+        switch error {
+        case .refused: .noSummary(.refused)
+        case .invalidRequest, .badRequest, .requestTooLarge: .noSummary(.rejected(error))
+        default: .deferred(error)
+        }
+    }
+}

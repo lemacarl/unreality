@@ -132,7 +132,7 @@ Frontmost app and focused window title (#17). Protocols and fakes in UnrealityCo
 - Tests: `PresenceRepositoryTests` (round trip, half-open reads, deletes, the timeline snapshot), `PresenceRecorderTests` (only samples stored, in order; `waitForPending()` waits for a held write; stop; errors; recorder to timeline read end to end), `RetentionJobTests` (presence cutoff, order before the wipe, failure), `TimelinePresenceTests` (samples per session, gaps, after now, hidden apps, midnight, half-open edges, none).
 
 ## AI client (#34)
-Protocol and value types in UnrealityCore (`AI/AIClient.swift`), the real client in UnrealityPlatform. Summaries (#35, #36) build the prompt; the client only sends it.
+Protocol and value types in UnrealityCore (`AI/AIClient.swift`), the real client in UnrealityPlatform. Summaries (#35, #36) build the prompt (see [Hourly summaries](#hourly-summaries-35)); the client only sends it.
 
 | Type | Module | Role |
 |---|---|---|
@@ -152,6 +152,18 @@ Protocol and value types in UnrealityCore (`AI/AIClient.swift`), the real client
 - **Duration:** one call can take up to about 30 minutes in the worst case (three 10-minute attempts on dropped connections plus backoff); the hourly runner (#35) must not overlap calls, or must cancel the previous one.
 - **No logging** of any kind in the client.
 - Tests run against a host-keyed stub `URLProtocol` (`StubURLProtocol` in the platform tests, which can also issue a real redirect to a second stub host), never the real API, and need no key. A real-key check comes with the key settings UI (#39).
+
+## Hourly summaries (#35)
+Pure logic in UnrealityCore (`Summaries/`), tested against `FakeAIClient` and in-memory storage; nothing calls the real API in tests. Not wired into the app yet (storage of summaries and the hourly run follow).
+
+| Type | Role |
+|---|---|
+| `HourlySummaryInput` | One hour's stored events (`ActivityRepository.events(overlapping:)`) and captures (`CaptureRepository.captures(in:)`) put through the **current** `PrivacyRules` again: events re-run through `PrivacyRules.filter` (plus `CaptureExclusion`, so Unreality itself and apps without a bundle ID are dropped); captures dropped when their app is excluded now or when a dropped event's span contains them; OCR lines re-run through `OCRRedaction` with the current `URLRedaction`. Spans clipped to the hour; idle kept as seconds only. `isEmpty` when no activity or screen text is left. Redacted `description`/`dump` |
+| `HourlySummaryPrompt` | Builds the hour's single `AIRequest` (one batched call per hour, never one per event or screenshot): fixed system prompt, one user turn with the data inside `<recorded_activity>` tags. Deterministic for fixture tests. Bounds: 80 spans, 40 OCR lines per screenshot, 12,000 OCR characters per hour, 200 characters per field; repeated OCR lines sent once. `maxTokens` 4,000 with `effort: .low` (Opus 5.5 always thinks and thinking counts against `maxTokens`). `clean` flattens each field to one line and replaces `<`/`>` |
+| `HourlySummarizer` | Reads the hour (synchronous repository calls: run it off the main actor), builds the input and request, calls the `AIClient` once and maps the result to `HourlySummaryOutcome` |
+| `HourlySummaryOutcome` | `.summarized(HourlySummary)` for an `endTurn` reply with non-empty (trimmed) text; `.noActivity` when nothing was sent; `.noSummary(.refused / .incomplete / .rejected(error))`, final for that hour's text (a `maxTokens` stop, empty text or any other stop reason is `.incomplete`, never a summary; `.invalidRequest`, `.badRequest` and `.requestTooLarge` are `.rejected`); `.deferred(error)` for everything worth a later run (summaries off, no key, account errors, `isRetryable` errors, `.cancelled`). Storage errors are thrown |
+
+The summarizer does not store or schedule anything and keeps no state. The hourly runner that comes next must not overlap calls (one `complete` can take about 30 minutes), stores "no summary" for `.noSummary`, and retries `.deferred` hours no sooner than its next run.
 
 ## Repository layout
 | Path | Contents |
