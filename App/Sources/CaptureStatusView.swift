@@ -122,6 +122,7 @@ extension ScreenCaptureSkipReason {
         case .noTrackedActivity: "nothing tracked in front (paused, excluded or no app)"
         case .uncheckedSite: "a browser site that could not be checked"
         case .browserAutomationOff: "a browser site that could not be checked (Automation is off for that browser)"
+        case .browserURLsOff: "a browser whose site reading is off (Settings > Privacy)"
         case .permissionNotGranted: "Screen Recording is not allowed"
         case .busy: "the previous screenshot was still running"
         case .superseded: "the activity changed while it was taken"

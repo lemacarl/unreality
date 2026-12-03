@@ -46,9 +46,10 @@ public struct OnboardingPage: Sendable, Equatable, Identifiable {
 /// signal, or data leaving the Mac in a new way), not for wording fixes.
 /// Raise it when the camera check is wired in (#31, #32: version 1 says the
 /// camera is not used) and when AI summaries can be switched on (#39),
-/// unless that switch repeats the disclosure itself.
+/// unless that switch repeats the disclosure itself. Version 2: browser
+/// sites are read only for browsers turned on in Settings > Privacy (#72).
 public enum OnboardingContent {
-    public static let version = 1
+    public static let version = 2
 
     public static let pages: [OnboardingPage] = [welcome, activity, screenshots, camera, aiSummaries, controls]
 
@@ -74,10 +75,11 @@ public enum OnboardingContent {
         summary: "\(app) records which app is in front and for how long.",
         points: [
             "The window title of the app in front, once you allow Accessibility.",
-            "The address of the page in Safari and Chrome-family browsers you allow, without the part after "
-                + "? or # and without sign-in details written into it; the rest of the address is kept. "
-                + "Chrome's incognito windows are not read; Safari's private windows cannot be told apart from "
-                + "normal ones, so their addresses are read too.",
+            "Browser sites are off by default. For each browser you turn on in Settings > Privacy (Safari "
+                + "and Chrome-family browsers), the address of the page is recorded without the part after ? or # "
+                + "and without sign-in details written into it; the rest of the address is kept. Chrome's "
+                + "incognito windows are not read; Safari's private windows cannot be told apart from normal ones.",
+            "In a browser that is off, only its name and time are recorded: no title, site or screenshot.",
             "Idle time: when there is no keyboard, mouse or trackpad input for 5 minutes (change it in Settings).",
             "Kept for 30 days by default (Settings > Privacy)."
         ],
@@ -94,7 +96,8 @@ public enum OnboardingContent {
             "Windows of excluded apps are left out of every image. Other tabs and windows of an allowed browser, "
                 + "and notifications, open and save panels and share sheets from excluded apps, can still appear "
                 + "in screenshots and screen text.",
-            "Safari private windows are captured like any other window. A Chrome incognito window is not "
+            "No screenshot while a browser is in front unless its sites are turned on. If you turn Safari on, "
+                + "its private windows are captured like any other window. A Chrome incognito window is not "
                 + "captured while it is in front, but can appear when it is visible behind another window.",
             "Text on screen is read on this Mac. Card numbers, one-time codes and password-like values are "
                 + "removed where recognised, then the text is stored.",

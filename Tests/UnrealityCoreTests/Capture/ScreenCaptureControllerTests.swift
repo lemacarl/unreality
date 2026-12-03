@@ -248,6 +248,10 @@ extension ScreenCaptureControllerTests {
         controller.receive(sample(Self.safari, title: "Example", url: .url("https://example.com/page?q=1")))
         await tick(controller)
         #expect(log.entries.last == "captured 180") // the sixth 30 s tick
+
+        controller.receive(sample(Self.chrome, url: .unreadable(.notOptedIn))) // URL reading off (#72)
+        await tick(controller)
+        #expect(log.entries.last == "browserURLsOff")
         #expect(log.apps == ["com.apple.Safari"])
     }
 

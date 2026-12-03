@@ -15,6 +15,9 @@ public enum ScreenCaptureSkipReason: String, Sendable, Equatable, CaseIterable {
     /// Like ``uncheckedSite``, because Automation permission for the
     /// frontmost browser is not granted (denied or not decided yet, #142).
     case browserAutomationOff
+    /// Like ``uncheckedSite``, because the user has not turned URL reading
+    /// on for the frontmost browser (#72).
+    case browserURLsOff
     /// Screen Recording is not granted.
     case permissionNotGranted
     /// The previous capture had not finished yet.
@@ -264,6 +267,8 @@ public final class ScreenCaptureController {
             switch sample.browserURL {
             case .unreadable(.automationDenied)?, .unreadable(.automationNotDetermined)?:
                 return .skip(.browserAutomationOff)
+            case .unreadable(.notOptedIn)?:
+                return .skip(.browserURLsOff)
             default:
                 return .skip(.uncheckedSite)
             }

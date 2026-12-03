@@ -174,6 +174,8 @@ extension CaptureIndicator {
         case .idle: "No recent keyboard, mouse or trackpad input; the time is recorded as idle."
         case .lowPower: "Low Power Mode is on or the battery is low." + still
         case .siteUnchecked: "The site in front could not be checked, so it is not captured." + still
+        case .browserURLsOff:
+            "Site reading is off for the browser in front, so it is not captured (Settings > Privacy)." + still
         case .screenshotsFailing: "The last screenshot failed or timed out." + still
         }
     }
