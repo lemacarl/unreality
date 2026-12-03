@@ -52,7 +52,7 @@ public enum AppPermission: String, Sendable, Equatable, CaseIterable, Identifiab
 /// A permission's state, as shown to the user.
 public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
     /// Granted (for Automation: every running supported browser).
-    case on
+    case granted
     /// Not granted and, as far as macOS tells, never answered.
     case off
     /// The user said no; only System Settings can change it.
@@ -71,7 +71,7 @@ public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
     /// Short status text.
     public var label: String {
         switch self {
-        case .on: "On"
+        case .granted: "On"
         case .off: "Off"
         case .denied: "Denied"
         case .lost: "Turned off"
@@ -85,7 +85,7 @@ public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
     /// Whether the feature it enables works fully.
     public var isSatisfied: Bool {
         switch self {
-        case .on, .noBrowserRunning, .notUsed: true
+        case .granted, .noBrowserRunning, .notUsed: true
         case .off, .denied, .lost, .partial, .restricted: false
         }
     }
@@ -150,7 +150,7 @@ public enum PermissionsOverview {
     static func screenRecordingRow(_ access: ScreenRecordingAccess) -> PermissionRow {
         switch access {
         case .granted:
-            PermissionRow(permission: .screenRecording, status: .on, effect: nil, actions: [])
+            PermissionRow(permission: .screenRecording, status: .granted, effect: nil, actions: [])
         case .notGranted:
             PermissionRow(
                 permission: .screenRecording, status: .off,
@@ -170,7 +170,7 @@ public enum PermissionsOverview {
     static func accessibilityRow(_ trust: AccessibilityTrustState) -> PermissionRow {
         switch trust {
         case .trusted:
-            PermissionRow(permission: .accessibility, status: .on, effect: nil, actions: [])
+            PermissionRow(permission: .accessibility, status: .granted, effect: nil, actions: [])
         case .notTrusted:
             PermissionRow(
                 permission: .accessibility, status: .off,
@@ -188,7 +188,7 @@ public enum PermissionsOverview {
         if browsers.isEmpty {
             status = .noBrowserRunning
         } else if granted.count == browsers.count {
-            status = .on
+            status = .granted
         } else if !granted.isEmpty {
             status = .partial
         } else if undecided.count == browsers.count {
@@ -220,7 +220,7 @@ public enum PermissionsOverview {
         let noChecks = "No presence checks are made, so time away from the desk is not told apart."
         return switch camera {
         case .granted:
-            PermissionRow(permission: .camera, status: .on, effect: nil, actions: [])
+            PermissionRow(permission: .camera, status: .granted, effect: nil, actions: [])
         case .notDetermined:
             PermissionRow(permission: .camera, status: .off, effect: noChecks, actions: [.request])
         case .denied:
