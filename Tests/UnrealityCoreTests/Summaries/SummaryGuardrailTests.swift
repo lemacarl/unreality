@@ -140,7 +140,8 @@ struct SummaryGuardrailTests {
 
     @Test("honest names pass: reversed bundle IDs, parent domains, units and times")
     func honestNames() {
-        let sent = "us.zoom.xos | md.obsidian | com.apple.Terminal | url: https://developer.apple.com/x | title: Last 24 hours, PR #42"
+        let sent = "us.zoom.xos | md.obsidian | com.apple.Terminal | url: https://developer.apple.com/x | "
+            + "title: Last 24 hours, PR #42"
         for text in [
             "Joined a call in zoom.us.", "Wrote notes in obsidian.md.", "Read apple.com docs.",
             "Downloaded 2.5GB at 10.30am.", "Checked the last 24 hours of metrics.", "Reviewed PR #42.",
