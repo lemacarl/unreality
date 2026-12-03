@@ -320,3 +320,15 @@
   - **CI caught:** `return Issue.record(...)` in a Void test, and a 121-character fixture line.
   - **Limits (in PRIVACY.md):** a summary can still misread the data or invent a task without naming anything; one-letter extensions and per-app minutes are not checked; hourly summaries stored before #38 were never checked.
   - **Open product choices:** an ungrounded reply is final (no retry); an insufficient-data hour counts as "without a summary" in the day request; token counts of rejected replies are not kept.
+
+- **2026-12-03:** #208 and #211 merged: day summaries stored and run in the app (#179).
+  - **What it does:** migration `v5_daily_summaries` stores one row per local day (summary, "no summary" reason, "no activity" or a pending retry count), deleted with hourly summaries by retention and emptied by delete-all. After an hourly run that went through every hour, `HourlySummaryRunner` rolls up the previous local day and the day before it (catch-up), oldest first, on the same client, once each day is ready. Same off, stop, pause and three-attempt rules as hours; nothing is sent until #39 lets the user switch summaries on and store a key. D1 (owner): hourly summaries are sent as stored, even about apps excluded later.
+  - **What review caught:**
+    - retention deletes a day row by its start, so with a short content window the same day would have been sent again every hour (days before the content window are now skipped);
+    - days rolled up after an hourly run that ended early (a give-up, a stale account error), breaking "one request per failing run";
+    - any overlap with a stored day skipped the whole day after an eastward time zone change (now the stored day must cover more than half of it);
+    - no test that the day's time is read from the clock at the call;
+    - PRIVACY.md said summary text is never sent, and the switch-on text did not mention day requests (now bounded at about 72 hours old).
+  - **CI caught:** the stale migrations list in `DatabaseManagerTests`, a rethrows key path inside `#expect`, and two lines over 120 characters.
+  - **Manual check:** none possible until #39; the summaries check on #105 should cover a day summary then.
+  - **Not done (#214):** a direct `coversMost` table test, a multi-run retention test, a 1-day window across a spring-forward day, `.disabled` and a stale account error for days; day-row deletes still go through `HourlySummaryRepository`.
