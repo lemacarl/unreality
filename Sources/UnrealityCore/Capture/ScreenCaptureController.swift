@@ -68,7 +68,8 @@ public enum ScreenCaptureOutcome: Sendable {
 ///   while frontmost stops capture at once.
 /// - Fails closed for browsers: a known browser sample without a checked
 ///   URL (private window, missing permission, unsupported browser, failed
-///   read) is not captured (``ScreenCaptureSkipReason/uncheckedSite``).
+///   read) is not captured (``ScreenCaptureSkipReason/uncheckedSite``, or
+///   ``ScreenCaptureSkipReason/browserAutomationOff`` without Automation).
 /// - Every capture leaves out all windows of excluded apps, using the
 ///   blocklist of the app's single ``PrivacyFilter`` at that moment, plus
 ///   Unreality's own windows and apps without a bundle ID

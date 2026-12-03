@@ -136,9 +136,13 @@ final class CaptureServices {
     }
 
     /// Shows the system Automation prompt for one browser (only on the
-    /// user's request; nothing happens unless it is undecided).
+    /// user's request; nothing happens unless it is undecided). After a
+    /// grant the activity source takes a fresh snapshot, so a browser already
+    /// in front is read now (the popover does not activate the app).
     func requestAutomation(for browser: BrowserAutomationEntry) {
-        Task { await browserAutomation.request(browser) }
+        Task {
+            if await browserAutomation.request(browser) == .granted { coordinator.takeFreshSnapshot() }
+        }
     }
 
     /// Opens System Settings > Privacy & Security > Automation, where a

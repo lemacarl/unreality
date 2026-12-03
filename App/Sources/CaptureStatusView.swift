@@ -63,6 +63,9 @@ private struct BrowserAutomationStatus: View {
         let browsers = model.browsersNeedingAccess
         if !browsers.isEmpty {
             caption("Without Automation, sites in these browsers are not checked, so they are not captured.")
+            if model.requestingBundleID != nil {
+                caption("Answer the macOS prompt to continue.")
+            }
             ForEach(browsers) { browser in
                 if browser.permission == .notDetermined {
                     Button("Allow \(browser.name)…") { capture.requestAutomation(for: browser) }

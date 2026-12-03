@@ -102,17 +102,24 @@ public final class BrowserAutomationModel {
     /// nothing unless that browser is still running, readable and tracked,
     /// its state, re-read without prompting, is `.notDetermined`, and no
     /// other prompt is showing. Refreshes the list afterwards.
-    public func request(_ entry: BrowserAutomationEntry) async {
-        guard requestingBundleID == nil else { return }
+    /// - Returns: the browser's state after the request, or `nil` if no
+    ///   prompt was shown.
+    @discardableResult
+    public func request(_ entry: BrowserAutomationEntry) async -> BrowserAutomationPermission? {
+        guard requestingBundleID == nil else { return nil }
         let bundleID = entry.app.bundleID?.lowercased()
         let current = apps.runningApps()
             .filter { $0.bundleID?.lowercased() == bundleID && Self.readableBrowser($0) != nil && isTracked($0) }
             .min { $0.processID < $1.processID }
-        guard let app = current, provider.automationPermission(for: app) == .notDetermined else { return refresh() }
+        guard let app = current, provider.automationPermission(for: app) == .notDetermined else {
+            refresh()
+            return nil
+        }
         requestingBundleID = entry.id
         defer { requestingBundleID = nil }
-        _ = await provider.requestAutomationPermission(for: app)
+        let answer = await provider.requestAutomationPermission(for: app)
         refresh()
+        return answer
     }
 
     /// The known browser for `app` if its URL can be read, else `nil`.

@@ -71,7 +71,7 @@ struct BrowserAutomationModelTests {
     func requestPromptsWhenUndecided() async {
         let model = model([Self.safari])
         model.refresh()
-        await model.request(model.browsers[0])
+        #expect(await model.request(model.browsers[0]) == .granted)
         #expect(provider.permissionRequests == [Self.safari])
         #expect(model.browsers.map(\.permission) == [.granted])
         #expect(model.browsersNeedingAccess.isEmpty)
