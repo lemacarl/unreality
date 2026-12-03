@@ -91,6 +91,11 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         let window = window ?? makeWindow()
         self.window = window
         let app = NSApplication.shared
+        // Closed earlier while settings was open: this window owns the restore again.
+        if restoresAfterSettings {
+            restoresAfterSettings = false
+            didPromoteToRegular = true
+        }
         if app.activationPolicy() == .accessory {
             app.setActivationPolicy(.regular)
             didPromoteToRegular = true

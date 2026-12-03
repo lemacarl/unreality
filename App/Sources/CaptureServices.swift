@@ -117,7 +117,10 @@ final class CaptureServices {
     ) -> CaptureMaintenance {
         CaptureMaintenance(
             makeJob: { retentionJob(database: database, captures: captures, settings: settings) { _ in } },
-            removeUntrackedFiles: { _ = try? captures.removeUntrackedRawFiles() }
+            launchCleanup: {
+                _ = try? database.repairOpenSessions()
+                _ = try? captures.removeUntrackedRawFiles()
+            }
         )
     }
 

@@ -119,7 +119,11 @@ final class AppModel {
         } else {
             // Retention keeps deleting expired data meanwhile; nothing is recorded.
             capture?.startMaintenance()
-            onboarding.onFinish { [weak self] in self?.capture?.start() }
+            onboarding.onFinish { [weak self] in
+                // "Start Capture" starts recording, even if the hotkey paused meanwhile.
+                self?.captureState.resume()
+                self?.capture?.start()
+            }
             onboardingWindow.show()
         }
         do {

@@ -58,11 +58,11 @@ struct StatusPopover: View {
                 .controlSize(.large)
                 .accessibilityLabel(store.state.toggleActionTitle)
                 .accessibilityValue(indicator.title)
-            }
 
-            Text(hotkeyCaption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                Text(hotkeyCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
             Button {
                 // Activate first, as for Settings below.
