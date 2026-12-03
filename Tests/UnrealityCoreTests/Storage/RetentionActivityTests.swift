@@ -42,7 +42,7 @@ struct RetentionActivityTests {
     private let day: TimeInterval = 86_400
 
     @Test("events, then sessions, are deleted with the content window's cutoff, before presence and the wipe")
-    func orderAndCutoff() throws {
+    func orderAndCutoff() {
         let time = FakeTime(start: start)
         let captures = RecordingCaptureRepository()
         let activity = RecordingActivityRepository(log: captures)
@@ -63,7 +63,7 @@ struct RetentionActivityTests {
     }
 
     @Test("a failing activity step is reported with 0 deleted; the other steps still run")
-    func failure() throws {
+    func failure() {
         let time = FakeTime(start: start)
         let captures = RecordingCaptureRepository()
         let activity = RecordingActivityRepository(log: captures)
