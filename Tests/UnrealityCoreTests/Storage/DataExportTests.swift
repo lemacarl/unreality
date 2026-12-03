@@ -34,12 +34,19 @@ struct DataExportTests {
         try manager.createTableWithOneRow(named: "later_table")
     }
 
-    private func setUp() throws -> (URL, DatabaseManager, String) {
+    /// A filled database in `directory/data`; `marker` is in its images.
+    private struct Fixture {
+        let directory: URL
+        let manager: DatabaseManager
+        let marker: String
+    }
+
+    private func setUp() throws -> Fixture {
         let directory = TestCaptures.temporaryDirectory()
         let manager = try DatabaseManager.open(in: directory.appending(path: "data"))
         let marker = "export-image-\(UUID().uuidString)"
         try fill(manager, marker: marker)
-        return (directory, manager, marker)
+        return Fixture(directory: directory, manager: manager, marker: marker)
     }
 
     private func contains(_ marker: String, _ url: URL) throws -> Bool {
@@ -48,7 +55,8 @@ struct DataExportTests {
 
     @Test("JSON holds every table and row as stored, without images, dates in ISO 8601 UTC")
     func json() throws {
-        let (directory, manager, marker) = try setUp()
+        let fixture = try setUp()
+        let directory = fixture.directory, manager = fixture.manager, marker = fixture.marker
         defer { try? files.removeItem(at: directory) }
         let destination = directory.appending(path: "export.json")
 
@@ -85,7 +93,8 @@ struct DataExportTests {
 
     @Test("JSON replaces an existing file at the destination")
     func jsonReplaces() throws {
-        let (directory, manager, _) = try setUp()
+        let fixture = try setUp()
+        let directory = fixture.directory, manager = fixture.manager
         defer { try? files.removeItem(at: directory) }
         let destination = directory.appending(path: "export.json")
         try Data("old".utf8).write(to: destination)
@@ -98,7 +107,8 @@ struct DataExportTests {
 
     @Test("a JSON export that cannot be written leaves nothing behind")
     func jsonFailure() throws {
-        let (directory, manager, _) = try setUp()
+        let fixture = try setUp()
+        let directory = fixture.directory, manager = fixture.manager
         defer { try? files.removeItem(at: directory) }
         let destination = directory.appending(path: "missing/export.json")
 
@@ -118,7 +128,8 @@ struct DataExportTests {
 
     @Test("CSV writes a new owner-only folder with one escaped file per table")
     func csv() throws {
-        let (directory, manager, marker) = try setUp()
+        let fixture = try setUp()
+        let directory = fixture.directory, manager = fixture.manager, marker = fixture.marker
         defer { try? files.removeItem(at: directory) }
         let destination = directory.appending(path: "Unreality Export")
 
@@ -149,7 +160,8 @@ struct DataExportTests {
 
     @Test("CSV never writes into an existing item at the destination")
     func csvRefusesExisting() throws {
-        let (directory, manager, _) = try setUp()
+        let fixture = try setUp()
+        let directory = fixture.directory, manager = fixture.manager
         defer { try? files.removeItem(at: directory) }
         let destination = directory.appending(path: "existing")
         try files.createDirectory(at: destination, withIntermediateDirectories: false)
@@ -180,7 +192,7 @@ struct DataExportValueTests {
         (ExportValue.null, ""), (.integer(-3), "-3"), (.boolean(true), "true"), (.text("plain"), "plain"),
         (.text("a,b"), "\"a,b\""), (.text("say \"hi\""), "\"say \"\"hi\"\"\""), (.text("a\r\nb"), "\"a\r\nb\""),
         (.text("-1"), "'-1"), (.text("+x"), "'+x"), (.text("@x"), "'@x"), (.text("\tx"), "'\tx"),
-        (.text("=1,2"), "\"'=1,2\""),
+        (.text("=1,2"), "\"'=1,2\"")
     ])
     func field(value: ExportValue, expected: String) {
         #expect(ExportCSVEncoder.field(value) == expected)

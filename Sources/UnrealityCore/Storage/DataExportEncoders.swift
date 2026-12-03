@@ -75,7 +75,8 @@ struct ExportJSONEncoder {
     }
 
     private func encode(_ text: String) throws -> String {
-        String(decoding: try JSONSerialization.data(withJSONObject: text, options: [.fragmentsAllowed]), as: UTF8.self)
+        let data = try JSONSerialization.data(withJSONObject: text, options: [.fragmentsAllowed])
+        return String(bytes: data, encoding: .utf8) ?? "\"\""
     }
 }
 

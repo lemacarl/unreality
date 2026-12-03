@@ -155,7 +155,8 @@ struct ExportColumn {
         case .null, .blob: .null
         case let .int64(number): kind == .boolean ? .boolean(number != 0) : .integer(number)
         case let .double(number): .real(number)
-        case let .string(text): .text(kind == .date ? Self.isoDate(text) : text)
+        case let .string(text):
+            if kind == .date { .text(Self.isoDate(text)) } else { .text(text) }
         }
     }
 
