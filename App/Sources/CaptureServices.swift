@@ -73,15 +73,12 @@ final class CaptureServices {
             source: WorkspaceActivitySource(browserURLProvider: browserURLs),
             captureState: captureState, trust: trust, filter: filter, clock: clock
         )
-        let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "capture")
         let writer = RepositoryRecordWriter(repository: database.activityRepository()) { _ in
-            logger.error("Writing activity failed")
+            Logger(subsystem: AppIdentity.bundleIdentifier, category: "capture").error("Writing activity failed")
         }
+        let idle = IdleMonitor(source: CGEventSourceIdleSource(), clock: clock, scheduler: main, settings: settings)
         let runtime = CaptureRuntime(
-            coordinator: coordinator, pipeline: ActivityPipeline(filter: filter, writer: writer),
-            idleMonitor: IdleMonitor(
-                source: CGEventSourceIdleSource(), clock: clock, scheduler: main, settings: settings
-            ),
+            coordinator: coordinator, pipeline: ActivityPipeline(filter: filter, writer: writer), idleMonitor: idle,
             controller: controller, recorder: recorder, captureState: captureState, filter: filter,
             settings: settings, repairOpenSessions: { _ = try database.repairOpenSessions() }, captures: captures,
             makeRetention: { onReport in
@@ -90,12 +87,11 @@ final class CaptureServices {
         )
         self.runtime = runtime
         let summaries = Self.summaryRunner(
-            database: database, captures: captures, settings: settings, filter: filter, runtime: runtime,
-            writer: writer, onStatus: onSummaryStatus
+            stores: (database, captures), settings: settings, filter: filter, activity: (runtime, writer),
+            onStatus: onSummaryStatus
         )
         // A blocklist or URL setting change cancels a call in flight; the hour is rebuilt.
         filter.observeRulesChanges { summaries.rulesChanged() }
-        self.summaries = summaries
         self.writer = writer
         browserAutomation = BrowserAutomationModel(
             provider: browserURLs, apps: WorkspaceRunningApps(), isTracked: { filter.allowsWindowTitle(for: $0) }
@@ -105,6 +101,7 @@ final class CaptureServices {
         self.lockSource = lockSource
         self.capturer = capturer
         self.trust = trust
+        self.summaries = summaries
     }
 
     /// Starts capture (launch steps first) and the wake and activation hooks.
@@ -189,10 +186,12 @@ final class CaptureServices {
     /// (Keychain key, settings switch), the filter's live rules and the
     /// capture runtime's activity flush. Logs status changes by case only.
     nonisolated private static func summaryRunner(
-        database: DatabaseManager, captures: any CaptureRepository, settings: any SettingsStore,
-        filter: PrivacyFilter, runtime: CaptureRuntime, writer: RepositoryRecordWriter,
+        stores: (database: DatabaseManager, captures: any CaptureRepository), settings: any SettingsStore,
+        filter: PrivacyFilter, activity: (runtime: CaptureRuntime, writer: RepositoryRecordWriter),
         onStatus: @escaping @Sendable (HourlySummaryRunStatus) -> Void
     ) -> HourlySummaryRunner {
+        let (database, captures) = stores
+        let (runtime, writer) = activity
         let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "summaries")
         return HourlySummaryRunner(
             client: ClaudeAIClient(secrets: KeychainSecretStore(), settings: settings),
