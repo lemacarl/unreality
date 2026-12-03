@@ -87,6 +87,14 @@ public final class ActivityPipeline {
         }
     }
 
+    /// Writes the open span up to `date` and keeps it open from there, in
+    /// the same session (#151): call it at each hour boundary, before that
+    /// hour is summarised, so an app in use across the boundary is stored
+    /// for the hour that ended. `date` should not be later than now. The
+    /// part before `date` goes through the filter's rules now, like any
+    /// completed span.
+    public func flush(through date: Date) { consume(.flush(date)) }
+
     /// Ends and writes whatever is open at `date`, for example at quit.
     public func finish(at date: Date) { consume(.boundary(ActivityBoundary(timestamp: date))) }
 
