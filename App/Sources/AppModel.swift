@@ -32,6 +32,8 @@ final class AppModel {
     let capture: CaptureServices?
     /// Delete-all (#43); `nil` when the database could not be opened.
     let dataDeletion: DeleteAllDataModel?
+    /// Settings > Privacy export (#162); `nil` without a database.
+    let dataExport: DataExportModel?
     /// What the hourly summary run last reported (#151), for the AI tab.
     let summaryStatus: SummaryStatusModel
     /// True when the system refused to register the pause hotkey.
@@ -92,8 +94,12 @@ final class AppModel {
                 participants: participants, erase: { _ = try manager.deleteAllData() },
                 onFinished: { _ = timeline.reload() }
             )
+            dataExport = DataExportModel { format, url in
+                try manager.exportData(as: format, to: url, exportedAt: Date())
+            }
         } else {
             dataDeletion = nil
+            dataExport = nil
         }
         pauseHotkeyController = PauseHotkeyController(store: captureState, registrar: hotkeys, hotkey: pauseHotkey)
     }
