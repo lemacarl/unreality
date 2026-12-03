@@ -79,7 +79,9 @@ struct DataExportSection: View {
         case .exporting:
             return "Exporting…"
         case let .exported(result):
-            return "Exported \(result.rows) \(result.rows == 1 ? "row" : "rows") from \(result.tables) \(result.tables == 1 ? "table" : "tables")."
+            let rows = result.rows == 1 ? "1 row" : "\(result.rows) rows"
+            let tables = result.tables == 1 ? "1 table" : "\(result.tables) tables"
+            return "Exported \(rows) from \(tables)."
         case .destinationExists:
             return "Something with that name already exists. Export again and choose a new name."
         case .refusedDestination:
