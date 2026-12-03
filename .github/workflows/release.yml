@@ -7,7 +7,7 @@
 # may push `v*` tags is limited by a tag ruleset (CONTRIBUTING.md, "Releases").
 #
 # Pull requests that touch the release files, and manual dispatches (from
-# any ref, tags included), run the same build unsigned as a dry run: no
+# any ref, tags included), run the same build signed ad hoc as a dry run: no
 # secrets, nothing published.
 name: Release
 
@@ -30,12 +30,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   dry-run:
-    name: release dry run (unsigned)
+    name: release dry run
     if: ${{ github.event_name != 'push' }}
     runs-on: macos-26
     timeout-minutes: 45
@@ -84,7 +84,6 @@ jobs:
           [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "::error::tag must be vMAJOR.MINOR.PATCH"; exit 1; }
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
             || { echo "::error::the tagged commit is not on main"; exit 1; }
-          [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
           echo "VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
       - name: Load pinned tool versions
         run: scripts/ci/load-tool-versions.sh >> "$GITHUB_ENV"
@@ -97,6 +96,10 @@ jobs:
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: scripts/release/build-release.sh build
+      # A tripwire, not a guarantee: the build must not have changed the
+      # scripts and settings that the signing steps run next.
+      - name: Check the checkout is unchanged
+        run: git diff --quiet HEAD -- scripts/ App/ project.yml Config/ .github/
       - name: Import Developer ID certificate
         env:
           DEVELOPER_ID_CERT_P12_BASE64: ${{ secrets.DEVELOPER_ID_CERT_P12_BASE64 }}
@@ -116,7 +119,7 @@ jobs:
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
         run: |
           export NOTARY_KEY_PATH="$RUNNER_TEMP/notary-key.p8"
-          (umask 077 && base64 --decode <<<"$NOTARY_API_KEY_P8_BASE64" > "$NOTARY_KEY_PATH")
+          (umask 077 && printf '%s' "$NOTARY_API_KEY_P8_BASE64" | base64 --decode > "$NOTARY_KEY_PATH")
           scripts/release/build-release.sh notarize
       - name: Remove signing material
         if: ${{ always() }}

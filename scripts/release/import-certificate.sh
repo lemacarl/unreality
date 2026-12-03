@@ -18,7 +18,7 @@ p12="$(mktemp "$dir/cert.XXXXXX")"
 trap 'rm -f "$p12"' EXIT
 password="$(uuidgen)"
 
-base64 --decode <<<"$DEVELOPER_ID_CERT_P12_BASE64" > "$p12"
+printf '%s' "$DEVELOPER_ID_CERT_P12_BASE64" | base64 --decode > "$p12"
 security create-keychain -p "$password" "$keychain"
 security set-keychain-settings -lut 7200 "$keychain"
 security unlock-keychain -p "$password" "$keychain"

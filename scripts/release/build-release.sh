@@ -3,8 +3,9 @@
 # the pinned Xcode on PATH. Each step reads environment variables:
 #
 #   build     VERSION, BUILD_NUMBER: archive Unreality.app in Release,
-#             UNSIGNED, from Package.resolved only. No secrets are needed or
-#             present while project and package code builds.
+#             UNSIGNED, with the package versions and revisions locked by
+#             Package.resolved. No secrets are needed or present while
+#             project and package code builds.
 #   sign      TEAM_ID, KEYCHAIN: sign the app with the team's one
 #             "Developer ID Application" identity (hardened runtime, secure
 #             timestamp, App/Unreality.entitlements) and check the signature.
@@ -54,10 +55,15 @@ step_build() {
     rm -rf "$work"
     mkdir -p "$work"
     xcodegen generate
+    # Xcode reads the resolved versions from the project's workspace, not the
+    # root Package.resolved, so put it there and forbid resolving anew.
+    local resolved="Unreality.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+    mkdir -p "$resolved"
+    cp Package.resolved "$resolved/Package.resolved"
     xcodebuild archive \
         -project Unreality.xcodeproj -scheme Unreality -configuration Release \
         -destination 'generic/platform=macOS' -archivePath "$work/Unreality.xcarchive" \
-        -derivedDataPath "$work/derived" -onlyUsePackageVersionsFromResolvedFile \
+        -derivedDataPath "$work/derived" -disableAutomaticPackageResolution \
         "MARKETING_VERSION=$VERSION" "CURRENT_PROJECT_VERSION=$build" CODE_SIGNING_ALLOWED=NO
     [[ -d "$app" ]] || fail "archive has no Unreality.app"
     scripts/ci/check-bundle-id.sh --app "$app"
@@ -115,6 +121,7 @@ step_package() {
     rm -f "$dmg" "$dmg.sha256"
     local attempt
     for attempt in 1 2 3; do # hdiutil sometimes fails with "Resource busy"
+        rm -f "$dmg"
         hdiutil create -volname "Unreality $VERSION" -srcfolder "$work/dmg" -fs HFS+ -format UDZO "$dmg" && break
         [[ $attempt -lt 3 ]] || fail "hdiutil create failed"
         sleep 5
