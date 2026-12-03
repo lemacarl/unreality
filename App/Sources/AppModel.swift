@@ -22,6 +22,9 @@ final class AppModel {
     /// The app's single privacy filter (its rules are the user's current
     /// exclusions), shared by capture and the timeline.
     let privacyFilter = PrivacyFilter()
+    /// The user's excluded apps and sites (#42). Created first in `init`, so
+    /// the stored list is in the filter before capture or the timeline reads it.
+    let blocklist: BlocklistSettingsModel
     /// The day timeline. Reads stored sessions from the app's one database.
     let timeline: TimelineModel
     /// Activity tracking and screen capture (#108); `nil` when the database
@@ -37,12 +40,14 @@ final class AppModel {
         pauseHotkey: Hotkey = .defaultPause,
         hotkeys: any HotkeyRegistrar = CarbonHotkeyRegistrar(),
         settingsStore: any SettingsStore = UserDefaultsSettingsStore(),
+        blocklistStore: any BlocklistStore = UserDefaultsBlocklistStore(),
         loginItems: any LoginItemService = SMAppServiceLoginItemService(),
         activation: AppKitAppActivation = AppKitAppActivation(),
         database: Result<DatabaseManager, any Error> = Result {
             try DatabaseManager.open(in: DatabaseManager.defaultDirectory())
         }
     ) {
+        blocklist = BlocklistSettingsModel(store: blocklistStore, filter: privacyFilter)
         settings = SettingsModel(store: settingsStore)
         let storageLogger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "storage")
         // One database for capture and the timeline (#78).

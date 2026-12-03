@@ -4,7 +4,8 @@ import UnrealityCore
 
 /// The Settings window (SwiftUI `Settings` scene), opened from the status
 /// popover or with Command-comma while the app is active. Sections for later
-/// milestones are stubs. Values persist through `SettingsModel`.
+/// milestones are stubs. Values persist through `SettingsModel`; exclusions
+/// through `BlocklistSettingsModel`.
 struct SettingsView: View {
     let model: AppModel
 
@@ -16,6 +17,8 @@ struct SettingsView: View {
                 .tabItem { Label("Capture", systemImage: "camera.viewfinder") }
             PrivacySettingsTab(settings: model.settings)
                 .tabItem { Label("Privacy", systemImage: "hand.raised") }
+            BlocklistSettingsTab(model: model.blocklist)
+                .tabItem { Label("Exclusions", systemImage: "nosign") }
             AISettingsTab()
                 .tabItem { Label("AI", systemImage: "sparkles") }
         }
@@ -178,10 +181,6 @@ private struct PrivacySettingsTab: View {
                 Text("Retention")
             } footer: {
                 Text("Placeholders: nothing is captured or deleted yet. Retention jobs will use these values.")
-                    .foregroundStyle(.secondary)
-            }
-            Section("Excluded apps and sites") {
-                Text("The blocklist arrives in a later milestone.")
                     .foregroundStyle(.secondary)
             }
         }

@@ -62,11 +62,13 @@ public enum BlocklistEntryValidation {
         return .success(entry)
     }
 
-    /// Whether ``Blocklist`` applies a stored app entry (typed or chosen).
+    /// Whether ``Blocklist`` applies a stored app entry: an exact ID without
+    /// `*`, or a `.*` pattern whose prefix has none (also hand-edited ones
+    /// the typed form refuses, such as `foo.*`).
     public static func isValidApp(_ entry: String) -> Bool {
-        if case .success = app(entry) { return true }
-        if case .success = chosenApp(entry) { return true }
-        return false
+        let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+        let identifier = trimmed.hasSuffix(".*") ? String(trimmed.dropLast(2)) : trimmed
+        return !identifier.isEmpty && !identifier.contains("*")
     }
 
     public static func isValidSite(_ entry: String) -> Bool {
