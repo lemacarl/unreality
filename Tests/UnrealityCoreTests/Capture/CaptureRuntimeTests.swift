@@ -151,6 +151,29 @@ struct CaptureRuntimeTests {
         #expect(runtime.storedCount == 0)
     }
 
+    @Test("a duplicate frame clears the last skip reason, so the indicator shows capture running (#162)")
+    func duplicateClearsSkip() async {
+        await runtime.start()
+        await tick()
+        capturer.permissionState = .notGranted
+        await tick()
+        #expect(runtime.lastSkipReason == .permissionNotGranted)
+        capturer.permissionState = .granted
+        await tick()
+        #expect(runtime.duplicateCount == 1)
+        #expect(runtime.lastSkipReason == nil)
+    }
+
+    @Test("pausing or resuming clears the last skip reason (#162)")
+    func pauseClearsSkip() async {
+        capturer.permissionState = .notGranted
+        await runtime.start()
+        await tick()
+        #expect(runtime.lastSkipReason == .permissionNotGranted)
+        state.pause()
+        #expect(runtime.lastSkipReason == nil)
+    }
+
     @Test("a raw-capture retention failure stops keeping full-size images until a run succeeds")
     func retentionFailures() async {
         await runtime.start()
