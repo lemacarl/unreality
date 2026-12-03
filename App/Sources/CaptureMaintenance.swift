@@ -13,6 +13,9 @@ final class CaptureMaintenance {
     private let makeJob: () -> RetentionJob
     private let launchCleanup: @Sendable () -> Void
     private var job: RetentionJob?
+    /// The launch cleanup under way; awaited by `stopAndWait()`, since its
+    /// session repair must not run after capture opened a session.
+    private var cleanup: Task<Void, Never>?
 
     init(makeJob: @escaping () -> RetentionJob, launchCleanup: @escaping @Sendable () -> Void) {
         self.makeJob = makeJob
@@ -26,16 +29,23 @@ final class CaptureMaintenance {
         let job = makeJob()
         self.job = job
         let launchCleanup = launchCleanup
+        let cleanup = Task.detached(priority: .utility) { launchCleanup() }
+        self.cleanup = cleanup
         Task {
-            await Task.detached(priority: .utility) { launchCleanup() }.value
+            await cleanup.value
             // Stopped meanwhile: do not start this job.
             guard self.job === job else { return }
             job.start()
         }
     }
 
-    /// Stops the job and waits until a run under way has finished.
+    /// Stops the job and waits until the launch cleanup and a run under way
+    /// have finished.
     func stopAndWait() async {
+        if let cleanup {
+            self.cleanup = nil
+            await cleanup.value
+        }
         guard let job else { return }
         self.job = nil
         await Task.detached(priority: .userInitiated) { job.stopAndWait() }.value
