@@ -143,6 +143,14 @@ public final class ActivityCoordinator {
         }
     }
 
+    /// Restarts the source for a fresh snapshot while active and running,
+    /// for example after the user granted a browser Automation (#142), so
+    /// the browser already in front is read again now rather than at its
+    /// next title change or app switch. Never prompts.
+    public func takeFreshSnapshot() {
+        if isActive, !captureState.isPaused { startSource() }
+    }
+
     /// Updates the published state only; safe to call from source callbacks.
     private func updateTrust() {
         let state = trust.currentState()

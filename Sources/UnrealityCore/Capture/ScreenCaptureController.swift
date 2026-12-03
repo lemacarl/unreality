@@ -9,10 +9,12 @@ public enum ScreenCaptureSkipReason: String, Sendable, Equatable, CaseIterable {
     /// the frontmost app is now excluded by the current rules.
     case noTrackedActivity
     /// A known browser is frontmost but its site could not be checked (a
-    /// private window, no Automation or Accessibility permission, an
-    /// unsupported browser such as Firefox, a failed read), so it may be
-    /// showing an excluded site.
+    /// private window, no Accessibility permission, an unsupported browser
+    /// such as Firefox, a failed read), so it may be showing an excluded site.
     case uncheckedSite
+    /// Like ``uncheckedSite``, because Automation permission for the
+    /// frontmost browser is not granted (denied or not decided yet, #142).
+    case browserAutomationOff
     /// Screen Recording is not granted.
     case permissionNotGranted
     /// The previous capture had not finished yet.
@@ -66,7 +68,8 @@ public enum ScreenCaptureOutcome: Sendable {
 ///   while frontmost stops capture at once.
 /// - Fails closed for browsers: a known browser sample without a checked
 ///   URL (private window, missing permission, unsupported browser, failed
-///   read) is not captured (``ScreenCaptureSkipReason/uncheckedSite``).
+///   read) is not captured (``ScreenCaptureSkipReason/uncheckedSite``, or
+///   ``ScreenCaptureSkipReason/browserAutomationOff`` without Automation).
 /// - Every capture leaves out all windows of excluded apps, using the
 ///   blocklist of the app's single ``PrivacyFilter`` at that moment, plus
 ///   Unreality's own windows and apps without a bundle ID
@@ -239,7 +242,14 @@ public final class ScreenCaptureController {
     /// The latest sample if it may be captured now, else why not.
     private func capturable() -> Capturability {
         guard let latest, let sample = filter.filter(latest) else { return .skip(.noTrackedActivity) }
-        if KnownBrowser.isBrowser(sample.app), sample.url == nil { return .skip(.uncheckedSite) }
+        if KnownBrowser.isBrowser(sample.app), sample.url == nil {
+            switch sample.browserURL {
+            case .unreadable(.automationDenied)?, .unreadable(.automationNotDetermined)?:
+                return .skip(.browserAutomationOff)
+            default:
+                return .skip(.uncheckedSite)
+            }
+        }
         return .capture(sample)
     }
 
