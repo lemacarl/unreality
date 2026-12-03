@@ -20,7 +20,9 @@ log="$work/swift-test.log"
 : >"$log"
 pipeline_pid=""
 
-# This run's processes: everything below this script.
+# This run's processes: everything below this script. The list also holds
+# the short-lived subshells that run this function; they have exited by the
+# time anything uses it.
 descendants() {
     local child
     for child in $(pgrep -P "$1" 2>/dev/null); do
@@ -37,10 +39,14 @@ cleanup() {
     rm -rf "$work"
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# `tee` shows the output live; pipefail keeps `swift test`'s exit status.
-swift test "$@" 2>&1 | tee "$log" &
+# `tee` shows the output live. The subshell makes the background job one
+# process whose exit status is the pipeline's (pipefail keeps `swift test`'s,
+# including 128+n when a signal kills it); waiting on a bare background
+# pipeline would report only `tee`'s.
+( swift test "$@" 2>&1 | tee "$log" ) &
 pipeline_pid=$!
 
 last_size=-1
@@ -54,17 +60,21 @@ while kill -0 "$pipeline_pid" 2>/dev/null; do
     elif (( SECONDS - last_change >= stall )); then
         echo
         echo "::error::swift test printed nothing for ${stall} s; sampling the test processes, then stopping them."
+        sampled=0
         for pid in $(descendants $$); do
             name="$(ps -o comm= -p "$pid" 2>/dev/null)"
+            # The test processes, or SwiftPM itself if it hung before them.
             case "$name" in
-                *swiftpm-testing-helper* | *xctest*) ;;
+                *swiftpm-testing-helper* | *xctest* | *swift-test* | *swift-build*) ;;
                 *) continue ;;
             esac
+            sampled=$((sampled + 1))
             echo "::group::sample of $name (pid $pid)"
             sample "$pid" 3 -mayDie -file "$work/sample-$pid.txt" >/dev/null 2>&1 || true
             cat "$work/sample-$pid.txt" 2>/dev/null || echo "(sample failed)"
             echo "::endgroup::"
         done
+        (( sampled )) || echo "No test or SwiftPM process was found to sample."
         exit 124
     fi
 done
