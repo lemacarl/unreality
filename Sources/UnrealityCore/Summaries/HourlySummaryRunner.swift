@@ -29,27 +29,29 @@ public enum HourlySummaryRunStatus: Sendable, Equatable {
 ///
 /// - Summaries off (``AppSettings/aiSummariesEnabled``, read at the start
 ///   of every run and before every hour): nothing is read or sent.
-/// - Each hour is tried at most once per run, and a deferral ends the run,
-///   so a deferred hour is retried no sooner than the next run. Deferrals
-///   that may have reached the API count against ``maxAttempts``, after
-///   which the hour is stored as "no summary"
-///   (``HourlySummaryGapReason/gaveUp``).
+/// - Each hour is tried at most once per run (again when the privacy rules
+///   change during its call), and a deferral ends the run, so a deferred
+///   hour is retried no sooner than the next run. Deferrals that may have
+///   reached the API (a `.cancelled` call too, unless the run was stopped)
+///   count against ``maxAttempts``, after which the hour is stored as
+///   "no summary" (``HourlySummaryGapReason/gaveUp``).
 /// - An hour counts as done when any final record overlaps it, so a time
 ///   zone change does not resend it.
 /// - Account errors pause the runner until ``resume()`` (see
 ///   ``HourlySummaryRunStatus/paused(_:)``).
-/// - The privacy rules are read just before each call.
+/// - The privacy rules are read just before each call; ``rulesChanged()``
+///   cancels a call in flight and the hour is rebuilt with the new rules.
 /// - The time zone is read at the start of every run; hours are local hours.
 ///
-/// Scheduling, keeping runs from overlapping and cancelling a call when the
-/// rules change follow in the next step of #151; until then callers must
-/// not start a run while one is under way. Repository calls block: never
-/// run it on the main actor.
+/// Runs never overlap. Repository calls block, so runs happen on the
+/// cooperative pool, never the main actor.
 public final class HourlySummaryRunner: @unchecked Sendable {
     /// How far back a run looks for hours to summarise.
     public static let lookback: TimeInterval = 24 * 3600
     /// Deferrals of one hour before it is given up.
     public static let maxAttempts = 3
+    /// How long after an hour ends its run starts.
+    public static let delayAfterHour: Duration = .seconds(30)
 
     let client: any AIClient
     let activity: any ActivityRepository
@@ -57,14 +59,20 @@ public final class HourlySummaryRunner: @unchecked Sendable {
     let summaries: any HourlySummaryRepository
     let settings: any SettingsStore
     let clock: any WallClock
+    let scheduler: any Scheduler
     let timeZone: @Sendable () -> TimeZone
     let rules: @Sendable () async -> PrivacyRules
     let flushActivity: @Sendable (Date) async -> Void
     let onStatus: @Sendable (HourlySummaryRunStatus) -> Void
 
     // All mutable state is guarded by `lock`.
-    private let lock = NSLock()
-    private var pausedError: AIClientError?
+    let lock = NSLock()
+    var work: ScheduledWork?
+    var running: Task<Void, Never>?
+    var rerunRequested = false
+    var inFlight: Task<HourlySummaryOutcome, any Error>?
+    var rulesGeneration = 0
+    var pausedError: AIClientError?
 
     /// - Parameters:
     ///   - timeZone: read at the start of every run (the user may travel).
@@ -77,7 +85,7 @@ public final class HourlySummaryRunner: @unchecked Sendable {
     public init(
         client: any AIClient, activity: any ActivityRepository, captures: any CaptureRepository,
         summaries: any HourlySummaryRepository, settings: any SettingsStore, clock: any WallClock,
-        timeZone: @escaping @Sendable () -> TimeZone = { .current },
+        scheduler: any Scheduler, timeZone: @escaping @Sendable () -> TimeZone = { .current },
         rules: @escaping @Sendable () async -> PrivacyRules,
         flushActivity: @escaping @Sendable (Date) async -> Void,
         onStatus: @escaping @Sendable (HourlySummaryRunStatus) -> Void = { _ in }
@@ -88,17 +96,14 @@ public final class HourlySummaryRunner: @unchecked Sendable {
         self.summaries = summaries
         self.settings = settings
         self.clock = clock
+        self.scheduler = scheduler
         self.timeZone = timeZone
         self.rules = rules
         self.flushActivity = flushActivity
         self.onStatus = onStatus
     }
 
-    /// Lifts an account-error pause. Call it when the API key is saved or
-    /// removed and when summaries are switched on; the next run sends again.
-    public func resume() {
-        lock.withLock { pausedError = nil }
-    }
+    deinit { work?.cancel() }
 
     /// The completed local hours of the lookback before `now`, newest first.
     static func completedHours(before now: Date, in zone: TimeZone) -> [DateInterval] {
@@ -116,7 +121,9 @@ public final class HourlySummaryRunner: @unchecked Sendable {
     }
 
     /// One run: flush, then every completed hour without a final record.
-    public func runOnce() async {
+    /// Internal: the app goes through ``trigger()``, which keeps runs from
+    /// overlapping.
+    func runOnce() async {
         guard settings.value(for: AppSettings.aiSummariesEnabled) else {
             lock.withLock { pausedError = nil }
             return onStatus(.off)
@@ -171,6 +178,8 @@ public final class HourlySummaryRunner: @unchecked Sendable {
             return nil
         }
         let outcome = try await outcome(of: hour, with: summarizer)
+        // Stopped (also for delete-all): store nothing, not even a reply that arrived.
+        guard !Task.isCancelled else { return .idle }
         let state: HourlySummaryRecord.State
         switch outcome {
         case let .summarized(summary): state = .summarized(summary)
@@ -180,7 +189,6 @@ public final class HourlySummaryRunner: @unchecked Sendable {
             switch error {
             case .disabled: return .off
             case .missingAPIKey, .secretStore: return .missingAPIKey
-            case .cancelled where Task.isCancelled: return .idle
             case .invalidAPIKey, .billing, .permissionDenied, .notFound, .spendLimitReached:
                 lock.withLock { pausedError = error }
                 return .paused(error)
@@ -200,9 +208,26 @@ public final class HourlySummaryRunner: @unchecked Sendable {
         return nil
     }
 
-    /// Calls the summarizer with the rules read now. Throws storage errors only.
+    /// Calls the summarizer with the rules read now; when the rules change
+    /// during the call (``rulesChanged()`` cancels it), builds and sends the
+    /// hour again with the new rules. Throws storage errors only.
     private func outcome(of hour: DateInterval, with summarizer: HourlySummarizer) async throws
         -> HourlySummaryOutcome {
-        try await summarizer.summarize(hour: hour, rules: await rules())
+        while true {
+            let generation = lock.withLock { rulesGeneration }
+            let current = await rules()
+            let call = Task { try await summarizer.summarize(hour: hour, rules: current) }
+            let changed = lock.withLock {
+                inFlight = call
+                return rulesGeneration != generation
+            }
+            if changed { call.cancel() }
+            let outcome = try await withTaskCancellationHandler { try await call.value } onCancel: { call.cancel() }
+            let rebuild = lock.withLock {
+                inFlight = nil
+                return rulesGeneration != generation
+            }
+            guard rebuild, !Task.isCancelled else { return outcome }
+        }
     }
 }

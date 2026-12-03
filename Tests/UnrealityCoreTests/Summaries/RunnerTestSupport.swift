@@ -14,6 +14,74 @@ final class Locked<Value: Sendable>: @unchecked Sendable {
     func append<Element>(_ element: Element) where Value == [Element] { lock.withLock { stored.append(element) } }
 }
 
+/// An ``AIClient`` whose calls wait until the test releases them, or until
+/// their task is cancelled (then they throw `.cancelled`, like the real client).
+final class GatedAIClient: AIClient, @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: [Int: CheckedContinuation<Result<AIResponse, AIClientError>, Never>] = [:]
+    private var early: [Int: Result<AIResponse, AIClientError>] = [:]
+    private var order: [Int] = []
+    private var lastID = 0
+    private var active = 0
+    private var recorded: [AIRequest] = []
+    private var mostActive = 0
+
+    var requests: [AIRequest] { lock.withLock { recorded } }
+    /// The most calls that were under way at once.
+    var maxConcurrent: Int { lock.withLock { mostActive } }
+
+    func complete(_ request: AIRequest) async throws(AIClientError) -> AIResponse {
+        let id = lock.withLock {
+            lastID += 1
+            recorded.append(request)
+            order.append(lastID)
+            active += 1
+            mostActive = max(mostActive, active)
+            return lastID
+        }
+        defer { lock.withLock { active -= 1 } }
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let ready = lock.withLock { () -> Result<AIResponse, AIClientError>? in
+                    if let result = early.removeValue(forKey: id) { return result }
+                    waiting[id] = continuation
+                    return nil
+                }
+                if let ready { continuation.resume(returning: ready) }
+            }
+        } onCancel: {
+            self.resolve(id, .failure(.cancelled))
+        }
+        return try result.get()
+    }
+
+    /// Answers the oldest call still waiting.
+    func release(_ result: Result<AIResponse, AIClientError> = .success(FakeAIClient.defaultResponse)) {
+        guard let id = lock.withLock({ order.first }) else { return }
+        resolve(id, result)
+    }
+
+    /// Waits (up to about 5 s) until `count` calls have started.
+    func waitForCalls(_ count: Int) async {
+        for _ in 0..<5000 where requests.count < count {
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    private func resolve(_ id: Int, _ result: Result<AIResponse, AIClientError>) {
+        let continuation = lock.withLock { () -> CheckedContinuation<Result<AIResponse, AIClientError>, Never>? in
+            guard order.contains(id) else { return nil }
+            order.removeAll { $0 == id }
+            guard let continuation = waiting.removeValue(forKey: id) else {
+                early[id] = result
+                return nil
+            }
+            return continuation
+        }
+        continuation?.resume(returning: result)
+    }
+}
+
 /// A runner over `SummaryFixtures`' in-memory database, at 2026-12-02
 /// 11:00:30 UTC (half a minute after `SummaryFixtures.hour` ends).
 struct RunnerRig {
@@ -37,7 +105,7 @@ struct RunnerRig {
         let (rules, zone, flushes, statuses) = (rules, zone, flushes, statuses)
         runner = HourlySummaryRunner(
             client: client, activity: fixtures.activity, captures: fixtures.captures, summaries: summaries,
-            settings: settings, clock: time, timeZone: { zone.value }, rules: { rules.value },
+            settings: settings, clock: time, scheduler: time, timeZone: { zone.value }, rules: { rules.value },
             flushActivity: { flushes.append($0) }, onStatus: { statuses.append($0) }
         )
     }

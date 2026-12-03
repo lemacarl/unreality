@@ -169,14 +169,23 @@ The summarizer does not store or schedule anything and keeps no state. It sends 
 Tests: `HourlySummaryInputTests`, `HourlySummaryPromptTests` (exact prompt fixture), `HourlySummarizerTests`, with `SummaryFixtures` storing data through the privacy rules into an in-memory database.
 
 ### Hourly run (#151)
-`HourlySummaryRunner` (`Summaries/HourlySummaryRunner.swift`) takes the `AIClient`, the activity, capture and summary repositories, the `SettingsStore`, a `WallClock`, and three closures: `timeZone` (read at the start of every run), `rules` (the live rules of the app's single `PrivacyFilter`, read just before each call) and `flushActivity(date)` (stores activity open at the hour boundary, `ActivityPipeline.flush(through:)`, and returns once it is written). `runOnce()`:
+`HourlySummaryRunner` (`Summaries/HourlySummaryRunner.swift`) takes the `AIClient`, the activity, capture and summary repositories, the `SettingsStore`, a `WallClock`, and three closures: `timeZone` (read at the start of every run), `rules` (the live rules of the app's single `PrivacyFilter`, read just before each call) and `flushActivity(date)` (stores activity open at the hour boundary, `ActivityPipeline.flush(through:)`, and returns once it is written). A run:
 
 1. Reads `aiSummariesEnabled`; off: reports `.off`, clears any pause and returns without reading or sending anything. Paused: reports `.paused(error)` and returns.
 2. Lists the completed local hours that started in the last 24 hours (`lookback`; never an hour retention has already deleted, since the content window is at least a day), calls `flushActivity` with the current hour's start and reads the stored records.
 3. For each hour that no final record overlaps (records are matched by overlap, not only by start, so a change to a zone with a :30 or :45 offset does not resend final hours; a pending hour takes the largest attempt count among overlapping records), newest first, one at a time (re-reading the setting before each): builds a `HourlySummarizer` for the run's time zone and stores the outcome: `.summarized` (text, model, tokens), `.noActivity`, `.noSummary(reason)`. `.deferred`: `disabled` → `.off`, `missingAPIKey` / `secretStore` → `.missingAPIKey` (ends the run, not counted); account errors (`invalidAPIKey`, `billing`, `permissionDenied`, `notFound`, `spendLimitReached`) pause the runner until `resume()` or a run with summaries off (`.paused`, not counted); anything else may have reached the API and counts: the hour is stored `pending(attempts:)`, or `noSummary(.gaveUp)` at `maxAttempts` (3), and the run ends (`.retrying`, or `.idle` once given up), so a failure that hits every hour costs one request per run. A `.cancelled` call counts unless the run itself was cancelled. Each hour is tried at most once per run, so a deferred hour is retried no sooner than the next run.
 4. Reports `.idle`, or `.storageFailed` when a repository call threw.
 
-`HourlySummaryRunStatus` carries error cases only, never text. Scheduling, the no-overlap guard and cancelling a call when the rules change come next (#151); tests: `HourlySummaryRunnerTests` (FakeAIClient, FakeTime as the clock, in-memory database).
+`HourlySummaryRunStatus` carries error cases only, never text.
+
+Control (`HourlySummaryRunner+Control.swift`), with a `Scheduler`:
+- `start()` runs at once (catching up on hours missed while the app was not running), then `delayAfterHour` (30 s) after the end of every local hour, recomputed from the clock and the current time zone after each run. A second `start()` does nothing.
+- `trigger()` starts a run in a detached task (repository calls block, so never on the caller's actor) unless one is under way; then the run under way goes round once more when it ends. Runs never overlap, so at most one `complete` is ever in flight (one can take about 30 minutes, see AI client). `runNow()` triggers and waits; `waitUntilIdle()` waits.
+- `rulesChanged()` (the app calls it when the blocklist or URL setting changes) cancels the call in flight; the run reads the live rules again and builds and sends that hour again. A reply racing the change is discarded the same way.
+- `stop()` cancels the schedule and the run, including a call in flight; after it, nothing more is stored, not even a reply that arrived (`stop()` then `await waitUntilIdle()` is what delete-all, #43, needs).
+- `resume()` clears an account-error pause and runs at once (for the AI settings tab, #39, after the key changes).
+
+Tests: `HourlySummaryRunnerTests` and `HourlySummaryRunnerControlTests` (FakeAIClient and a gated client whose calls wait until released or cancelled, `FakeTime` as clock and scheduler, in-memory database; waits use `Task.sleep`, never `DispatchQueue.global`).
 
 ## Repository layout
 | Path | Contents |
