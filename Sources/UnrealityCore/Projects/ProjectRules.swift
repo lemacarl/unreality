@@ -140,12 +140,9 @@ private struct SitePattern: Sendable {
     let path: String
 
     init?(_ entry: String) {
-        var text = entry
         // Only a real scheme is removed: in `a.com/x?next=https://b.com` the
         // `://` belongs to the query, which is cut off below.
-        if let scheme = text.range(of: "://"), Self.isScheme(text[..<scheme.lowerBound]) {
-            text = String(text[scheme.upperBound...])
-        }
+        var text = Blocklist.removingScheme(entry)
         if let end = text.firstIndex(where: { "?#".contains($0) }) { text = String(text[..<end]) }
         var path = ""
         if let slash = text.firstIndex(of: "/") {
@@ -158,15 +155,6 @@ private struct SitePattern: Sendable {
         path = (path.removingPercentEncoding ?? path).lowercased()
         while path.hasSuffix("/") { path.removeLast() }
         self.path = path
-    }
-
-    private static let letters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
-    private static let schemeCharacters = letters.union(CharacterSet(charactersIn: "0123456789+.-"))
-
-    /// RFC 3986: an ASCII letter, then letters, digits, `+`, `.` or `-`.
-    private static func isScheme(_ text: Substring) -> Bool {
-        guard let first = text.unicodeScalars.first, letters.contains(first) else { return false }
-        return text.unicodeScalars.allSatisfy(schemeCharacters.contains)
     }
 
     func matches(_ url: String) -> Bool {

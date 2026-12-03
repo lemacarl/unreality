@@ -190,9 +190,26 @@ public struct Blocklist: Sendable, Equatable {
         ("0"..."9").contains(scalar) || ("a"..."f").contains(scalar) || ("A"..."F").contains(scalar)
     }
 
+    private static let schemeLetters = CharacterSet(charactersIn: "a"..."z")
+        .union(CharacterSet(charactersIn: "A"..."Z"))
+    private static let schemeCharacters = schemeLetters.union(CharacterSet(charactersIn: "0123456789+.-"))
+
+    /// `text` without a leading `scheme://` (#212). Only an RFC 3986 scheme
+    /// (an ASCII letter, then letters, digits, `+`, `.` or `-`) is removed:
+    /// in `bank.com/login?next=https://other.com` the `://` belongs to the
+    /// query, and the entry is `bank.com`, not `other.com`.
+    static func removingScheme(_ text: String) -> String {
+        guard let separator = text.range(of: "://") else { return text }
+        let scheme = text[..<separator.lowerBound]
+        guard let first = scheme.unicodeScalars.first, schemeLetters.contains(first),
+              scheme.unicodeScalars.allSatisfy(schemeCharacters.contains)
+        else { return text }
+        return String(text[separator.upperBound...])
+    }
+
     private static func normaliseDomain(_ entry: String) -> String? {
         var domain = entry.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let range = domain.range(of: "://") { domain = String(domain[range.upperBound...]) }
+        domain = removingScheme(domain)
         if let end = domain.firstIndex(where: { "/?#".contains($0) }) { domain = String(domain[..<end]) }
         if let atSign = domain.lastIndex(of: "@") { domain = String(domain[domain.index(after: atSign)...]) }
         if domain.hasPrefix("[") {

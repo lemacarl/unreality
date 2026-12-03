@@ -34,6 +34,8 @@ struct BlocklistEntryValidationTests {
         #expect(BlocklistEntryValidation.site("bücher.de") == .success("xn--bcher-kva.de"))
         #expect(BlocklistEntryValidation.site("chase。com") == .success("chase.com"))
         #expect(BlocklistEntryValidation.site("[::1]") == .success("[::1]"))
+        let redirect = "mybank.com/login?next=https://example.com/"
+        #expect(BlocklistEntryValidation.site(redirect) == .success("mybank.com"), "#212")
     }
 
     @Test("entries Blocklist would silently ignore are refused (#94)")

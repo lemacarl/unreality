@@ -36,7 +36,10 @@ struct BlocklistTests {
 
     @Test("domain entries are normalised", arguments: [
         "Example.com", " example.com ", "*.example.com", ".example.com", "example.com.",
-        "https://example.com/login?x=1", "example.com:8443", "user@example.com"
+        "https://example.com/login?x=1", "example.com:8443", "user@example.com",
+        // #212: a URL in the query or fragment is not the entry's scheme and host.
+        "example.com/login?next=https://other.test/", "example.com#https://other.test",
+        "example.com?a=b@other.test", "HTTPS://example.com", "git+ssh://example.com/x"
     ])
     func domainNormalisation(_ entry: String) {
         #expect(Blocklist(domains: [entry]).domains == ["example.com"])
