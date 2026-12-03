@@ -17,7 +17,7 @@ struct HourlySummaryRepositoryTests {
         )))
     }
 
-    private static let everything = DateInterval(start: start.addingTimeInterval(-86_400), duration: 3 * 86_400)
+    private static let everything = DateInterval(start: start.addingTimeInterval(-4 * 86_400), duration: 6 * 86_400)
 
     @Test("summaries, markers and pending hours round-trip, oldest first")
     func roundTrip() throws {
