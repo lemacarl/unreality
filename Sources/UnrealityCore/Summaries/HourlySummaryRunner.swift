@@ -5,7 +5,7 @@ import Foundation
 public enum HourlySummaryRunStatus: Sendable, Equatable {
     /// AI summaries are turned off: nothing is read or sent.
     case off
-    /// Up to date; waiting for the next hour.
+    /// The run ended with nothing left to try in it; waiting for the next hour.
     case idle
     /// A run is under way.
     case summarizing
@@ -15,7 +15,7 @@ public enum HourlySummaryRunStatus: Sendable, Equatable {
     /// model not found, spend limit). Nothing is sent until
     /// ``HourlySummaryRunner/resume()`` (key saved or summaries switched on).
     case paused(AIClientError)
-    /// A transient failure; the hour is tried again in the next run.
+    /// The hour was deferred (counted); it is tried again in the next run.
     case retrying(AIClientError)
     /// Reading or writing the database failed; the next run tries again.
     case storageFailed

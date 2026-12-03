@@ -113,17 +113,22 @@ struct HourlySummaryRunnerTests {
         for offset in -22...0 { try rig.activity(inHour: offset) }
         // UTC: hour 0 is deferred (pending 1), the run ends.
         await rig.runner.runOnce()
-        // Every UTC hour before -1 is final; -1 has no record yet.
-        for offset in -22 ... -2 {
+        // Every UTC hour from -21 to -2 is final, and -23 (before the lookback,
+        // read only through the wider window); -1 and -22 have no record.
+        for offset in Array(-21 ... -2) + [-23] {
             try rig.summaries.save(HourlySummaryRecord(hour: Rig.hour(offset), state: .noActivity))
         }
         rig.zone.value = TimeZone(identifier: "Asia/Kolkata") ?? .gmt // UTC+5:30
         await rig.runner.runOnce()
         // Kolkata hours start at :30, so each overlaps two UTC hours. Only the
         // one over hour -1 (no record) and hour 0 (pending) has no final overlap.
-        #expect(client.requests.count == 2, "hours overlapping a final record are not resent")
+        #expect(client.requests.count == 2)
         let shifted = try rig.records().filter { Int($0.key.start.timeIntervalSince1970) % 3600 == 1800 }
-        #expect(shifted.values.map { $0 } == [.pending(attempts: 2)], "the attempt count carries over")
+        #expect(Array(shifted.values) == [.pending(attempts: 2)], "the attempt count carries over")
+
+        await rig.runner.runOnce() // default reply: the pending hour is summarised, the run goes on
+        #expect(client.requests.count == 3, "hours overlapping a final record are not resent")
+        #expect(rig.statuses.value.last == .idle)
     }
 
     @Test("an account error pauses every hour until summaries are switched off and on, or resume()",
