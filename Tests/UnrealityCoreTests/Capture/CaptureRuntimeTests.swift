@@ -76,8 +76,8 @@ struct CaptureRuntimeTests {
             controller: controller, recorder: recorder, captureState: state, filter: filter, settings: settings,
             repairOpenSessions: { try repair.repair() }, captures: repository,
             makeRetention: { onReport in
-                RetentionJob(captures: repository, presence: nil, summaries: nil, settings: settings, clock: time,
-                             scheduler: time, onReport: onReport)
+                RetentionJob(captures: repository, activity: nil, presence: nil, summaries: nil, settings: settings,
+                             clock: time, scheduler: time, onReport: onReport)
             }
         )
     }
