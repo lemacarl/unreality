@@ -197,16 +197,23 @@ final class CaptureServices {
         controller.refreshPermission()
     }
 
-    /// Opens System Settings > Privacy & Security > Screen Recording, where
-    /// a denied or lost grant is turned back on (#29): macOS shows its prompt
-    /// only once per app. Opening it asks macOS nothing; capture resumes at
-    /// the next tick once the permission reads granted, or after "Check
-    /// Again" (``requestScreenRecording()``) where macOS still reports the
-    /// old refusal.
-    func openScreenRecordingSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
-        }
+    /// Every permission's state for Settings > Permissions (#41), read
+    /// without prompting. The camera is not used yet, so it is not read.
+    var permissionRows: [PermissionRow] {
+        PermissionsOverview.rows(
+            screenRecording: controller.access, accessibility: coordinator.accessibilityTrust,
+            browsers: browserAutomation.browsers, camera: nil
+        )
+    }
+
+    /// Opens the permission's page in System Settings > Privacy & Security,
+    /// where a denied or lost grant is turned back on: macOS shows its
+    /// prompt only once per app (#29, #142). Opening it asks macOS nothing;
+    /// screenshots resume at the next tick once Screen Recording reads
+    /// granted, or after "Check Again" (``requestScreenRecording()``) where
+    /// macOS still reports the old refusal.
+    func openSettings(for permission: AppPermission) {
+        NSWorkspace.shared.open(permission.settingsURL)
     }
 
     /// Shows the system Accessibility prompt (only on the user's request).
@@ -222,14 +229,6 @@ final class CaptureServices {
     func requestAutomation(for browser: BrowserAutomationEntry) {
         Task {
             if await browserAutomation.request(browser) == .granted { coordinator.takeFreshSnapshot() }
-        }
-    }
-
-    /// Opens System Settings > Privacy & Security > Automation, where a
-    /// denied browser is turned back on (macOS does not prompt again).
-    func openAutomationSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
-            NSWorkspace.shared.open(url)
         }
     }
 
