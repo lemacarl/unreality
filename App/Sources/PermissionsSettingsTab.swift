@@ -80,7 +80,10 @@ private struct PermissionSection: View {
             Button("Check Again…") { capture.requestScreenRecording() }
                 .accessibilityHint("Asks macOS whether \(title) is on again; may show the macOS prompt")
         case .openSettings:
+            // Secondary next to a request: macOS lists Unreality on some
+            // pages (Camera, Automation) only after it has asked.
             Button("Open \(title) Settings…") { capture.openSettings(for: row.permission) }
+                .buttonStyle(.link)
                 .accessibilityHint("Opens Privacy & Security, \(title), in System Settings")
         }
     }

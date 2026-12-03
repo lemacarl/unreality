@@ -184,7 +184,8 @@ public enum PermissionsOverview {
         }
     }
 
-    static let screenRecordingContinues = "Apps, window titles, sites and idle time are still recorded."
+    static let screenRecordingContinues = "Apps and idle time are still recorded, and window titles and sites "
+        + "where their permissions allow."
     static let accessibilityOffEffect = "Window titles and browser sites are not read, so activity is recorded "
         + "by app name only, and no screenshots are taken while a browser is in front. Other apps' screenshots "
         + "and screen text are still recorded."
