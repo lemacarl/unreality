@@ -28,6 +28,7 @@ public final class OnboardingModel {
         version: Int = OnboardingContent.version
     ) {
         precondition(!pages.isEmpty, "Onboarding needs at least one page")
+        precondition(version >= 1, "Version 0 means never finished")
         self.settings = settings
         self.pages = pages
         self.version = AppSettings.onboardingCompletedVersion.sanitize(version)
@@ -63,10 +64,10 @@ public final class OnboardingModel {
         }
     }
 
-    /// Runs `handler` when the user finishes onboarding. Not called if
-    /// onboarding is already complete; check ``isComplete`` first.
+    /// Runs `handler` when the user finishes onboarding, or at once if it
+    /// already is complete.
     public func onFinish(_ handler: @escaping @MainActor () -> Void) {
-        guard !isComplete else { return }
+        guard !isComplete else { return handler() }
         finishHandlers.append(handler)
     }
 }
