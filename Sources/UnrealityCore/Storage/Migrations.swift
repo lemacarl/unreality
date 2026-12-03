@@ -3,7 +3,9 @@ import GRDB
 /// Schema migrations, applied in order by `DatabaseManager`.
 ///
 /// Never edit or reorder a migration that has shipped: add a new one. The
-/// schema is documented in docs/ARCHITECTURE.md, "Storage".
+/// schema is documented in docs/ARCHITECTURE.md, "Storage". Delete-all
+/// (#43) empties every new table unless it is listed in
+/// `DatabaseManager.tablesKeptByDeleteAll`.
 enum Migrations {
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()

@@ -220,6 +220,7 @@ struct CaptureRuntimeTests {
         #expect(!runtime.isRunning && !controller.isActive && !recorder.isActive)
         let all = DateInterval(start: .distantPast, end: .distantFuture)
         let afterStop = try repository.captures(in: all).count
+        #expect(afterStop == 0, "the frame was still being read when capture stopped")
         await recorder.waitForPending()
         #expect(try repository.captures(in: all).count == afterStop, "nothing landed after the wait")
         await runtime.start()

@@ -102,9 +102,11 @@ public final class RetentionJob: @unchecked Sendable {
         current?.cancel()
     }
 
-    /// ``stop()``, then waits until a run under way has finished, so
-    /// delete-all (#43) cannot race it. Blocks: call it off the main actor.
-    /// A later ``runNow()`` still runs.
+    /// ``stop()``, then waits until a run holding the run lock has finished
+    /// (delete-all, #43). Blocks: call it off the main actor. A run already
+    /// dispatched but not yet holding the lock, or a later ``runNow()``,
+    /// can still run afterwards; runs only delete and share the database's
+    /// single writer, so that cannot store anything.
     public func stopAndWait() {
         stop()
         runLock.withLock {}
