@@ -39,7 +39,8 @@ public struct Hotkey: Sendable, Hashable {
     /// Default global pause/resume shortcut: Control-Option-Command-P
     /// (key code 35, `kVK_ANSI_P`: the key labelled P on a QWERTY layout).
     /// Three modifiers make clashes with other apps unlikely. Override it by passing another `Hotkey` to
-    /// `PauseHotkeyController` (a settings UI comes later).
+    /// `PauseHotkeyController`, which rejects unsupported combinations
+    /// (``unsupportedReason``); a settings UI for it comes later.
     public static let defaultPause = Hotkey(keyCode: 35, modifiers: [.control, .option, .command], keyLabel: "P")
 }
 
@@ -47,6 +48,9 @@ public enum HotkeyError: Error, Equatable {
     /// The system refused the registration; `status` is the OS error code.
     /// The cause is not reported reliably, so callers should not guess it.
     case unavailable(Hotkey, status: Int32)
+    /// Refused before registration: the combination cannot work as a global
+    /// shortcut (see ``Hotkey/unsupportedReason``).
+    case unsupported(Hotkey, HotkeyUnsupportedReason)
 }
 
 /// Registers system-wide hotkeys. Implementations must see only the
@@ -101,6 +105,10 @@ public final class FakeHotkeyRegistrar: HotkeyRegistrar {
 public final class PauseHotkeyController {
     public let hotkey: Hotkey
     public private(set) var isActive = false
+    /// Sees each press first; returning true consumes it, so capture is not
+    /// toggled. Owned by ``PauseHotkeyCheck``, which sets it in its `init`
+    /// for tests of the key; nothing else should set it.
+    public var pressInterceptor: (@MainActor () -> Bool)?
     private let store: CaptureStateStore
     private let registrar: any HotkeyRegistrar
 
@@ -110,10 +118,16 @@ public final class PauseHotkeyController {
         self.hotkey = hotkey
     }
 
-    /// Registers the hotkey. Throws `HotkeyError` if the system refuses it.
+    /// Registers the hotkey. Throws `HotkeyError.unsupported` without
+    /// registering when the combination cannot work as a global shortcut,
+    /// and `HotkeyError.unavailable` if the system refuses it.
     public func activate() throws {
         guard !isActive else { return }
-        try registrar.register(hotkey) { [weak store] in store?.toggle() }
+        if let reason = hotkey.unsupportedReason { throw HotkeyError.unsupported(hotkey, reason) }
+        try registrar.register(hotkey) { [weak self, weak store] in
+            if self?.pressInterceptor?() == true { return }
+            store?.toggle()
+        }
         isActive = true
     }
 

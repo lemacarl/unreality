@@ -81,7 +81,8 @@ struct SettingKeyTests {
     func registry() {
         let keys = [
             AppSettings.idleThresholdMinutes, AppSettings.rawCaptureRetentionHours, AppSettings.contentRetentionDays,
-            AppSettings.duplicateFrameTolerancePermille, AppSettings.onboardingCompletedVersion
+            AppSettings.duplicateFrameTolerancePermille, AppSettings.onboardingCompletedVersion,
+            AppSettings.pauseHotkeyVerifiedID
         ]
         let boolKeys = [AppSettings.aiSummariesEnabled]
         #expect(Set(keys.map(\.name) + boolKeys.map(\.name)) == AppSettings.allNames)
@@ -105,6 +106,7 @@ struct SettingKeyTests {
         #expect(AppSettings.contentRetentionDays.range == AppSettings.contentRetentionRange)
         #expect(AppSettings.duplicateFrameTolerancePermille.range == AppSettings.duplicateFrameToleranceRange)
         #expect(AppSettings.onboardingCompletedVersion.range == AppSettings.onboardingVersionRange)
+        #expect(AppSettings.pauseHotkeyVerifiedID.range == AppSettings.pauseHotkeyVerifiedRange)
         #expect(SettingKey<Int>("free", default: 3).range == nil)
         #expect(SettingKey<Int>("free", default: 3).sanitize(-7) == -7)
     }
