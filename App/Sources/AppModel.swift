@@ -13,6 +13,8 @@ final class AppModel {
     let captureState = CaptureStateStore()
     /// User settings, persisted in UserDefaults (non-secret values only).
     let settings: SettingsModel
+    /// Which browsers' sites are read (#72); all off until turned on in Settings > Privacy.
+    let browserURLs: BrowserURLOptInModel
     /// The global pause shortcut and whether it is known to work (#59).
     let pauseShortcut: PauseHotkeyCheck
     /// Launch at login. macOS (`SMAppService`) holds the state; it is never
@@ -61,6 +63,7 @@ final class AppModel {
         self.summaryStatus = summaryStatus
         blocklist = BlocklistSettingsModel(store: blocklistStore, filter: privacyFilter)
         settings = SettingsModel(store: settingsStore)
+        browserURLs = BrowserURLOptInModel(settings: settings)
         let onboarding = OnboardingModel(settings: settingsStore)
         self.onboarding = onboarding
         let storageLogger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "storage")
@@ -141,6 +144,8 @@ final class AppModel {
     /// already was, otherwise when the user finishes it, which the window
     /// shown here asks for.
     func start() {
+        // A switch change reads the browser in front again, so an opt-out applies at once.
+        browserURLs.onChange { [weak self] in self?.capture?.browserURLsChanged() }
         if onboarding.isComplete {
             capture?.start()
         } else {

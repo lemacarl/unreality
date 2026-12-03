@@ -17,9 +17,7 @@ struct SettingsView: View {
                 .tabItem { Label("Capture", systemImage: "camera.viewfinder") }
             PermissionsSettingsTab(capture: model.capture)
                 .tabItem { Label("Permissions", systemImage: "lock.shield") }
-            PrivacySettingsTab(
-                settings: model.settings, dataExport: model.dataExport, dataDeletion: model.dataDeletion
-            )
+            PrivacySettingsTab(model: model)
                 .tabItem { Label("Privacy", systemImage: "hand.raised") }
             BlocklistSettingsTab(model: model.blocklist)
                 .tabItem { Label("Exclusions", systemImage: "nosign") }
@@ -142,12 +140,15 @@ private struct CaptureSettingsTab: View {
 }
 
 private struct PrivacySettingsTab: View {
-    let settings: SettingsModel
-    let dataExport: DataExportModel?
-    let dataDeletion: DeleteAllDataModel?
+    let model: AppModel
+    private var settings: SettingsModel { model.settings }
+    private var dataExport: DataExportModel? { model.dataExport }
+    private var dataDeletion: DeleteAllDataModel? { model.dataDeletion }
+    @State private var confirmingBrowser: KnownBrowser?
 
     var body: some View {
         Form {
+            BrowserURLSettingsSection(model: model.browserURLs, capture: model.capture, confirming: $confirmingBrowser)
             Section {
                 Stepper(
                     value: settings.binding(for: AppSettings.rawCaptureRetentionHours),
@@ -180,6 +181,9 @@ private struct PrivacySettingsTab: View {
             DeleteAllDataSection(model: dataDeletion, isExporting: dataExport?.state == .exporting)
         }
         .formStyle(.grouped)
+        .modifier(
+            BrowserURLConfirmation(model: model.browserURLs, capture: model.capture, confirming: $confirmingBrowser)
+        )
     }
 
     private func hours(_ count: Int) -> String { count == 1 ? "1 hour" : "\(count) hours" }

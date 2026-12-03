@@ -39,6 +39,15 @@ struct OnboardingContentTests {
         #expect(!AppSettings.aiSummariesEnabled.defaultValue)
     }
 
+    @Test("the activity page says browser sites are off by default, as the settings are (#72)")
+    func browserSitesOffByDefault() throws {
+        let page = try #require(OnboardingContent.pages.first { $0.id == .activity })
+        #expect(page.points.joined(separator: " ").contains("Browser sites are off by default"))
+        for browser in KnownBrowser.urlReadable {
+            #expect(!AppSettings.browserURLsEnabled(browser).defaultValue, "\(browser.name)")
+        }
+    }
+
     @Test("stated retention defaults match the settings")
     func retentionDefaultsMatch() {
         let text = OnboardingContent.pages.flatMap { [$0.summary] + $0.points }.joined(separator: " ")

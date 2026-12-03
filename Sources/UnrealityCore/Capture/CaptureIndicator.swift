@@ -24,6 +24,10 @@ public enum CaptureBlockReason: String, Sendable, Equatable, CaseIterable {
     /// window, no Accessibility or Automation, unsupported browser): no
     /// screenshots; its app time is still recorded.
     case siteUnchecked
+    /// A browser is in front whose URL reading the user has not turned on
+    /// (#72): no screenshots, and no title or URL; its app time is still
+    /// recorded.
+    case browserURLsOff
     /// The last screenshot failed or timed out.
     case screenshotsFailing
 
@@ -38,7 +42,8 @@ public enum CaptureBlockReason: String, Sendable, Equatable, CaseIterable {
     public var recordsActivity: Bool {
         switch self {
         case .unavailable, .notStarted, .excluded: false
-        case .screenRecordingOff, .screenLocked, .idle, .lowPower, .siteUnchecked, .screenshotsFailing: true
+        case .screenRecordingOff, .screenLocked, .idle, .lowPower, .siteUnchecked, .browserURLsOff,
+             .screenshotsFailing: true
         }
     }
 
@@ -52,6 +57,7 @@ public enum CaptureBlockReason: String, Sendable, Equatable, CaseIterable {
         case .idle: self = .idle
         case .lowPower: self = .lowPower
         case .uncheckedSite, .browserAutomationOff: self = .siteUnchecked
+        case .browserURLsOff: self = .browserURLsOff
         case .failed, .timedOut: self = .screenshotsFailing
         case .permissionNotGranted, .busy, .superseded: return nil
         }

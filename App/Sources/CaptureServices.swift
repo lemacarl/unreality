@@ -68,14 +68,16 @@ final class CaptureServices {
         let gate = CaptureGate(
             power: IOKitPowerSource(), lock: lockSource, idle: CGEventSourceIdleSource(), settings: settings
         )
-        let controller = ScreenCaptureController(
-            capturer: capturer, captureState: captureState, filter: filter, gate: gate, scheduler: main
-        )
         let recorder = CaptureRecorder(
             captureState: captureState, filter: filter, recognizer: FrameTextRecognizer(service: VisionOCRService()),
             encoder: ImageIOCaptureEncoder(), repository: captures
         )
-        let browserURLs = AppleEventBrowserURLProvider()
+        // Only browsers the user turned on are asked for a URL or offered the Automation prompt (#72).
+        let browserURLs = OptInBrowserURLProvider(wrapping: AppleEventBrowserURLProvider(), settings: settings)
+        let controller = ScreenCaptureController(
+            capturer: capturer, captureState: captureState, filter: filter, gate: gate, scheduler: main,
+            alsoExcluding: { browserURLs.excludedBundleIDs }
+        )
         let coordinator = ActivityCoordinator(
             source: WorkspaceActivitySource(browserURLProvider: browserURLs),
             captureState: captureState, trust: trust, filter: filter, clock: clock
@@ -100,9 +102,7 @@ final class CaptureServices {
         // A blocklist or URL setting change cancels a call in flight; the hour is rebuilt.
         filter.observeRulesChanges { summaries.rulesChanged() }
         self.writer = writer
-        browserAutomation = BrowserAutomationModel(
-            provider: browserURLs, apps: WorkspaceRunningApps(), isTracked: { filter.allowsWindowTitle(for: $0) }
-        )
+        browserAutomation = Self.browserAutomation(browserURLs, filter: filter)
         self.coordinator = coordinator
         self.controller = controller
         self.lockSource = lockSource
@@ -110,6 +110,17 @@ final class CaptureServices {
         self.trust = trust
         self.summaries = summaries
         maintenance = Self.maintenance(database: database, captures: captures, settings: settings)
+    }
+
+    /// Running browsers that are not excluded and whose URL reading is on
+    /// (#72): only those are offered the Automation prompt.
+    private static func browserAutomation(
+        _ browserURLs: OptInBrowserURLProvider, filter: PrivacyFilter
+    ) -> BrowserAutomationModel {
+        BrowserAutomationModel(
+            provider: browserURLs, apps: WorkspaceRunningApps(),
+            isTracked: { filter.allowsWindowTitle(for: $0) && browserURLs.isOptedIn($0) }
+        )
     }
 
     private static func maintenance(
@@ -220,6 +231,14 @@ final class CaptureServices {
     func requestAccessibility() {
         _ = trust.requestAccess()
         coordinator.refreshAccessibilityTrust()
+    }
+
+    /// A browser's URL reading was turned on or off (#72): the browser in
+    /// front is read again now, so an opt-out stops its title, URL and
+    /// screenshots at once, and the Automation list follows the switches.
+    func browserURLsChanged() {
+        browserAutomation.refresh()
+        coordinator.takeFreshSnapshot()
     }
 
     /// Shows the system Automation prompt for one browser (only on the

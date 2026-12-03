@@ -40,6 +40,7 @@ struct CaptureIndicatorTests {
         (.lowPower, .blocked(.lowPower)),
         (.uncheckedSite, .blocked(.siteUnchecked)),
         (.browserAutomationOff, .blocked(.siteUnchecked)),
+        (.browserURLsOff, .blocked(.browserURLsOff)),
         (.failed, .blocked(.screenshotsFailing)),
         (.timedOut, .blocked(.screenshotsFailing)),
         (.permissionNotGranted, .running), // the live permission decides

@@ -29,8 +29,8 @@ public enum AppPermission: String, Sendable, Equatable, CaseIterable, Identifiab
         case .accessibility:
             "Reads the title of the window in front, and lets the site in a browser be checked."
         case .automation:
-            "Reads the address of the page in front in Safari and Chrome-family browsers, to record the site "
-                + "and to keep excluded sites out. macOS asks once per browser."
+            "Reads the address of the page in front in the browsers you turn on in Settings > Privacy, to record "
+                + "the site and to keep excluded sites out. macOS asks once per browser."
         case .camera:
             "For presence checks: whether someone is in front of the Mac. Camera images are never stored or sent."
         }
@@ -64,7 +64,8 @@ public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
     /// Automation: not every running browser is granted, and they are not
     /// all undecided or all denied (or macOS did not report one's state).
     case partial
-    /// Automation: no supported browser is running, so macOS cannot say.
+    /// Automation: no running browser has site reading on (#72) and is not
+    /// excluded, so there is nothing to ask macOS about.
     case noBrowserRunning
     /// Blocked by a device policy; the user cannot allow it.
     case restricted
@@ -79,7 +80,7 @@ public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
         case .denied: "Denied"
         case .lost: "Turned off"
         case .partial: "Off for some browsers"
-        case .noBrowserRunning: "No supported browser running"
+        case .noBrowserRunning: "No browser to ask"
         case .restricted: "Blocked by a device policy"
         case .notUsed: "Not used in this version (never asked for)"
         }
