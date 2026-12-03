@@ -107,8 +107,8 @@ struct RunnerRig {
         let (rules, zone, flushes, statuses) = (rules, zone, flushes, statuses)
         runner = HourlySummaryRunner(
             client: client, activity: fixtures.activity, captures: fixtures.captures, summaries: summaries,
-            dailySummaries: days, settings: settings, clock: time, scheduler: scheduler ?? time, timeZone: { zone.value },
-            rules: { rules.value },
+            dailySummaries: days, settings: settings, clock: time, scheduler: scheduler ?? time,
+            timeZone: { zone.value }, rules: { rules.value },
             flushActivity: { flushes.append($0) }, onStatus: { statuses.append($0) }
         )
     }
