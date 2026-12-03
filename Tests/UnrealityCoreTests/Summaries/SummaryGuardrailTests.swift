@@ -105,26 +105,78 @@ struct SummaryGuardrailTests {
         #expect(outcome == .noSummary(.ungrounded(.unknownName)))
     }
 
+    @Test("just under the threshold is not sent")
+    func justUnderThreshold() async throws {
+        let (outcome, client) = try await summarize([Self.reply("Used Notes.")]) {
+            try $0.event("com.apple.Notes", title: "Plan", from: 10, to: 11.99)
+        }
+        #expect(outcome == .noSummary(.insufficientData))
+        #expect(client.requests.isEmpty)
+    }
+
+    @Test("minutes are capped by app time; the idle figure may be repeated")
+    func idleDoesNotRaiseTheCap() async throws {
+        let store: (SummaryFixtures) throws -> Void = {
+            try $0.event("com.apple.Notes", title: "Report", from: 0, to: 3)
+            try $0.idle(from: 3, to: 60)
+        }
+        let (padded, _) = try await summarize([Self.reply("Worked 45 minutes on the report in Notes.")], store: store)
+        #expect(padded == .noSummary(.ungrounded(.tooManyMinutes)))
+        let (idle, _) = try await summarize(
+            [Self.reply("Opened the report in Notes, then was idle for 57 minutes.")], store: store
+        )
+        guard case .summarized = idle else {
+            Issue.record("expected a summary, got \(idle)")
+            return
+        }
+    }
+
     // MARK: The checks themselves
+
+    @Test("honest names pass: reversed bundle IDs, parent domains, units and times")
+    func honestNames() {
+        let sent = "us.zoom.xos | md.obsidian | url: https://developer.apple.com/x | title: Last 24 hours, PR #42"
+        for text in [
+            "Joined a call in zoom.us.", "Wrote notes in obsidian.md.", "Read apple.com docs.",
+            "Downloaded 2.5GB at 10.30am.", "Checked the last 24 hours of metrics.", "Reviewed PR #42."
+        ] {
+            #expect(SummaryGrounding.problem(in: text, sent: sent, limit: Self.hourLimit) == nil, "\(text)")
+        }
+    }
+
+    @Test("invented names fail: partial files, partial hosts and ticket numbers")
+    func inventedNames() {
+        let sent = "title: HourlySummarizer.swift | url: https://github.com/x | PR #42"
+        for text in ["Edited Summarizer.swift.", "Browsed hub.com.", "Closed ticket #43."] {
+            #expect(SummaryGrounding.problem(in: text, sent: sent, limit: nil) == .unknownName, "\(text)")
+        }
+    }
+
+    private static let hourLimit = SummaryGrounding.DurationLimit(activeMinutes: 27, idleMinutes: 10)
 
     @Test("dotted names: sites and files count; abbreviations, numbers and versions do not")
     func dottedNames() {
         let sent = "url: https://developer.apple.com/documentation | title: Main.swift"
         for text in ["e.g. a note", "version 3.5", "v1.2 shipped", "Read developer.apple.com.", "Opened main.swift"] {
-            #expect(SummaryGrounding.problem(in: text, sent: sent, recordedMinutes: nil) == nil, "\(text)")
+            #expect(SummaryGrounding.problem(in: text, sent: sent, limit: nil) == nil, "\(text)")
         }
         for text in ["Opened example.org", "Edited Notes.txt", "Used com.example.secretapp"] {
-            #expect(SummaryGrounding.problem(in: text, sent: sent, recordedMinutes: nil) == .unknownName, "\(text)")
+            #expect(SummaryGrounding.problem(in: text, sent: sent, limit: nil) == .unknownName, "\(text)")
         }
     }
 
-    @Test("durations in digits are read in minutes, with two minutes of slack")
+    @Test("durations: app minutes rounded up to 5 plus 2 of slack, or the idle figure")
     func durations() {
-        #expect(SummaryGrounding.problem(in: "for 42 minutes", sent: "", recordedMinutes: 40) == nil)
-        #expect(SummaryGrounding.problem(in: "for 43 min", sent: "", recordedMinutes: 40) == .tooManyMinutes)
-        #expect(SummaryGrounding.problem(in: "for 1.5 hours", sent: "", recordedMinutes: 60) == .tooManyMinutes)
-        #expect(SummaryGrounding.problem(in: "for 1 hour", sent: "", recordedMinutes: 60) == nil)
-        #expect(SummaryGrounding.problem(in: "for 2h", sent: "", recordedMinutes: nil) == nil)
-        #expect(SummaryGrounding.problem(in: "at 10:30 for 5 mins", sent: "", recordedMinutes: 5) == nil)
+        func check(_ text: String) -> SummaryGrounding.Problem? {
+            SummaryGrounding.problem(in: text, sent: "", limit: Self.hourLimit)
+        }
+        #expect(check("for about 30 minutes") == nil)
+        #expect(check("for 32 min") == nil)
+        #expect(check("for 33 min") == .tooManyMinutes)
+        #expect(check("for 1.5 hours") == .tooManyMinutes)
+        #expect(check("idle for 11 minutes") == nil)
+        #expect(check("at 10:30 for 5 mins") == nil)
+        #expect(check("over the past 2 hours") == nil)
+        #expect(SummaryGrounding.problem(in: "for 2h", sent: "", limit: nil) == nil)
     }
 }

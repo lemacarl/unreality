@@ -15,9 +15,10 @@ public enum HourlySummaryGapReason: String, Sendable, Equatable, CaseIterable {
     /// Too little recorded to summarise; nothing was sent
     /// (``HourlySummaryGap/insufficientData``, #38).
     case insufficientData
-    /// The reply named or claimed more than was sent
-    /// (``HourlySummaryGap/ungrounded(_:)``, #38). Which check failed is not kept.
-    case ungrounded
+    /// The reply repeated a redaction marker, named a site, file or ticket
+    /// that was not sent, or claimed too many minutes
+    /// (``HourlySummaryGap/ungrounded(_:)``, #38). The reply is not kept.
+    case ungroundedMarker, ungroundedName, ungroundedMinutes
 
     /// The reason to store for `gap`. The error of a rejection is not kept.
     public init(_ gap: HourlySummaryGap) {
@@ -26,7 +27,9 @@ public enum HourlySummaryGapReason: String, Sendable, Equatable, CaseIterable {
         case .incomplete: self = .incomplete
         case .rejected: self = .rejected
         case .insufficientData: self = .insufficientData
-        case .ungrounded: self = .ungrounded
+        case .ungrounded(.redactionMarker): self = .ungroundedMarker
+        case .ungrounded(.unknownName): self = .ungroundedName
+        case .ungrounded(.tooManyMinutes): self = .ungroundedMinutes
         }
     }
 }

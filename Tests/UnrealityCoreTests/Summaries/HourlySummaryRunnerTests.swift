@@ -182,4 +182,21 @@ struct HourlySummaryRunnerTests {
         #expect(starts.allSatisfy { Int($0.timeIntervalSince1970) % 3600 == 1800 })
         #expect(rig.flushes.value == [SummaryFixtures.hour.end.addingTimeInterval(-1800)])
     }
+
+    @Test("a sparse hour and an ungrounded reply are stored as final and never resent (#38)")
+    func guardrailsAreFinal() async throws {
+        let invented = AIResponse(
+            text: "Edited Package.swift.", stopReason: .endTurn, model: "m", inputTokens: 1, outputTokens: 1
+        )
+        let client = FakeAIClient(results: [.success(invented)])
+        let rig = try Rig(client: client)
+        try rig.activity(inHour: -1)
+        try rig.fixtures.event("com.apple.Notes", title: "Plan", from: 10, to: 11)
+        await rig.runner.runOnce()
+        await rig.runner.runOnce()
+        let records = try rig.records()
+        #expect(records[Rig.hour(0)] == .noSummary(.insufficientData))
+        #expect(records[Rig.hour(-1)] == .noSummary(.ungroundedName))
+        #expect(client.requests.count == 1)
+    }
 }

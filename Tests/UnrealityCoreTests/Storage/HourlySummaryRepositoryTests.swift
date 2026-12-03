@@ -85,7 +85,9 @@ struct HourlySummaryRepositoryTests {
         #expect(HourlySummaryGapReason(.incomplete) == .incomplete)
         #expect(HourlySummaryGapReason(.rejected(.requestTooLarge)) == .rejected)
         #expect(HourlySummaryGapReason(.insufficientData) == .insufficientData)
-        #expect(HourlySummaryGapReason(.ungrounded(.unknownName)) == .ungrounded)
+        #expect(HourlySummaryGapReason(.ungrounded(.redactionMarker)) == .ungroundedMarker)
+        #expect(HourlySummaryGapReason(.ungrounded(.unknownName)) == .ungroundedName)
+        #expect(HourlySummaryGapReason(.ungrounded(.tooManyMinutes)) == .ungroundedMinutes)
     }
 
     @Test("description and dump never show the summary text")

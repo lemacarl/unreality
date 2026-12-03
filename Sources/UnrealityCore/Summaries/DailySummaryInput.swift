@@ -33,7 +33,8 @@ public struct DailySummaryInput: Sendable, Equatable, CustomStringConvertible, C
     /// Hours the hourly run found nothing to send for.
     public let noActivityHours: Int
     /// Hours the hourly run finished without a summary (refused,
-    /// incomplete, rejected, gave up, unreadable, empty text). A pending row
+    /// incomplete, rejected, gave up, insufficient data, ungrounded,
+    /// unreadable, empty text). A pending row
     /// it will no longer try (older than its lookback) is not counted, like
     /// an hour with no row: both are unknown.
     public let hoursWithoutSummary: Int

@@ -88,9 +88,10 @@ public struct DailySummarizer: Sendable {
             guard !Task.isCancelled else { return .deferred(.cancelled) }
             let text = response.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard response.stopReason == .endTurn, !text.isEmpty else { return .noSummary(.incomplete) }
-            // Durations are not checked: the day's hours are summaries, not minutes.
+            // At most an hour per summarised hour; idle time is not sent for the day.
+            let limit = SummaryGrounding.DurationLimit(activeMinutes: input.hours.count * 60, idleMinutes: nil)
             if let problem = SummaryGrounding.problem(
-                in: text, sent: SummaryGrounding.sentText(of: request), recordedMinutes: nil
+                in: text, sent: SummaryGrounding.sentText(of: request), limit: limit
             ) {
                 return .noSummary(.ungrounded(problem))
             }

@@ -109,7 +109,7 @@ public struct HourlySummarizer: Sendable {
             let text = response.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard response.stopReason == .endTurn, !text.isEmpty else { return .noSummary(.incomplete) }
             if let problem = SummaryGrounding.problem(
-                in: text, sent: SummaryGrounding.sentText(of: request), recordedMinutes: input.recordedMinutes
+                in: text, sent: SummaryGrounding.sentText(of: request), limit: input.durationLimit
             ) {
                 return .noSummary(.ungrounded(problem))
             }
