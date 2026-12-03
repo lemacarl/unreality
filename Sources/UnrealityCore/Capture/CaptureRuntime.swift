@@ -246,10 +246,10 @@ public final class CaptureRuntime {
         // Trust changed and the source sent a new snapshot: the frame may show
         // a site that can no longer be checked.
         guard signalCount == signalsBefore else {
-            lastSkipReason = .superseded
+            if lastSkipReason != .superseded { lastSkipReason = .superseded }
             return
         }
-        lastSkipReason = nil
+        if lastSkipReason != nil { lastSkipReason = nil }
         if detector.check(frame).isDuplicate {
             duplicateCount += 1
             return

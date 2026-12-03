@@ -119,18 +119,27 @@ extension AppModel {
 /// Presentation of the capture indicator for the menu bar (UI-only, so it
 /// lives in the app shell rather than the core). Names no app, window or site.
 /// A crossed-out eye means nothing is recorded; an eye means activity is
-/// recorded, even when screenshots are not.
+/// recorded, even when screenshots are not, except that an excluded app or
+/// site in front keeps the plain eye (and the running label) on the status
+/// item, so onlookers and other apps do not learn it.
+
 extension CaptureIndicator {
+    /// Status-item accessibility label: as ``title``, but an excluded app or
+    /// site in front reads as running, like the icon.
+    var menuBarTitle: String {
+        self == .blocked(.excluded) ? CaptureIndicator.running.title : title
+    }
+
     /// SF Symbol for the status item; rendered as a template image.
     var symbolName: String {
         switch self {
         case .running: "eye"
         case .paused: "eye.slash"
-        case let .blocked(reason) where reason.needsAction: "eye.trianglebadge.exclamationmark"
         // Not shown on the icon: an onlooker or a screen share would see
         // when an excluded app or site is in front. The popover says it.
         case .blocked(.excluded): "eye"
-        case let .blocked(reason): reason.recordsActivity ? "eye.circle" : "eye.slash.circle"
+        case let .blocked(reason) where !reason.recordsActivity: "eye.slash.circle"
+        case let .blocked(reason): reason.needsAction ? "eye.trianglebadge.exclamationmark" : "eye.circle"
         }
     }
 

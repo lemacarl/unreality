@@ -21,7 +21,7 @@ struct UnrealityApp: App {
             // Running, paused, or blocked/waiting (#162).
             let indicator = model.captureIndicator
             Image(systemName: indicator.symbolName)
-                .accessibilityLabel("\(AppIdentity.displayName): \(indicator.title)")
+                .accessibilityLabel("\(AppIdentity.displayName): \(indicator.menuBarTitle)")
         }
         .menuBarExtraStyle(.window)
 
