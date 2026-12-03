@@ -164,6 +164,13 @@ public final class RepositoryRecordWriter: ActivityRecordWriter, @unchecked Send
         queue.sync {}
     }
 
+    /// Drops session closes still waiting for a retry. Delete-all (#43)
+    /// calls it after ``waitUntilIdle()``: IDs restart after the delete, so
+    /// a retried close could otherwise end a new session.
+    public func discardPendingCloses() {
+        queue.sync { pendingCloses = [] }
+    }
+
     private func apply(_ command: ActivityRecordCommand) {
         do {
             switch command {

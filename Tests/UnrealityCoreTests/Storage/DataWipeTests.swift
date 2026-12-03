@@ -37,8 +37,9 @@ struct DataWipeTests {
         try manager.presenceRepository().insert(PresenceSample(sampledAt: start, isPresent: true))
     }
 
-    @Test("every table is emptied, capture files are deleted, and no file in the folder holds the data")
-    func deletesEverything() throws {
+    /// `compacts: false` skips VACUUM: zeroing alone must leave nothing.
+    @Test("every table and capture file is deleted; no file in the folder holds the data", arguments: [true, false])
+    func deletesEverything(compacts: Bool) throws {
         let directory = TestCaptures.temporaryDirectory()
         defer { try? files.removeItem(at: directory) }
         let manager = try DatabaseManager.open(in: directory)
@@ -51,7 +52,7 @@ struct DataWipeTests {
         #expect(allFiles(under: directory).contains { (try? contains(marker, $0)) == true }, "control")
         let migrations = try manager.appliedMigrations()
 
-        let result = try manager.deleteAllData()
+        let result = try manager.deleteAllData(folder: RawCaptureFolder(directory: raw), compacts: compacts)
 
         #expect(result.filesDeleted == 1)
         #expect(result.rowsDeleted == 6) // session, event, raw capture, capture, presence, later table
@@ -86,7 +87,8 @@ struct DataWipeTests {
         let directory = TestCaptures.temporaryDirectory()
         defer { try? files.removeItem(at: directory) }
         let manager = try DatabaseManager.open(in: directory)
-        try fill(manager, marker: "pending")
+        let marker = "pending-sentinel-\(UUID().uuidString)"
+        try fill(manager, marker: marker)
         let other = try DatabaseManager.open(in: directory)
         let reading = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
@@ -110,5 +112,8 @@ struct DataWipeTests {
         release.signal()
         #expect(finished.wait(timeout: .now() + 30) == .success)
         try manager.captureRepository().finishPendingWipe()
+        for url in allFiles(under: directory) {
+            #expect(try !contains(marker, url), "data left in \(url.lastPathComponent)")
+        }
     }
 }

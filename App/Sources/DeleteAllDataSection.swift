@@ -12,6 +12,9 @@ struct DeleteAllDataSection: View {
         Section {
             Button("Delete All Data…", role: .destructive) { isConfirming = true }
                 .disabled(model == nil || model?.state == .deleting)
+                .onChange(of: status) { _, new in
+                    if let new { AccessibilityNotification.Announcement(new).post() }
+                }
                 .confirmationDialog(
                     "Delete all recorded data?", isPresented: $isConfirming, titleVisibility: .visible
                 ) {
@@ -40,9 +43,11 @@ struct DeleteAllDataSection: View {
         }
     }
 
-    static let confirmation = "Capture stops while everything Unreality recorded on this Mac is deleted: "
+    static let confirmation = "Capture stops while everything Unreality recorded is deleted: "
         + "activity, window titles and website addresses, screenshots and their text, and camera checks. "
-        + "This cannot be undone. Your settings and exclusions are kept."
+        + "This cannot be undone. Your settings and exclusions are kept. "
+        + "Copies in Time Machine backups and APFS snapshots are not deleted. "
+        + "Capture starts again afterwards if it was on."
 
     private var status: String? {
         guard let model else { return "The database could not be opened, so there is nothing to delete here." }
@@ -52,10 +57,10 @@ struct DeleteAllDataSection: View {
         case .deleting:
             return "Deleting…"
         case .deleted(cleanupPending: false):
-            return "All recorded data was deleted."
+            return "All recorded data was deleted. Capture continues if it was on."
         case .deleted(cleanupPending: true):
             return "All recorded data was deleted. Leftover copies in the database's log file are removed "
-                + "at the next cleanup, within 15 minutes."
+                + "at the next cleanup that can run (retried every 15 minutes while capture runs, and at launch)."
         case .failed:
             return "Deleting failed, and some data may remain. Try again."
         }

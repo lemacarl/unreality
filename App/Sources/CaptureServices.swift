@@ -34,6 +34,9 @@ final class CaptureServices {
     private var isStarted = false
     /// Capture was running when delete-all stopped it.
     private var resumesAfterDeletion = false
+    /// The launch's `runtime.start()`, awaited by delete-all so capture cannot
+    /// start while it deletes.
+    private var startTask: Task<Void, Never>?
 
     init(
         database: DatabaseManager, captureState: CaptureStateStore, filter: PrivacyFilter,
@@ -95,7 +98,7 @@ final class CaptureServices {
         activity = ProcessInfo.processInfo.beginActivity(
             options: .userInitiatedAllowingIdleSystemSleep, reason: "Periodic screenshots and activity tracking"
         )
-        Task {
+        startTask = Task {
             await runtime.start()
             for step in runtime.launchFailures {
                 logger.error("Capture launch step failed: \(step.rawValue, privacy: .public)")
@@ -170,9 +173,13 @@ final class CaptureServices {
 extension CaptureServices: DataDeletionParticipant {
     func stopForDeletion() async {
         resumesAfterDeletion = isStarted
+        await startTask?.value
         await runtime.stopAndWaitForWrites()
         let writer = writer
-        await Task.detached(priority: .userInitiated) { writer.waitUntilIdle() }.value
+        await Task.detached(priority: .userInitiated) {
+            writer.waitUntilIdle()
+            writer.discardPendingCloses()
+        }.value
     }
 
     func resumeAfterDeletion() async {

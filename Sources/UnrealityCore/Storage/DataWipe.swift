@@ -6,7 +6,8 @@ extension DatabaseManager {
     /// Tables delete-all keeps: GRDB's record of applied migrations, which
     /// holds no captured data. Every other table, including ones added by
     /// later migrations (hourly summaries, #151), is emptied, so a new table
-    /// is covered without changing this code.
+    /// is covered without changing this code. A later table that holds
+    /// state rather than recorded data must be added here.
     static let tablesKeptByDeleteAll: Set<String> = ["grdb_migrations"]
 
     /// Deletes everything Unreality recorded: every row of every table
@@ -25,11 +26,13 @@ extension DatabaseManager {
     ///
     /// The rows are deleted even when a file cannot be; that file's error is
     /// thrown afterwards (it is untracked by then, so the next launch or
-    /// retention run deletes it). When only the final truncation fails
-    /// because another connection holds a read, throws
-    /// ``StorageError/wipePending``: everything is deleted, but old page
-    /// images may stay in `-wal` until retention's next
-    /// `finishPendingWipe()`.
+    /// retention run deletes it). When a truncation is blocked because
+    /// another connection holds a read, throws ``StorageError/wipePending``
+    /// (and skips `VACUUM`): everything is deleted and zeroed, but old page
+    /// images may stay in `-wal` until a later `finishPendingWipe()`.
+    ///
+    /// IDs start again at 1 afterwards (the counters are reset), so an ID
+    /// held in memory from before the delete may name a new row.
     /// - Returns: the number of rows and the number of files deleted.
     @discardableResult
     public func deleteAllData() throws -> DeleteAllResult {
@@ -38,17 +41,19 @@ extension DatabaseManager {
     }
 
     /// As ``deleteAllData()``, with the raw-capture folder given (tests;
-    /// `nil` for none).
-    func deleteAllData(folder: RawCaptureFolder?) throws -> DeleteAllResult {
+    /// `nil` for none). `compacts: false` skips `VACUUM`, so tests can show
+    /// that zeroing alone leaves nothing behind.
+    func deleteAllData(folder: RawCaptureFolder?, compacts: Bool = true) throws -> DeleteAllResult {
         let (result, fileError) = try writer.write { database -> (DeleteAllResult, (any Error)?) in
             var result = DeleteAllResult()
             for table in try Self.dataTables(database) {
                 try database.execute(sql: "DELETE FROM \(table.quotedDatabaseIdentifier)")
                 result.rowsDeleted += database.changesCount
             }
-            // Autoincrement counters would show how many rows there were.
-            if try database.tableExists("sqlite_sequence") {
-                try database.execute(sql: "DELETE FROM sqlite_sequence")
+            // Autoincrement counters would show how many rows there were;
+            // index statistics (`ANALYZE`) can hold sampled keys.
+            for table in ["sqlite_sequence", "sqlite_stat1", "sqlite_stat4"] where try database.tableExists(table) {
+                try database.execute(sql: "DELETE FROM \(table)")
             }
             guard let folder else { return (result, nil) }
             var fileError: (any Error)?
@@ -71,7 +76,7 @@ extension DatabaseManager {
             try writer.truncateWriteAheadLog()
             // Only compaction: the deleted pages are zeroed already, so a
             // failed VACUUM (another connection writing) is not an error.
-            try? writer.vacuum()
+            if compacts { try? writer.vacuum() }
             try writer.truncateWriteAheadLog()
         } catch {
             wipeError = error
@@ -80,21 +85,17 @@ extension DatabaseManager {
         return result
     }
 
-    /// Names of the tables delete-all empties.
+    /// Names of the tables delete-all empties: ordinary and virtual tables
+    /// of the main schema. Shadow tables (an FTS index's storage) are left
+    /// out, because emptying a virtual table empties them and deleting from
+    /// them directly corrupts the index; SQLite's own tables are emptied
+    /// separately.
     static func dataTables(_ database: Database) throws -> [String] {
         try String.fetchAll(database, sql: """
-            SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name
+            SELECT name FROM pragma_table_list
+            WHERE schema = 'main' AND type IN ('table', 'virtual') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+            ORDER BY name
             """).filter { !tablesKeptByDeleteAll.contains($0) }
-    }
-
-    /// Names of the tables delete-all empties (for tests).
-    func dataTableNames() throws -> [String] {
-        try writer.read { try Self.dataTables($0) }
-    }
-
-    /// Rows in `table` (for tests).
-    func rowCount(of table: String) throws -> Int {
-        try writer.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM \(table.quotedDatabaseIdentifier)") ?? 0 }
     }
 }
 

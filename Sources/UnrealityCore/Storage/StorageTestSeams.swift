@@ -35,4 +35,14 @@ extension DatabaseManager {
             try database.execute(sql: "INSERT INTO \(table) (text) VALUES ('later-table')")
         }
     }
+
+    /// Names of the tables delete-all empties.
+    func dataTableNames() throws -> [String] {
+        try writer.read { try Self.dataTables($0) }
+    }
+
+    /// Rows in `table`.
+    func rowCount(of table: String) throws -> Int {
+        try writer.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM \(table.quotedDatabaseIdentifier)") ?? 0 }
+    }
 }

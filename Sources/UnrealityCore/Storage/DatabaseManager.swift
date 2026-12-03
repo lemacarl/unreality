@@ -124,6 +124,9 @@ public final class DatabaseManager: Sendable {
         config.prepareDatabase { database in
             // Overwrite deleted content (retention, user deletes) with zeros.
             try database.execute(sql: "PRAGMA secure_delete = ON")
+            // Keep SQLite's temporary files (statement journals, sorts) in
+            // memory, never in `$TMPDIR`, outside the data folder (#43).
+            try database.execute(sql: "PRAGMA temp_store = MEMORY")
         }
         return config
     }
