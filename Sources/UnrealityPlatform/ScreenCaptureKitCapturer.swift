@@ -33,8 +33,9 @@ public struct ScreenshotImage: CapturedImage, @unchecked Sendable, CustomStringC
 ///   `.permissionDenied` without touching ScreenCaptureKit, because asking
 ///   it for shareable content without a grant shows the system prompt. Once
 ///   ScreenCaptureKit refuses a capture, the permission reads `notGranted`
-///   and nothing is asked again until ``requestPermission()`` or relaunch,
-///   because macOS can keep reporting a revoked grant as present.
+///   and nothing is asked again until ``requestPermission()`` reports the
+///   grant (an explicit user action, #29) or relaunch, because macOS can
+///   keep reporting a revoked grant as present.
 /// - Fresh shareable content is fetched for every capture, and the content
 ///   filter is an include-list (`SCContentFilter(display:including:)`) of
 ///   the on-screen windows whose owning app is allowed: every window of an
@@ -52,7 +53,8 @@ public struct ScreenCaptureKitCapturer: ScreenCapturer {
     /// Set when ScreenCaptureKit refused a capture although the preflight
     /// said granted (macOS can report a revoked grant until relaunch). From
     /// then on the preflight is not trusted and ScreenCaptureKit is not asked
-    /// again (that request could prompt) until ``requestPermission()``.
+    /// again (that request could prompt) until ``requestPermission()``
+    /// reports the grant.
     let refused = RefusalLatch()
 
     public init(clock: any WallClock = SystemClock()) {
@@ -75,8 +77,11 @@ public struct ScreenCaptureKitCapturer: ScreenCapturer {
 
     @discardableResult
     public func requestPermission() -> ScreenCapturePermission {
+        // Trust the preflight again only if macOS reports the grant (#29): a
+        // refused request (macOS prompts once per app) leaves the latch set.
+        guard request() else { return .notGranted }
         refused.clear()
-        return request() ? .granted : .notGranted
+        return .granted
     }
 
     public func capture(excluding exclusion: CaptureExclusion) async throws(ScreenCaptureError) -> CapturedFrame {

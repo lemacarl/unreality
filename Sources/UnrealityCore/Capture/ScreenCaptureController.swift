@@ -76,7 +76,10 @@ public enum ScreenCaptureOutcome: Sendable {
 ///   (``CaptureExclusion``).
 /// - Screen Recording permission is checked before each capture, without
 ///   prompting, and published as ``permission``. A denied capture updates
-///   it too.
+///   it too. ``access`` tells a grant lost since launch (macOS 15's monthly
+///   re-prompt, or the user turning it off) from one never given (#29).
+///   Capture resumes at the next tick once the permission reads granted
+///   again; the timer keeps running meanwhile, so no relaunch is needed.
 /// - A frame is delivered only if nothing changed while it was taken (no
 ///   new signal, no pause, no stop, no blocklist change); otherwise it is
 ///   discarded. One capture at a time: a tick during a capture is skipped,
@@ -98,6 +101,8 @@ public final class ScreenCaptureController {
     /// Latest known Screen Recording permission, updated before every
     /// capture and by ``refreshPermission()``. Never prompts.
     public private(set) var permission: ScreenCapturePermission
+    /// True once ``permission`` read granted since this controller was made.
+    private var wasGranted: Bool
     /// True between ``start(_:)`` and ``stop()`` (also while paused).
     public private(set) var isActive = false
 
@@ -148,7 +153,16 @@ public final class ScreenCaptureController {
         self.scheduler = scheduler
         self.interval = interval
         self.captureTimeout = captureTimeout
-        permission = capturer.permission()
+        let initial = capturer.permission()
+        permission = initial
+        wasGranted = initial == .granted
+    }
+
+    /// Screen Recording for the status UI: ``ScreenRecordingAccess/lost``
+    /// when ``permission`` was granted earlier since launch and is not now.
+    public var access: ScreenRecordingAccess {
+        if permission == .granted { return .granted }
+        return wasGranted ? .lost : .notGranted
     }
 
     /// Starts the timer (if running) and delivers every tick's outcome to
@@ -194,7 +208,11 @@ public final class ScreenCaptureController {
     /// Re-reads the permission, for example when the app becomes active
     /// after the user changed it in System Settings. Never prompts.
     public func refreshPermission() {
-        let state = capturer.permission()
+        update(permission: capturer.permission())
+    }
+
+    private func update(permission state: ScreenCapturePermission) {
+        if state == .granted, !wasGranted { wasGranted = true }
         if state != permission { permission = state }
     }
 
@@ -327,7 +345,7 @@ public final class ScreenCaptureController {
             }
             sink(.captured(frame, during: sample))
         case .failure(.permissionDenied):
-            if permission != .notGranted { permission = .notGranted }
+            update(permission: .notGranted)
             sink(.skipped(.permissionNotGranted))
         case .failure:
             sink(.skipped(.failed))

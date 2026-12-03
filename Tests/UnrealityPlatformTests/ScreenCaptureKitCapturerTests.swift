@@ -54,6 +54,22 @@ struct ScreenCaptureKitCapturerTests {
         #expect(capturer.permission() == .granted)
     }
 
+    @Test("a refused request keeps the refusal latch, so a stale preflight stays untrusted")
+    func refusedRequestKeepsLatch() {
+        let requests = Counter()
+        let answer = Counter()
+        let capturer = ScreenCaptureKitCapturer(
+            clock: FakeTime(), preflight: { true }, request: { requests.increment(); return answer.value > 0 }
+        )
+        capturer.refused.set()
+        #expect(capturer.requestPermission() == .notGranted)
+        #expect(capturer.permission() == .notGranted)
+        answer.increment() // the user switched it back on in System Settings
+        #expect(capturer.requestPermission() == .granted)
+        #expect(capturer.permission() == .granted)
+        #expect(requests.value == 2)
+    }
+
     @Test("only windows of allowed apps from other processes are included")
     func allowedWindows() {
         let exclusion = CaptureExclusion(blocklist: .defaults)

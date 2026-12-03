@@ -13,7 +13,7 @@ struct CaptureStatusView: View {
             if let capture {
                 content(capture)
             } else {
-                caption("Capture is unavailable: the database could not be opened.")
+                statusCaption("Capture is unavailable: the database could not be opened.")
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -24,30 +24,62 @@ struct CaptureStatusView: View {
 
     @ViewBuilder
     private func content(_ capture: CaptureServices) -> some View {
-        if capture.controller.permission == .notGranted {
-            caption("Screen Recording is off, so no screenshots are taken.")
-            Button("Allow Screen Recording…") { capture.requestScreenRecording() }
-                .accessibilityHint("Shows the macOS Screen Recording prompt")
-        }
+        ScreenRecordingStatus(capture: capture)
         if capture.coordinator.accessibilityTrust == .notTrusted {
-            caption("Accessibility is off: titles and browser sites are not read, and browsers are not captured.")
+            statusCaption("Accessibility is off: titles and browser sites are not read, and browsers are not captured.")
             Button("Allow Accessibility…") { capture.requestAccessibility() }
                 .accessibilityHint("Shows the macOS Accessibility prompt")
         }
         BrowserAutomationStatus(capture: capture)
         if capture.runtime.retentionFailing {
-            caption("Old full-size screenshots could not be deleted; new ones are not kept until that works.")
+            statusCaption("Old full-size screenshots could not be deleted; new ones are not kept until that works.")
         }
         if let reason = capture.runtime.lastSkipReason {
-            caption("Last screenshot skipped: \(reason.displayText)")
+            statusCaption("Last screenshot skipped: \(reason.displayText)")
         }
-        caption("Screenshots stored since launch: \(capture.runtime.storedCount)")
+        statusCaption("Screenshots stored since launch: \(capture.runtime.storedCount)")
+    }
+}
+
+/// Screen Recording off (#29): never granted, or lost while running (the
+/// user switched it off, or macOS 15 and later stopped it at their
+/// re-confirmation, about once a month). Shows that screenshots are paused, a
+/// link to System Settings (macOS prompts only once per app) and a button
+/// that asks macOS again, which may show the prompt. Capture resumes by
+/// itself once the permission reads granted again.
+private struct ScreenRecordingStatus: View {
+    let capture: CaptureServices
+
+    var body: some View {
+        switch capture.controller.access {
+        case .granted:
+            EmptyView()
+        case .notGranted:
+            statusCaption("Screen Recording is off, so no screenshots are taken.")
+            Button("Allow Screen Recording…") { capture.requestScreenRecording() }
+                .accessibilityHint("Asks macOS for Screen Recording; macOS shows its prompt only the first time")
+            settings(retry: "Allow Screen Recording")
+        case .lost:
+            Label("Screenshots paused", systemImage: "exclamationmark.triangle")
+                .font(.caption.weight(.semibold))
+            statusCaption(
+                "Screen Recording is off for Unreality, so screenshots are paused (macOS 15 and later ask "
+                    + "about once a month). Activity is still tracked."
+            )
+            settings(retry: "Check Again")
+            Button("Check Again…") { capture.requestScreenRecording() }
+                .accessibilityHint("Asks macOS whether Screen Recording is on again; may show the macOS prompt")
+        }
     }
 
-    private func caption(_ text: String) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+    /// The settings link, and what to do if capture does not resume (`retry`
+    /// names the button that asks macOS again).
+    @ViewBuilder
+    private func settings(retry: String) -> some View {
+        Button("Open Screen Recording Settings…") { capture.openScreenRecordingSettings() }
+            .accessibilityHint("Opens Privacy & Security, Screen Recording, in System Settings")
+        statusCaption("After switching Unreality on there, you can choose Later if macOS offers to quit it. "
+            + "If screenshots do not resume, click \(retry) or quit and reopen Unreality.")
     }
 }
 
@@ -62,9 +94,9 @@ private struct BrowserAutomationStatus: View {
         let model = capture.browserAutomation
         let browsers = model.browsersNeedingAccess
         if !browsers.isEmpty {
-            caption("Without Automation, sites in these browsers are not checked, so they are not captured.")
+            statusCaption("Without Automation, sites in these browsers are not checked, so they are not captured.")
             if model.requestingBundleID != nil {
-                caption("Answer the macOS prompt to continue.")
+                statusCaption("Answer the macOS prompt to continue.")
             }
             ForEach(browsers) { browser in
                 if browser.permission == .notDetermined {
@@ -72,7 +104,7 @@ private struct BrowserAutomationStatus: View {
                         .disabled(model.requestingBundleID != nil)
                         .accessibilityHint("Shows the macOS Automation prompt for \(browser.name)")
                 } else {
-                    caption("\(browser.name) is denied in System Settings.")
+                    statusCaption("\(browser.name) is denied in System Settings.")
                 }
             }
             if browsers.contains(where: { $0.permission == .denied }) {
@@ -80,12 +112,6 @@ private struct BrowserAutomationStatus: View {
                     .accessibilityHint("Opens Privacy & Security, Automation, in System Settings")
             }
         }
-    }
-
-    private func caption(_ text: String) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
     }
 }
 
@@ -106,4 +132,11 @@ extension ScreenCaptureSkipReason {
         case .lowPower: "Low Power Mode or low battery"
         }
     }
+}
+
+/// Secondary caption text used throughout the capture status.
+private func statusCaption(_ text: String) -> some View {
+    Text(text)
+        .font(.caption)
+        .foregroundStyle(.secondary)
 }
