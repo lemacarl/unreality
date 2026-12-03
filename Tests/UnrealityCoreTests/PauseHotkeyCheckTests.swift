@@ -86,7 +86,8 @@ struct PauseHotkeyCheckTests {
 
         let (relaunched, _) = makeCheck()
         relaunched.activate()
-        #expect(relaunched.status == .verified)
+        #expect(relaunched.status == .verifiedEarlier)
+        #expect(!relaunched.status.needsAttention)
 
         let other = Hotkey(keyCode: 0, modifiers: [.command, .control], keyLabel: "A")
         let (changed, _) = makeCheck(other)
@@ -121,6 +122,71 @@ struct PauseHotkeyCheckTests {
         #expect(check.status == .untested)
         registrar.press(.defaultPause)
         #expect(store.isPaused)
+    }
+
+    @Test("a test press while paused is consumed and leaves capture paused")
+    func testWhilePaused() {
+        let (check, _) = makeCheck()
+        check.activate()
+        store.pause()
+        check.beginTest()
+        registrar.press(.defaultPause)
+        #expect(check.status == .verified)
+        #expect(store.isPaused)
+    }
+
+    @Test("activating again keeps a test under way and a failed result")
+    func activateTwice() {
+        let (check, _) = makeCheck()
+        check.activate()
+        check.beginTest()
+        check.activate()
+        #expect(check.status == .testing)
+        registrar.press(.defaultPause)
+        #expect(check.status == .verified)
+        #expect(store.state == .running)
+        check.beginTest()
+        time.advance(by: PauseHotkeyCheck.testWindow)
+        check.activate()
+        #expect(check.status == .notReceived)
+    }
+
+    @Test("stop unregisters, ends a test without a result and keeps the remembered success")
+    func stopEndsTest() {
+        let (check, controller) = makeCheck()
+        check.activate()
+        check.beginTest()
+        registrar.press(.defaultPause)
+        check.beginTest()
+        check.stop()
+        #expect(check.status == .inactive)
+        #expect(!controller.isActive)
+        #expect(registrar.registered.isEmpty)
+        time.advance(by: PauseHotkeyCheck.testWindow)
+        #expect(check.status == .inactive)
+        check.activate()
+        #expect(check.status == .verifiedEarlier)
+    }
+
+    @Test("presses still pause once the check is released")
+    func releasedCheck() {
+        let controller = PauseHotkeyController(store: store, registrar: registrar)
+        var check: PauseHotkeyCheck? = PauseHotkeyCheck(controller: controller, settings: settings, scheduler: time)
+        check?.activate()
+        check?.beginTest()
+        check = nil
+        registrar.press(.defaultPause)
+        #expect(store.isPaused)
+        time.advance(by: PauseHotkeyCheck.testWindow)
+        withExtendedLifetime(controller) {}
+    }
+
+    @Test("a test cannot start while the shortcut is unsupported")
+    func noTestWhenUnsupported() {
+        let (check, _) = makeCheck(Hotkey(keyCode: 35, modifiers: [.option], keyLabel: "P"))
+        check.activate()
+        check.beginTest()
+        #expect(check.status == .unsupported(.needsCommandOrControl))
     }
 
     @Test("a test cannot start while the shortcut is not registered")
@@ -165,14 +231,17 @@ struct HotkeyValidationTests {
         #expect(hotkey(35, modifiers).unsupportedReason == .needsCommandOrControl)
     }
 
-    @Test("Command plus a key alone is rejected")
-    func menuShortcuts() {
-        #expect(hotkey(8, [.command]).unsupportedReason == .clashesWithMenuShortcuts)
+    @Test("Command or Control plus a key alone is rejected")
+    func appShortcuts() {
+        #expect(hotkey(8, [.command]).unsupportedReason == .clashesWithAppShortcuts)
+        #expect(hotkey(0, [.control]).unsupportedReason == .clashesWithAppShortcuts)
     }
 
     @Test("system shortcuts are rejected", arguments: [
-        (48, Hotkey.Modifiers([.command])), (49, [.command]), (49, [.control]), (21, [.command, .shift]),
-        (23, [.command, .shift]), (53, [.command, .option]), (12, [.command, .control])
+        (48, Hotkey.Modifiers([.command])), (48, [.command, .shift]), (49, [.command]), (49, [.command, .option]),
+        (49, [.control]), (49, [.control, .command]), (21, [.command, .shift]), (22, [.command, .shift]),
+        (23, [.command, .shift]), (20, [.command, .shift, .control]), (53, [.command, .option]),
+        (12, [.command, .control]), (10, [.command]), (126, [.control]), (123, [.control]), (120, [.control])
     ] as [(UInt32, Hotkey.Modifiers)])
     func reserved(_ keyCode: UInt32, _ modifiers: Hotkey.Modifiers) {
         #expect(hotkey(keyCode, modifiers).unsupportedReason == .reservedBySystem)
