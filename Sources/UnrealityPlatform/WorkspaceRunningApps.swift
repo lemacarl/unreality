@@ -15,6 +15,8 @@ public final class WorkspaceRunningApps: RunningAppsSource {
     public func runningApps() -> [FrontmostApp] {
         workspace.runningApplications
             .filter { $0.activationPolicy == .regular && !$0.isTerminated }
-            .map { FrontmostApp(bundleID: $0.bundleIdentifier, name: $0.localizedName, processID: $0.processIdentifier) }
+            .map { app in
+                FrontmostApp(bundleID: app.bundleIdentifier, name: app.localizedName, processID: app.processIdentifier)
+            }
     }
 }
