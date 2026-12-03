@@ -120,12 +120,12 @@ public final class CaptureRuntime {
         let run = generation
         let repair = repairOpenSessions
         let captures = captures
-        let failures = await Task.detached(priority: .utility) { () -> [CaptureLaunchStep] in
+        let failures = await BlockingWork.run { () -> [CaptureLaunchStep] in
             var failed: [CaptureLaunchStep] = []
             do { try repair() } catch { failed.append(.repairSessions) }
             do { _ = try captures.removeUntrackedRawFiles() } catch { failed.append(.removeUntrackedFiles) }
             return failed
-        }.value
+        }
         // A stop (and perhaps a newer start) came first: that one owns `starting`.
         guard run == generation else { return }
         starting = false
@@ -188,7 +188,7 @@ public final class CaptureRuntime {
         stop()
         await recorder.waitForPending()
         if let job = retention {
-            await Task.detached(priority: .userInitiated) { job.stopAndWait() }.value
+            await BlockingWork.run(qos: .userInitiated) { job.stopAndWait() }
         }
     }
 
@@ -202,7 +202,7 @@ public final class CaptureRuntime {
     /// Runs retention now, off the main actor (after waking from sleep).
     public func runRetentionNow() {
         guard isRunning, let job = retention else { return }
-        Task.detached(priority: .utility) { job.runNow() }
+        BlockingWork.start { job.runNow() }
     }
 
     /// Consumes a retention report (on the main actor).

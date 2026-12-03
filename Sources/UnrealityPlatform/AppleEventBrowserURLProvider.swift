@@ -318,7 +318,7 @@ struct SystemAppleEventClient: AppleEventClient {
 
     func requestPermission(processID: Int32) async -> OSStatus {
         // Blocks until the user answers the prompt: keep it off the main thread.
-        await Task.detached { Self.determinePermission(processID: processID, ask: true) }.value
+        await BlockingWork.run { Self.determinePermission(processID: processID, ask: true) }
     }
 
     nonisolated private static func determinePermission(processID: Int32, ask: Bool) -> OSStatus {

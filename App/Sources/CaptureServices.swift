@@ -336,10 +336,10 @@ extension CaptureServices: DataDeletionParticipant {
         await summaries.waitUntilIdle()
         await runtime.stopAndWaitForWrites()
         let writer = writer
-        await Task.detached(priority: .userInitiated) {
+        await BlockingWork.run(qos: .userInitiated) {
             writer.waitUntilIdle()
             writer.discardPendingCloses()
-        }.value
+        }
     }
 
     func resumeAfterDeletion() async {

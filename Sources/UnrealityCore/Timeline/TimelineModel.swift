@@ -23,9 +23,9 @@ public final class RepositoryTimelineReader: TimelineReader, @unchecked Sendable
     }
 
     public func records(overlapping interval: DateInterval) async throws -> TimelineRecords {
-        try await Task.detached(priority: .userInitiated) { [self] in
+        try await BlockingWork.run(qos: .userInitiated) { [self] in
             try openedRepository().timelineRecords(overlapping: interval)
-        }.value
+        }
     }
 
     private func openedRepository() throws -> any ActivityRepository {

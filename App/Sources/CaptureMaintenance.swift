@@ -48,7 +48,7 @@ final class CaptureMaintenance {
         }
         guard let job else { return }
         self.job = nil
-        await Task.detached(priority: .userInitiated) { job.stopAndWait() }.value
+        await BlockingWork.run(qos: .userInitiated) { job.stopAndWait() }
     }
 
     /// Stops the job without waiting (quit).
