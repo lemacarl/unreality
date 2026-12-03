@@ -64,8 +64,8 @@ public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
     /// Automation: not every running browser is granted, and they are not
     /// all undecided or all denied (or macOS did not report one's state).
     case partial
-    /// Automation: no browser with site reading on (#72) is running, so
-    /// there is nothing to ask macOS about.
+    /// Automation: no running browser has site reading on (#72) and is not
+    /// excluded, so there is nothing to ask macOS about.
     case noBrowserRunning
     /// Blocked by a device policy; the user cannot allow it.
     case restricted
@@ -80,7 +80,7 @@ public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
         case .denied: "Denied"
         case .lost: "Turned off"
         case .partial: "Off for some browsers"
-        case .noBrowserRunning: "No running browser has site reading on"
+        case .noBrowserRunning: "No browser to ask"
         case .restricted: "Blocked by a device policy"
         case .notUsed: "Not used in this version (never asked for)"
         }

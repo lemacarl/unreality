@@ -78,8 +78,10 @@ public enum OnboardingContent {
             "Browser sites are off by default. For each browser you turn on in Settings > Privacy (Safari "
                 + "and Chrome-family browsers), the address of the page is recorded without the part after ? or # "
                 + "and without sign-in details written into it; the rest of the address is kept. Chrome's "
-                + "incognito windows are not read; Safari's private windows cannot be told apart from normal ones.",
-            "In a browser that is off, only its name and time are recorded: no title, site or screenshot.",
+                + "incognito windows are not read; Safari's private windows cannot be told apart from normal ones, "
+                + "so once Safari is on their addresses and titles are recorded too.",
+            "For a browser that is off, only its name and time are recorded: no title, site or screenshot "
+                + "(its windows are left out of every screenshot).",
             "Idle time: when there is no keyboard, mouse or trackpad input for 5 minutes (change it in Settings).",
             "Kept for 30 days by default (Settings > Privacy)."
         ],

@@ -68,15 +68,16 @@ final class CaptureServices {
         let gate = CaptureGate(
             power: IOKitPowerSource(), lock: lockSource, idle: CGEventSourceIdleSource(), settings: settings
         )
-        let controller = ScreenCaptureController(
-            capturer: capturer, captureState: captureState, filter: filter, gate: gate, scheduler: main
-        )
         let recorder = CaptureRecorder(
             captureState: captureState, filter: filter, recognizer: FrameTextRecognizer(service: VisionOCRService()),
             encoder: ImageIOCaptureEncoder(), repository: captures
         )
         // Only browsers the user turned on are asked for a URL or offered the Automation prompt (#72).
         let browserURLs = OptInBrowserURLProvider(wrapping: AppleEventBrowserURLProvider(), settings: settings)
+        let controller = ScreenCaptureController(
+            capturer: capturer, captureState: captureState, filter: filter, gate: gate, scheduler: main,
+            alsoExcluding: { browserURLs.excludedBundleIDs }
+        )
         let coordinator = ActivityCoordinator(
             source: WorkspaceActivitySource(browserURLProvider: browserURLs),
             captureState: captureState, trust: trust, filter: filter, clock: clock

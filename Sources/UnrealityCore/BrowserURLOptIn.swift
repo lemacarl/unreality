@@ -37,6 +37,14 @@ public final class OptInBrowserURLProvider: BrowserURLProvider {
         return settings.value(for: AppSettings.browserURLsEnabled(browser))
     }
 
+    /// Every bundle ID of the URL-readable browsers that are off: their
+    /// windows are left out of every screenshot (#72).
+    public var excludedBundleIDs: Set<String> {
+        KnownBrowser.urlReadable
+            .filter { !settings.value(for: AppSettings.browserURLsEnabled($0)) }
+            .reduce(into: Set<String>()) { $0.formUnion($1.bundleIDs) }
+    }
+
     public func activeTabURL(of app: FrontmostApp, focusedWindowTitle: String?) -> BrowserURLReading {
         if let browser = KnownBrowser.matching(bundleID: app.bundleID), browser.readsURLs, !isOptedIn(app) {
             return .unreadable(.notOptedIn)

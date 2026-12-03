@@ -132,6 +132,7 @@ public final class ScreenCaptureController {
     /// Bumped by every signal, pause, resume, start and stop; a capture
     /// that sees a different value when it returns is discarded.
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private let alsoExcluding: @MainActor () -> Set<String>
 
     /// - Parameter gate: system conditions (lock, idle, power) checked on
     ///   every tick and when a capture returns (#28).
@@ -140,6 +141,9 @@ public final class ScreenCaptureController {
     ///   the main actor) runs them without a hop.
     /// - Parameter captureTimeout: how long a capture may take before it is
     ///   abandoned.
+    /// - Parameter alsoExcluding: more bundle IDs whose windows every capture
+    ///   leaves out, read at each capture: browsers whose site reading is off
+    ///   (#72), so they are not captured behind another window either.
     public init(
         capturer: any ScreenCapturer,
         captureState: CaptureStateStore,
@@ -147,8 +151,10 @@ public final class ScreenCaptureController {
         gate: CaptureGate,
         scheduler: any Scheduler,
         interval: Duration = defaultInterval,
-        captureTimeout: Duration = defaultCaptureTimeout
+        captureTimeout: Duration = defaultCaptureTimeout,
+        alsoExcluding: @escaping @MainActor () -> Set<String> = { [] }
     ) {
+        self.alsoExcluding = alsoExcluding
         self.capturer = capturer
         self.captureState = captureState
         self.filter = filter
@@ -294,7 +300,7 @@ public final class ScreenCaptureController {
         refreshPermission()
         guard permission == .granted else { return sink(.skipped(.permissionNotGranted)) }
         let started = generation
-        let exclusion = CaptureExclusion(blocklist: filter.rules.blocklist)
+        let exclusion = currentExclusion()
         let capturer = capturer
         captureID += 1
         let capture = captureID
@@ -308,6 +314,14 @@ public final class ScreenCaptureController {
             self?.finish(result, capture: capture, started: started, sample: sample, exclusion: exclusion)
         }
         scheduleTimeout(capture: capture)
+    }
+
+    /// The blocklist's apps, the always-excluded apps and ``alsoExcluding``.
+    private func currentExclusion() -> CaptureExclusion {
+        let always = CaptureExclusion.systemUIBundleIDs.union([AppIdentity.bundleIdentifier])
+        return CaptureExclusion(
+            blocklist: filter.rules.blocklist, alwaysExcludedBundleIDs: always.union(alsoExcluding())
+        )
     }
 
     private func scheduleTimeout(capture: Int) {
@@ -342,10 +356,10 @@ public final class ScreenCaptureController {
         case let .success(frame):
             // The screen locked, the user went idle or power dropped meanwhile.
             if let reason = gate.blockingReason() { return sink(.skipped(reason)) }
-            // Discard if anything changed meanwhile, including the blocklist the
-            // capture left apps out by.
+            // Discard if anything changed meanwhile, including the apps the
+            // capture left out (the blocklist, browsers turned off).
             guard started == generation, !captureState.isPaused, case .capture = capturable(),
-                  exclusion.blocklist == filter.rules.blocklist else {
+                  exclusion == currentExclusion() else {
                 return sink(.skipped(.superseded))
             }
             sink(.captured(frame, during: sample))

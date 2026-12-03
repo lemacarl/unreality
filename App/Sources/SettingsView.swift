@@ -144,10 +144,11 @@ private struct PrivacySettingsTab: View {
     private var settings: SettingsModel { model.settings }
     private var dataExport: DataExportModel? { model.dataExport }
     private var dataDeletion: DeleteAllDataModel? { model.dataDeletion }
+    @State private var confirmingBrowser: KnownBrowser?
 
     var body: some View {
         Form {
-            BrowserURLSettingsSection(model: model.browserURLs, capture: model.capture)
+            BrowserURLSettingsSection(model: model.browserURLs, capture: model.capture, confirming: $confirmingBrowser)
             Section {
                 Stepper(
                     value: settings.binding(for: AppSettings.rawCaptureRetentionHours),
@@ -180,6 +181,9 @@ private struct PrivacySettingsTab: View {
             DeleteAllDataSection(model: dataDeletion, isExporting: dataExport?.state == .exporting)
         }
         .formStyle(.grouped)
+        .modifier(
+            BrowserURLConfirmation(model: model.browserURLs, capture: model.capture, confirming: $confirmingBrowser)
+        )
     }
 
     private func hours(_ count: Int) -> String { count == 1 ? "1 hour" : "\(count) hours" }
