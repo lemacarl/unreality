@@ -16,7 +16,7 @@ public enum HourlySummaryRunStatus: Sendable, Equatable {
     /// ``HourlySummaryRunner/resume()`` (key saved) or ``HourlySummaryRunner/start()``
     /// (summaries switched on).
     case paused(AIClientError)
-    /// The hour was deferred (counted); it is tried again in the next run.
+    /// The hour or day was deferred (counted); it is tried again in the next run.
     case retrying(AIClientError)
     /// Reading or writing the database failed; the next run tries again.
     case storageFailed
@@ -50,6 +50,10 @@ public enum HourlySummaryRunStatus: Sendable, Equatable {
 ///   3 HTTP requests (client retries), unless the user stops, switches off
 ///   or resumes, which end a call without counting it.
 /// - The time zone is read at the start of every run; hours are local hours.
+/// - A run that went through every hour without ending early then rolls up
+///   the previous local days (#179, ``rollUpDays(in:)``) that are ready
+///   (``DailySummaryInput/isReady``) into the ``DailySummaryRepository``,
+///   with the same switch, stop, pause and attempt rules.
 ///
 /// Runs never overlap, and after ``stop()`` none starts until ``start()``.
 /// Repository calls block, so runs happen on the cooperative pool, never
@@ -69,6 +73,7 @@ public final class HourlySummaryRunner: @unchecked Sendable {
     let activity: any ActivityRepository
     let captures: any CaptureRepository
     let summaries: any HourlySummaryRepository
+    let dailySummaries: any DailySummaryRepository
     let settings: any SettingsStore
     let clock: any WallClock
     let scheduler: any Scheduler
@@ -102,7 +107,8 @@ public final class HourlySummaryRunner: @unchecked Sendable {
     ///   - onStatus: called on any thread whenever the status may change.
     public init(
         client: any AIClient, activity: any ActivityRepository, captures: any CaptureRepository,
-        summaries: any HourlySummaryRepository, settings: any SettingsStore, clock: any WallClock,
+        summaries: any HourlySummaryRepository, dailySummaries: any DailySummaryRepository,
+        settings: any SettingsStore, clock: any WallClock,
         scheduler: any Scheduler, timeZone: @escaping @Sendable () -> TimeZone = { .current },
         rules: @escaping @Sendable () async -> PrivacyRules,
         flushActivity: @escaping @Sendable (Date) async -> Void,
@@ -112,6 +118,7 @@ public final class HourlySummaryRunner: @unchecked Sendable {
         self.activity = activity
         self.captures = captures
         self.summaries = summaries
+        self.dailySummaries = dailySummaries
         self.settings = settings
         self.clock = clock
         self.scheduler = scheduler
@@ -164,17 +171,25 @@ public final class HourlySummaryRunner: @unchecked Sendable {
             let stored = try summaries.records(in: DateInterval(
                 start: oldest.start.addingTimeInterval(-3600), end: newest.end
             ))
-            onStatus(try await summarizeHours(hours, stored: stored, with: summarizer))
+            // Days only after a pass that went through every hour: not
+            // after one that ended early (a deferral, a give-up, a stale
+            // account error, a stop), so a run sends one request on a
+            // counted failure.
+            if let status = try await summarizeHours(hours, stored: stored, with: summarizer) {
+                return onStatus(status)
+            }
+            onStatus(try await rollUpDays(in: zone))
         } catch {
             onStatus(.storageFailed)
         }
     }
 
     /// Summarises each of `hours` that no final record in `stored`
-    /// overlaps. Returns the status that ends the run.
+    /// overlaps. Returns the status that ends the run early, or `nil` once
+    /// every hour was gone through.
     private func summarizeHours(
         _ hours: [DateInterval], stored: [HourlySummaryRecord], with summarizer: HourlySummarizer
-    ) async throws -> HourlySummaryRunStatus {
+    ) async throws -> HourlySummaryRunStatus? {
         for hour in hours {
             let overlapping = stored.filter { Self.overlaps($0.hour, hour) }
             if overlapping.contains(where: \.isFinal) { continue }
@@ -186,7 +201,7 @@ public final class HourlySummaryRunner: @unchecked Sendable {
             }.max() ?? 0
             if let status = try await summarize(hour, after: tries, with: summarizer) { return status }
         }
-        return .idle
+        return nil
     }
 
     /// Whether a stored record covers part of `hour`. Matching by overlap,
@@ -227,6 +242,22 @@ public final class HourlySummaryRunner: @unchecked Sendable {
     private func handleDeferral(
         of hour: DateInterval, after tries: Int, because error: AIClientError, pauses: Int
     ) throws -> HourlySummaryRunStatus {
+        if let status = endingStatus(for: error, pauses: pauses) { return status }
+        // The request may have reached the API (and been billed).
+        let count = tries + 1
+        let gaveUp = count >= Self.maxAttempts
+        try summaries.save(HourlySummaryRecord(
+            hour: hour, state: gaveUp ? .noSummary(.gaveUp) : .pending(attempts: count)
+        ))
+        // Any counted deferral ends the run, so a failure that hits
+        // every hour sends one request per run, not one per hour.
+        return gaveUp ? .idle : .retrying(error)
+    }
+
+    /// The status that ends the run for a deferral that is not counted
+    /// (switched off, no key, account error: pauses unless ``resume()``
+    /// came after `pauses` was read), or `nil` for one to count.
+    func endingStatus(for error: AIClientError, pauses: Int) -> HourlySummaryRunStatus? {
         switch error {
         case .disabled: return .off
         case .missingAPIKey, .secretStore: return .missingAPIKey
@@ -239,15 +270,7 @@ public final class HourlySummaryRunner: @unchecked Sendable {
             }
             return current ? .paused(error) : .idle
         default:
-            // The request may have reached the API (and been billed).
-            let count = tries + 1
-            let gaveUp = count >= Self.maxAttempts
-            try summaries.save(HourlySummaryRecord(
-                hour: hour, state: gaveUp ? .noSummary(.gaveUp) : .pending(attempts: count)
-            ))
-            // Any counted deferral ends the run, so a failure that hits
-            // every hour sends one request per run, not one per hour.
-            return gaveUp ? .idle : .retrying(error)
+            return nil
         }
     }
 
