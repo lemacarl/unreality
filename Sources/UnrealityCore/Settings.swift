@@ -145,6 +145,15 @@ public enum AppSettings {
     /// request; the AI settings tab (#39) shows it.
     public static let aiSummariesEnabled = SettingKey<Bool>(namespace + "aiSummariesEnabled", default: false)
 
+    /// The ``OnboardingContent/version`` the user last finished (#40); 0
+    /// means never. Capture starts only once it is at least the current
+    /// version, so a later version that explains something new is shown
+    /// again. Written by `OnboardingModel.finish()`.
+    public static let onboardingCompletedVersion = SettingKey<Int>(
+        namespace + "onboardingCompletedVersion", default: 0, range: onboardingVersionRange
+    )
+    public static let onboardingVersionRange = 0...1_000
+
     /// Names of every setting, for stores that must tell settings apart from
     /// other data in the same namespace.
     public static let allNames: Set<String> = [
@@ -152,7 +161,8 @@ public enum AppSettings {
         rawCaptureRetentionHours.name,
         contentRetentionDays.name,
         duplicateFrameTolerancePermille.name,
-        aiSummariesEnabled.name
+        aiSummariesEnabled.name,
+        onboardingCompletedVersion.name
     ]
 }
 
