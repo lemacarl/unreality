@@ -59,9 +59,13 @@ struct StatusPopover: View {
                 .accessibilityLabel(store.state.toggleActionTitle)
                 .accessibilityValue(indicator.title)
 
-                Text(hotkeyCaption)
+                Label(
+                    model.pauseShortcut.status.caption(for: model.pauseShortcut.hotkey),
+                    systemImage: model.pauseShortcut.status.needsAttention ? "exclamationmark.triangle" : "keyboard"
+                )
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(model.pauseShortcut.status.needsAttention ? Color.orange : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Button {
@@ -99,13 +103,6 @@ struct StatusPopover: View {
         }
         .padding(16)
         .frame(width: 280)
-    }
-
-    private var hotkeyCaption: String {
-        let shortcut = model.pauseHotkeyController.hotkey.displayString
-        return model.isPauseHotkeyUnavailable
-            ? "Shortcut \(shortcut) could not be registered."
-            : "Shortcut: \(shortcut)"
     }
 }
 

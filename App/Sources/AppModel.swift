@@ -13,7 +13,8 @@ final class AppModel {
     let captureState = CaptureStateStore()
     /// User settings, persisted in UserDefaults (non-secret values only).
     let settings: SettingsModel
-    let pauseHotkeyController: PauseHotkeyController
+    /// The global pause shortcut and whether it is known to work (#59).
+    let pauseShortcut: PauseHotkeyCheck
     /// Launch at login. macOS (`SMAppService`) holds the state; it is never
     /// registered without the user turning it on in Settings.
     let launchAtLogin: LaunchAtLoginModel
@@ -38,8 +39,6 @@ final class AppModel {
     let onboarding: OnboardingModel
     /// Shows the onboarding window at launch and from the status popover.
     let onboardingWindow: OnboardingWindowController
-    /// True when the system refused to register the pause hotkey.
-    private(set) var isPauseHotkeyUnavailable = false
     @ObservationIgnored private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "app")
 
     /// - Parameter pauseHotkey: override the default pause shortcut here.
@@ -47,6 +46,7 @@ final class AppModel {
     init(
         pauseHotkey: Hotkey = .defaultPause,
         hotkeys: any HotkeyRegistrar = CarbonHotkeyRegistrar(),
+        keyLabels: any KeyLabelProvider = KeyboardLayoutKeyLabels(),
         settingsStore: any SettingsStore = UserDefaultsSettingsStore(),
         blocklistStore: any BlocklistStore = UserDefaultsBlocklistStore(),
         loginItems: any LoginItemService = SMAppServiceLoginItemService(),
@@ -107,7 +107,13 @@ final class AppModel {
         } else {
             dataDeletion = nil
         }
-        pauseHotkeyController = PauseHotkeyController(store: captureState, registrar: hotkeys, hotkey: pauseHotkey)
+        // The label follows the keyboard layout at launch (#59).
+        let hotkeyController = PauseHotkeyController(
+            store: captureState, registrar: hotkeys, hotkey: pauseHotkey.labelled(by: keyLabels)
+        )
+        pauseShortcut = PauseHotkeyCheck(
+            controller: hotkeyController, settings: settings, scheduler: DispatchScheduler(queue: .main)
+        )
     }
 
     /// Starts capture once onboarding is complete (#40): at once if it
@@ -126,11 +132,12 @@ final class AppModel {
             }
             onboardingWindow.show()
         }
-        do {
-            try pauseHotkeyController.activate()
-        } catch {
-            isPauseHotkeyUnavailable = true
-            logger.error("Pause hotkey registration failed: \(String(describing: error), privacy: .public)")
+        pauseShortcut.activate()
+        if case .unavailable = pauseShortcut.status {
+            logger.error("Pause hotkey registration was refused")
+        } else if case let .unsupported(reason) = pauseShortcut.status {
+            let reasonText = String(describing: reason)
+            logger.error("Pause hotkey is unsupported: \(reasonText, privacy: .public)")
         }
     }
 

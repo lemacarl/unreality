@@ -35,22 +35,7 @@ private struct GeneralSettingsTab: View {
     var body: some View {
         Form {
             LaunchAtLoginSection(launchAtLogin: model.launchAtLogin)
-            Section {
-                LabeledContent("Pause or resume capture") {
-                    Text(model.pauseHotkeyController.hotkey.displayString)
-                        .font(.body.monospaced())
-                        .accessibilityLabel(model.pauseHotkeyController.hotkey.spokenDescription)
-                }
-                if model.isPauseHotkeyUnavailable {
-                    Text("This shortcut could not be registered. Use the menu-bar icon to pause and resume.")
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Keyboard shortcut")
-            } footer: {
-                Text("Changing the shortcut is not supported yet.")
-                    .foregroundStyle(.secondary)
-            }
+            PauseShortcutSection(check: model.pauseShortcut)
         }
         .formStyle(.grouped)
     }
@@ -119,7 +104,7 @@ private struct CaptureSettingsTab: View {
             } footer: {
                 Text(
                     "Time without keyboard, mouse or trackpad input before you count as idle. "
-                        + "Idle time is recorded without an app or window. Activity capture is not switched on yet."
+                        + "Idle time is recorded without an app or window. Applies from the next check."
                 )
                     .foregroundStyle(.secondary)
             }
@@ -138,8 +123,7 @@ private struct CaptureSettingsTab: View {
             } footer: {
                 Text(
                     "A screenshot is skipped when at most this share of the screen changed since the last one kept, "
-                        + "so a blinking cursor or a ticking clock does not cause a new one. "
-                        + "Screen capture is not switched on yet."
+                        + "so a blinking cursor or a ticking clock does not cause a new one."
                 )
                     .foregroundStyle(.secondary)
             }

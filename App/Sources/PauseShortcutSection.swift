@@ -1,0 +1,97 @@
+import SwiftUI
+import UnrealityCore
+
+/// Settings > General "Keyboard shortcut" section (#59): shows the pause
+/// shortcut, whether it is known to work, and a test that consumes the next
+/// press instead of pausing.
+struct PauseShortcutSection: View {
+    let check: PauseHotkeyCheck
+
+    var body: some View {
+        Section {
+            LabeledContent("Pause or resume capture") {
+                Text(check.hotkey.displayString)
+                    .font(.body.monospaced())
+                    .accessibilityLabel(check.hotkey.spokenDescription)
+            }
+            Label(check.status.message(for: check.hotkey), systemImage: check.status.symbolName)
+                .foregroundStyle(check.status.needsAttention ? Color.orange : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if check.status == .testing {
+                Button("Cancel Test") { check.cancelTest() }
+            } else if check.status.isTestable {
+                Button("Test Shortcut") { check.beginTest() }
+                    .accessibilityHint("Then press the shortcut within 10 seconds. That press does not pause capture.")
+            }
+        } header: {
+            Text("Keyboard shortcut")
+        } footer: {
+            Text(
+                "macOS does not tell \(AppIdentity.displayName) when another app or a system shortcut uses the same "
+                    + "keys, so test the shortcut. The menu-bar icon always shows whether capture is paused. "
+                    + "Changing the shortcut is not supported yet."
+            )
+                .foregroundStyle(.secondary)
+        }
+        .onChange(of: check.status) { _, status in
+            guard status == .verified || status == .notReceived else { return }
+            AccessibilityNotification.Announcement(status.message(for: check.hotkey)).post()
+        }
+        .onDisappear { check.cancelTest() }
+    }
+}
+
+extension PauseHotkeyStatus {
+    /// A test can start once the shortcut is registered.
+    var isTestable: Bool {
+        switch self {
+        case .untested, .verified, .notReceived: true
+        case .inactive, .unsupported, .unavailable, .testing: false
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .verified: "checkmark.circle"
+        case .testing: "keyboard"
+        case .inactive: "circle.dashed"
+        case .untested, .notReceived, .unavailable, .unsupported: "exclamationmark.triangle"
+        }
+    }
+
+    /// Settings text for the shortcut's state.
+    func message(for hotkey: Hotkey) -> String {
+        let fallback = "Use the menu-bar icon to pause and resume."
+        switch self {
+        case .inactive: return "Not registered yet."
+        case let .unsupported(reason): return "This shortcut cannot work: \(reason.explanation). \(fallback)"
+        case .unavailable: return "macOS refused this shortcut. \(fallback)"
+        case .untested: return "Not tested yet. Another app may use the same keys."
+        case .testing: return "Press \(hotkey.displayString) now. This press will not pause capture."
+        case .verified: return "Works: the test press reached \(AppIdentity.displayName)."
+        case .notReceived:
+            return "The test press did not arrive. Another app or a macOS shortcut probably uses these keys. \(fallback)"
+        }
+    }
+
+    /// One-line status popover caption.
+    func caption(for hotkey: Hotkey) -> String {
+        let shortcut = hotkey.displayString
+        switch self {
+        case .verified, .testing, .inactive: return "Shortcut: \(shortcut)"
+        case .untested: return "Shortcut \(shortcut) is not tested. Test it in Settings."
+        case .notReceived: return "Shortcut \(shortcut) did not work in its test."
+        case .unavailable, .unsupported: return "Shortcut \(shortcut) could not be registered."
+        }
+    }
+}
+
+extension HotkeyUnsupportedReason {
+    var explanation: String {
+        switch self {
+        case .needsCommandOrControl: "it needs Command or Control"
+        case .clashesWithMenuShortcuts: "Command plus one key belongs to app menus"
+        case .reservedBySystem: "macOS uses it"
+        }
+    }
+}
