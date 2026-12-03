@@ -85,7 +85,7 @@ private struct UserEntriesSection: View {
             show("That app has no bundle ID, so it cannot be excluded.")
             return
         }
-        show(model.addApp(bundleID), typed: bundleID)
+        show(model.addApp(bundleID, isChosenApp: true), typed: bundleID)
     }
 
     private func add() {
@@ -98,12 +98,17 @@ private struct UserEntriesSection: View {
         message = nil
     }
 
-    private func show(_ result: Result<String, BlocklistEntryProblem>, typed: String) {
+    private func show(_ result: Result<BlocklistAddition, BlocklistEntryProblem>, typed: String) {
         switch result {
-        case let .success(entry):
+        case let .success(addition):
             text = ""
             let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-            message = entry == trimmed ? nil : "Added as \(entry)."
+            var notes: [String] = []
+            if addition.entry != trimmed { notes.append("Added as \(addition.entry).") }
+            if let broader = addition.alsoCoveredBy {
+                notes.append("\(broader) already excludes it; it stays excluded if \(broader) is switched off.")
+            }
+            message = notes.isEmpty ? nil : notes.joined(separator: " ")
             if let message { announce(message) }
         case let .failure(problem):
             show(problem.message(for: kind))
@@ -221,7 +226,7 @@ private struct DefaultExclusionsSections: View {
     }
 
     private func toggle(_ entry: String, kind: BlocklistEntryKind) -> some View {
-        let isOn = kind == .app ? model.isDefaultAppExcluded(entry) : model.isDefaultSiteExcluded(entry)
+        let isOn = kind == .app ? model.isDefaultAppEnabled(entry) : model.isDefaultSiteEnabled(entry)
         return Toggle(isOn: Binding(
             get: { isOn },
             set: { excluded in
@@ -259,7 +264,7 @@ extension BlocklistEntryProblem {
             "Not a domain that can be checked. Enter one such as example.com, "
                 + "without spaces, ports or full-width characters."
         case let .alreadyExcluded(entry):
-            "Already excluded by \(entry)."
+            "\(entry) is already listed."
         case .tooMany:
             "The list is full. Remove an entry first."
         }
