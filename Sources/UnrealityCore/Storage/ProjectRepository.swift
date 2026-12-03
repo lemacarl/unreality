@@ -14,24 +14,32 @@ public struct Project: Sendable, Equatable, Identifiable {
 
 /// Why a project or rule was not stored.
 public enum ProjectStorageError: Error, Sendable, Equatable {
-    /// The name is blank or longer than ``ProjectLimits/nameLength``.
+    /// The name is blank, longer than ``ProjectLimits/nameLength`` or holds
+    /// a line break or other control character.
     case invalidName
-    /// Another project has this name (compared without case).
+    /// Another project has this name (compared without case or width,
+    /// Unicode-aware: `Über` and `über` are the same).
     case duplicateName
     /// No project has this id.
     case projectNotFound(ProjectID)
-    /// A rule can never match (``ProjectRule/problem``), or a condition is
-    /// longer than ``ProjectLimits/conditionLength``. Nothing was stored.
-    case invalidRule(index: Int)
+    /// The rule at `index` can never match (``ProjectRule/problem``).
+    /// Nothing was stored.
+    case invalidRule(index: Int, ProjectRuleProblem)
+    /// A condition of the rule at `index` is longer than
+    /// ``ProjectLimits/conditionLength``. Nothing was stored.
+    case conditionTooLong(index: Int)
     /// More than ``ProjectLimits/rules`` rules.
     case tooManyRules
 }
 
 /// Stores projects and their grouping rules (#37): names and rule text as the
 /// user typed them (names trimmed). Calls are synchronous and thread-safe;
-/// call them off the main actor. Kept by delete-all, like the settings.
+/// call them off the main actor. Kept by delete-all, like the settings, and
+/// exported. Project ids are never reused. Deletes and renames zero the old text (`secure_delete`) and
+/// then try to truncate the write-ahead log, which may still hold it until
+/// a later truncation (retention) if another connection is reading.
 public protocol ProjectRepository: Sendable {
-    /// Every project, by name (without case).
+    /// Every project, by name (`localizedStandardCompare`, as Finder sorts).
     func projects() throws -> [Project]
     @discardableResult
     func addProject(named name: String) throws -> Project
@@ -68,8 +76,12 @@ struct GRDBProjectRepository: ProjectRepository {
 
     func projects() throws -> [Project] {
         try writer.read { database in
-            try Row.fetchAll(database, sql: "SELECT id, name FROM projects ORDER BY name COLLATE NOCASE, id")
+            try Row.fetchAll(database, sql: "SELECT id, name FROM projects ORDER BY id")
                 .map { Project(id: $0["id"], name: $0["name"]) }
+                .sorted { lhs, rhs in
+                    let order = lhs.name.localizedStandardCompare(rhs.name)
+                    return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
+                }
         }
     }
 
@@ -85,10 +97,12 @@ struct GRDBProjectRepository: ProjectRepository {
     func renameProject(_ id: ProjectID, to name: String) throws {
         let name = try Self.validName(name)
         try writer.write { database in
+            guard try Bool.fetchOne(database, sql: "SELECT 1 FROM projects WHERE id = ?", arguments: [id]) != nil
+            else { throw ProjectStorageError.projectNotFound(id) }
             try Self.checkUnique(name, except: id, database)
             try database.execute(sql: "UPDATE projects SET name = ? WHERE id = ?", arguments: [name, id])
-            if database.changesCount == 0 { throw ProjectStorageError.projectNotFound(id) }
         }
+        try? writer.truncateWriteAheadLog()
     }
 
     func deleteProject(_ id: ProjectID) throws {
@@ -97,6 +111,7 @@ struct GRDBProjectRepository: ProjectRepository {
             try database.execute(sql: "DELETE FROM projects WHERE id = ?", arguments: [id])
             if database.changesCount == 0 { throw ProjectStorageError.projectNotFound(id) }
         }
+        try? writer.truncateWriteAheadLog()
     }
 
     func rules() throws -> [ProjectRule] {
@@ -115,9 +130,10 @@ struct GRDBProjectRepository: ProjectRepository {
     func replaceRules(_ rules: [ProjectRule]) throws {
         guard rules.count <= ProjectLimits.rules else { throw ProjectStorageError.tooManyRules }
         for (index, rule) in rules.enumerated() {
+            if let problem = rule.problem { throw ProjectStorageError.invalidRule(index: index, problem) }
             let conditions = [rule.app, rule.site, rule.titleContains].compactMap { $0 }
-            if rule.problem != nil || conditions.contains(where: { $0.count > ProjectLimits.conditionLength }) {
-                throw ProjectStorageError.invalidRule(index: index)
+            if conditions.contains(where: { $0.count > ProjectLimits.conditionLength }) {
+                throw ProjectStorageError.conditionTooLong(index: index)
             }
         }
         try writer.write { database in
@@ -136,18 +152,27 @@ struct GRDBProjectRepository: ProjectRepository {
                 )
             }
         }
+        try? writer.truncateWriteAheadLog()
     }
 
     private static func validName(_ name: String) throws -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.count <= ProjectLimits.nameLength else { throw ProjectStorageError.invalidName }
+        guard !trimmed.isEmpty, trimmed.count <= ProjectLimits.nameLength,
+              !trimmed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        else { throw ProjectStorageError.invalidName }
         return trimmed
     }
 
+    /// Compared in Swift: SQLite's NOCASE folds only ASCII letters.
     private static func checkUnique(_ name: String, except id: ProjectID?, _ database: Database) throws {
-        let other = try ProjectID.fetchOne(
-            database, sql: "SELECT id FROM projects WHERE name = ? COLLATE NOCASE", arguments: [name]
-        )
-        if let other, other != id { throw ProjectStorageError.duplicateName }
+        let key = folded(name)
+        for row in try Row.fetchAll(database, sql: "SELECT id, name FROM projects") {
+            let otherID: ProjectID = row["id"], otherName: String = row["name"]
+            if otherID != id, folded(otherName) == key { throw ProjectStorageError.duplicateName }
+        }
+    }
+
+    private static func folded(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
 }

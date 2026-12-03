@@ -22,6 +22,9 @@ struct ProjectRepositoryTests {
         #expect(try repository.rules() == [ProjectRule(projectID: app.id, app: "com.apple.dt.Xcode")])
         #expect(throws: ProjectStorageError.projectNotFound(web.id)) { try repository.deleteProject(web.id) }
         #expect(throws: ProjectStorageError.projectNotFound(web.id)) { try repository.renameProject(web.id, to: "X") }
+        #expect(throws: ProjectStorageError.projectNotFound(web.id)) {
+            try repository.renameProject(web.id, to: "Unreality")
+        }
     }
 
     @Test("names must be non-blank, short enough and unique without case")
@@ -32,6 +35,10 @@ struct ProjectRepositoryTests {
         #expect(throws: ProjectStorageError.invalidName) { try repository.addProject(named: "  ") }
         let long = String(repeating: "a", count: ProjectLimits.nameLength + 1)
         #expect(throws: ProjectStorageError.invalidName) { try repository.addProject(named: long) }
+        #expect(throws: ProjectStorageError.invalidName) { try repository.addProject(named: "Two\nLines") }
+        let umlaut = try repository.addProject(named: "Über")
+        #expect(throws: ProjectStorageError.duplicateName) { try repository.addProject(named: "über") }
+        try repository.deleteProject(umlaut.id)
         let second = try repository.addProject(named: "Other")
         #expect(throws: ProjectStorageError.duplicateName) { try repository.renameProject(second.id, to: "client") }
         try repository.renameProject(first.id, to: "CLIENT")
@@ -65,9 +72,9 @@ struct ProjectRepositoryTests {
         try repository.replaceRules(kept)
         let long = String(repeating: "a", count: ProjectLimits.conditionLength + 1)
         let cases: [([ProjectRule], ProjectStorageError)] = [
-            ([kept[0], ProjectRule(projectID: project.id)], .invalidRule(index: 1)),
-            ([ProjectRule(projectID: project.id, site: "localhost")], .invalidRule(index: 0)),
-            ([ProjectRule(projectID: project.id, titleContains: long)], .invalidRule(index: 0)),
+            ([kept[0], ProjectRule(projectID: project.id)], .invalidRule(index: 1, .noCondition)),
+            ([ProjectRule(projectID: project.id, site: "localhost")], .invalidRule(index: 0, .invalidSite)),
+            ([ProjectRule(projectID: project.id, titleContains: long)], .conditionTooLong(index: 0)),
             ([ProjectRule(projectID: 999, app: "com.apple.Notes")], .projectNotFound(999)),
             (Array(repeating: kept[0], count: ProjectLimits.rules + 1), .tooManyRules)
         ]
@@ -85,7 +92,7 @@ struct ProjectRepositoryTests {
         #expect(ProjectRule(projectID: 1, app: "com.apple.*", site: "example.com/x").problem == nil)
     }
 
-    @Test("delete-all keeps projects and rules, and export leaves them out like the settings")
+    @Test("delete-all keeps projects and rules like the settings; the export includes them")
     func keptByDeleteAll() throws {
         let directory = TestCaptures.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -96,11 +103,15 @@ struct ProjectRepositoryTests {
         try repository.replaceRules(rules)
         #expect(try !manager.dataTableNames().contains("projects"))
         #expect(try !manager.dataTableNames().contains("project_rules"))
+        #expect(try manager.exportedTableNames().contains("projects"))
+        #expect(try manager.exportedTableNames().contains("project_rules"))
+        #expect(try !manager.exportedTableNames().contains("grdb_migrations"))
         let raw = directory.appending(path: DatabaseManager.rawCaptureFolderName)
         _ = try manager.deleteAllData(folder: RawCaptureFolder(directory: raw), compacts: true)
         #expect(try repository.projects() == [project])
         #expect(try repository.rules() == rules)
+        try repository.deleteProject(project.id)
         let next = try repository.addProject(named: "Next")
-        #expect(next.id != project.id)
+        #expect(next.id > project.id, "a deleted project's id is not reused, even after delete-all")
     }
 }

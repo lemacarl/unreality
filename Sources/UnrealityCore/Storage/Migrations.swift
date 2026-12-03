@@ -95,14 +95,15 @@ enum Migrations {
     }
 
     /// Projects and their grouping rules (#37): user-written configuration,
-    /// kept by delete-all (`tablesKeptByDeleteAll`) like the settings. Plain
-    /// `INTEGER PRIMARY KEY`s, not AUTOINCREMENT, because delete-all empties
-    /// `sqlite_sequence`. Rules are in one global order (`position`), since
-    /// the first matching rule wins across projects.
+    /// kept by delete-all (`tablesKeptByDeleteAll`) like the settings, with
+    /// their `sqlite_sequence` counters, so a deleted project's id is never
+    /// reused (a stale rule list cannot attach to a new project). Rules are
+    /// in one global order (`position`), since the first matching rule wins
+    /// across projects.
     private static func createProjects(_ database: Database) throws {
         try database.create(table: "projects") { table in
-            table.primaryKey("id", .integer)
-            table.column("name", .text).notNull().unique().collate(.nocase)
+            table.autoIncrementedPrimaryKey("id")
+            table.column("name", .text).notNull()
         }
         try database.create(table: "project_rules") { table in
             table.primaryKey("id", .integer)
