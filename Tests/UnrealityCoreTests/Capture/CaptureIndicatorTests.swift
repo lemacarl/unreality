@@ -44,7 +44,7 @@ struct CaptureIndicatorTests {
         (.busy, .running),
         (.superseded, .running),
         (.failed, .running),
-        (.timedOut, .running),
+        (.timedOut, .running)
     ])
     func skips(skip: ScreenCaptureSkipReason, expected: CaptureIndicator) {
         #expect(indicator(skip: skip) == expected)
