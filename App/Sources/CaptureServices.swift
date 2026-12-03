@@ -33,6 +33,13 @@ final class CaptureServices {
     /// to `stop()` (also while paused). As a side effect it turns off sudden
     /// and automatic termination, so `applicationWillTerminate` runs at logout.
     private var activity: (any NSObjectProtocol)?
+    /// Between `start()` and `stop()`; delete-all resumes capture only then.
+    private var isStarted = false
+    /// Capture was running when delete-all stopped it.
+    private var resumesAfterDeletion = false
+    /// The launch's `runtime.start()`, awaited by delete-all so capture cannot
+    /// start while it deletes.
+    private var startTask: Task<Void, Never>?
 
     init(
         database: DatabaseManager, captureState: CaptureStateStore, filter: PrivacyFilter,
@@ -87,6 +94,7 @@ final class CaptureServices {
 
     /// Starts capture (launch steps first) and the wake and activation hooks.
     func start() {
+        isStarted = true
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification) { services in
             services.runtime.runRetentionNow()
             services.refreshPermissions()
@@ -97,7 +105,7 @@ final class CaptureServices {
         activity = ProcessInfo.processInfo.beginActivity(
             options: .userInitiatedAllowingIdleSystemSleep, reason: "Periodic screenshots and activity tracking"
         )
-        Task {
+        startTask = Task {
             await runtime.start()
             for step in runtime.launchFailures {
                 logger.error("Capture launch step failed: \(step.rawValue, privacy: .public)")
@@ -108,6 +116,7 @@ final class CaptureServices {
     /// Stops capture and waits until the open activity span is written, so
     /// quitting right after does not lose it.
     func stop() {
+        isStarted = false
         runtime.stop()
         writer.waitUntilIdle()
         for (center, observer) in observers { center.removeObserver(observer) }
@@ -183,5 +192,26 @@ final class CaptureServices {
             }
         }
         observers.append((center, observer))
+    }
+}
+
+/// Delete-all (#43): capture is stopped, and its screenshot, activity and
+/// retention writes finish, before anything is deleted.
+extension CaptureServices: DataDeletionParticipant {
+    func stopForDeletion() async {
+        resumesAfterDeletion = isStarted
+        await startTask?.value
+        await runtime.stopAndWaitForWrites()
+        let writer = writer
+        await Task.detached(priority: .userInitiated) {
+            writer.waitUntilIdle()
+            writer.discardPendingCloses()
+        }.value
+    }
+
+    func resumeAfterDeletion() async {
+        guard resumesAfterDeletion, isStarted else { return }
+        resumesAfterDeletion = false
+        await runtime.start()
     }
 }
