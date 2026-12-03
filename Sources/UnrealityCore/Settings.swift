@@ -154,6 +154,14 @@ public enum AppSettings {
     )
     public static let onboardingVersionRange = 0...1_000
 
+    /// The pause shortcut the user last confirmed with a test press in
+    /// Settings (#59), as ``PauseHotkeyCheck/storedID(for:)``; 0 means never.
+    /// Written and read by `PauseHotkeyCheck` only.
+    public static let pauseHotkeyVerifiedID = SettingKey<Int>(
+        namespace + "pauseHotkeyVerifiedID", default: 0, range: pauseHotkeyVerifiedRange
+    )
+    public static let pauseHotkeyVerifiedRange = 0...65_536
+
     /// Names of every setting, for stores that must tell settings apart from
     /// other data in the same namespace.
     public static let allNames: Set<String> = [
@@ -162,7 +170,8 @@ public enum AppSettings {
         contentRetentionDays.name,
         duplicateFrameTolerancePermille.name,
         aiSummariesEnabled.name,
-        onboardingCompletedVersion.name
+        onboardingCompletedVersion.name,
+        pauseHotkeyVerifiedID.name
     ]
 }
 
