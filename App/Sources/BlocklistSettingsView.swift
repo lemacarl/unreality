@@ -38,8 +38,9 @@ struct BlocklistSettingsTab: View {
         } message: { pending in
             Text(
                 pending.kind == .app
-                    ? "Window titles, screenshots and time in \(pending.entry) will be recorded."
-                    : "Page titles, addresses, screenshots and time on \(pending.entry) will be recorded."
+                    ? "Window titles, screenshots and time in apps matching \(pending.entry) will be recorded."
+                    : "Page titles, addresses, screenshots and time on \(pending.entry) and its subdomains "
+                        + "will be recorded."
             )
         }
     }
@@ -142,7 +143,9 @@ private struct UserEntriesSection: View {
                 .contains(addition.entry)
             var notes = [isDefault ? "Switched the default \(addition.entry) back on." : "Added \(addition.entry)."]
             if let broader = addition.alsoCoveredBy {
-                notes.append("\(broader) already excludes it; it stays excluded if \(broader) is switched off.")
+                notes.append(
+                    "\(broader) already excludes it; it stays excluded if \(broader) is removed or switched off."
+                )
             }
             show(notes.joined(separator: " "), isProblem: false)
         case let .failure(problem):
