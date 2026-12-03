@@ -53,7 +53,8 @@ public struct ScreenCaptureKitCapturer: ScreenCapturer {
     /// Set when ScreenCaptureKit refused a capture although the preflight
     /// said granted (macOS can report a revoked grant until relaunch). From
     /// then on the preflight is not trusted and ScreenCaptureKit is not asked
-    /// again (that request could prompt) until ``requestPermission()``.
+    /// again (that request could prompt) until ``requestPermission()``
+    /// reports the grant.
     let refused = RefusalLatch()
 
     public init(clock: any WallClock = SystemClock()) {

@@ -58,7 +58,7 @@ private struct ScreenRecordingStatus: View {
             statusCaption("Screen Recording is off, so no screenshots are taken.")
             Button("Allow Screen Recording…") { capture.requestScreenRecording() }
                 .accessibilityHint("Asks macOS for Screen Recording; macOS shows its prompt only the first time")
-            settings
+            settings(retry: "Allow Screen Recording")
         case .lost:
             Label("Screenshots paused", systemImage: "exclamationmark.triangle")
                 .font(.caption.weight(.semibold))
@@ -66,17 +66,20 @@ private struct ScreenRecordingStatus: View {
                 "Screen Recording is off for Unreality, so screenshots are paused (macOS 15 and later ask "
                     + "about once a month). Activity is still tracked."
             )
-            settings
+            settings(retry: "Check Again")
             Button("Check Again…") { capture.requestScreenRecording() }
                 .accessibilityHint("Asks macOS whether Screen Recording is on again; may show the macOS prompt")
         }
     }
 
-    @ViewBuilder private var settings: some View {
+    /// The settings link, and what to do if capture does not resume (`retry`
+    /// names the button that asks macOS again).
+    @ViewBuilder
+    private func settings(retry: String) -> some View {
         Button("Open Screen Recording Settings…") { capture.openScreenRecordingSettings() }
             .accessibilityHint("Opens Privacy & Security, Screen Recording, in System Settings")
-        statusCaption("After switching Unreality on there, choose Later if macOS offers to quit it. "
-            + "If screenshots do not resume, click Check Again or quit and reopen Unreality.")
+        statusCaption("After switching Unreality on there, you can choose Later if macOS offers to quit it. "
+            + "If screenshots do not resume, click \(retry) or quit and reopen Unreality.")
     }
 }
 
