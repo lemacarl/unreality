@@ -80,8 +80,8 @@ public enum OnboardingContent {
                 + "and without sign-in details written into it; the rest of the address is kept. Chrome's "
                 + "incognito windows are not read; Safari's private windows cannot be told apart from normal ones, "
                 + "so once Safari is on their addresses and titles are recorded too.",
-            "For a browser that is off, only its name and time are recorded: no title, site or screenshot "
-                + "(its windows are left out of every screenshot).",
+            "For a browser that is off, only its name and time are recorded: no title or site, and its windows "
+                + "are left out of every screenshot like an excluded app's.",
             "Idle time: when there is no keyboard, mouse or trackpad input for 5 minutes (change it in Settings).",
             "Kept for 30 days by default (Settings > Privacy)."
         ],
@@ -95,11 +95,11 @@ public enum OnboardingContent {
         points: [
             "No screenshot while an excluded app or site is in front, the screen is locked, you are idle, "
                 + "or in Low Power Mode or on low battery. One that shows nothing new is not kept.",
-            "Windows of excluded apps are left out of every image. Other tabs and windows of an allowed browser, "
-                + "and notifications, open and save panels and share sheets from excluded apps, can still appear "
-                + "in screenshots and screen text.",
+            "Windows of excluded apps and of browsers that are off are left out of every image. Other tabs and "
+                + "windows of a browser that is on, and notifications, open and save panels and share sheets from "
+                + "excluded apps and browsers that are off, can still appear in screenshots and screen text.",
             "No screenshot while a browser is in front unless its sites are turned on. If you turn Safari on, "
-                + "its private windows are captured like any other window. A Chrome incognito window is not "
+                + "its private windows are captured like any other window. With Chrome on, an incognito window is not "
                 + "captured while it is in front, but can appear when it is visible behind another window.",
             "Text on screen is read on this Mac. Card numbers, one-time codes and password-like values are "
                 + "removed where recognised, then the text is stored.",

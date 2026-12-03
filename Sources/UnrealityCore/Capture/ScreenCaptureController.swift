@@ -75,7 +75,8 @@ public enum ScreenCaptureOutcome: Sendable {
 ///   ``ScreenCaptureSkipReason/browserAutomationOff`` without Automation).
 /// - Every capture leaves out all windows of excluded apps, using the
 ///   blocklist of the app's single ``PrivacyFilter`` at that moment, plus
-///   Unreality's own windows and apps without a bundle ID
+///   Unreality's own windows, apps without a bundle ID and the bundle IDs
+///   from `alsoExcluding` (browsers whose site reading is off, #72)
 ///   (``CaptureExclusion``).
 /// - Screen Recording permission is checked before each capture, without
 ///   prompting, and published as ``permission``. A denied capture updates
@@ -84,7 +85,7 @@ public enum ScreenCaptureOutcome: Sendable {
 ///   Capture resumes at the next tick once the permission reads granted
 ///   again; the timer keeps running meanwhile, so no relaunch is needed.
 /// - A frame is delivered only if nothing changed while it was taken (no
-///   new signal, no pause, no stop, no blocklist change); otherwise it is
+///   new signal, no pause, no stop, no change to the apps left out); otherwise it is
 ///   discarded. One capture at a time: a tick during a capture is skipped,
 ///   and a tick from a cancelled timer is ignored.
 /// - A capture that has not returned after ``captureTimeout`` is abandoned
@@ -318,9 +319,9 @@ public final class ScreenCaptureController {
 
     /// The blocklist's apps, the always-excluded apps and ``alsoExcluding``.
     private func currentExclusion() -> CaptureExclusion {
-        let always = CaptureExclusion.systemUIBundleIDs.union([AppIdentity.bundleIdentifier])
-        return CaptureExclusion(
-            blocklist: filter.rules.blocklist, alwaysExcludedBundleIDs: always.union(alsoExcluding())
+        CaptureExclusion(
+            blocklist: filter.rules.blocklist,
+            alwaysExcludedBundleIDs: CaptureExclusion.defaultAlwaysExcluded.union(alsoExcluding())
         )
     }
 

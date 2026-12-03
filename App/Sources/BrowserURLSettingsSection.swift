@@ -31,9 +31,9 @@ struct BrowserURLSettingsSection: View {
             Text("Browser sites")
         } footer: {
             Text(
-                "Off by default. A browser that is off is recorded by name and time only: no window title, page "
-                    + "address, screenshot or screen text (its windows are left out of every screenshot), and it "
-                    + "is sent nothing. Turning one on records the address of the page in front (without the part "
+                "Off by default. A browser that is off is recorded by name and time only: no window title or page "
+                    + "address, its windows are left out of every screenshot like an excluded app's, and it is "
+                    + "sent no Apple Events. Turning one on records the address of the page in front (without the part "
                     + "after ? or #), its window titles, screenshots and screen text. Each switch covers the "
                     + "browser's other channels, such as Safari Technology Preview. Turning one off does not remove "
                     + "its Automation permission in System Settings."

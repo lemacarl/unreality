@@ -51,9 +51,12 @@ public struct CaptureExclusion: Sendable, Equatable, CustomStringConvertible, Cu
         "com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.ScreenSaver.Engine.legacyScreenSaver"
     ]
 
+    /// The system UI and Unreality itself.
+    public static let defaultAlwaysExcluded = systemUIBundleIDs.union([AppIdentity.bundleIdentifier])
+
     public init(
         blocklist: Blocklist,
-        alwaysExcludedBundleIDs: Set<String> = systemUIBundleIDs.union([AppIdentity.bundleIdentifier])
+        alwaysExcludedBundleIDs: Set<String> = defaultAlwaysExcluded
     ) {
         self.blocklist = blocklist
         self.alwaysExcludedBundleIDs = alwaysExcludedBundleIDs
