@@ -16,7 +16,7 @@ struct DatabaseManagerTests {
         try files.attributesOfItem(atPath: path)[.posixPermissions] as? Int
     }
 
-    private static let allMigrations = ["v1_events_sessions", "v2_captures", "v3_presence", "v4_summaries"]
+    private static let allMigrations = ["v1_events_sessions", "v2_captures", "v3_presence", "v4_summaries", "v5_projects"]
 
     @Test("migrations run from empty on an in-memory database")
     func migratesInMemory() throws {

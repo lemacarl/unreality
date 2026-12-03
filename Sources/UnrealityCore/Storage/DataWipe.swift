@@ -4,11 +4,12 @@ import GRDB
 /// Delete-all (#43): empties the database and the raw-capture folder.
 extension DatabaseManager {
     /// Tables delete-all keeps: GRDB's record of applied migrations, which
-    /// holds no captured data. Every other table, including ones added by
+    /// holds no captured data, and the user's projects and grouping rules
+    /// (#37), which are configuration like the settings. Every other table, including ones added by
     /// later migrations (hourly summaries, #151), is emptied, so a new table
     /// is covered without changing this code. A later table that holds
     /// state rather than recorded data must be added here.
-    static let tablesKeptByDeleteAll: Set<String> = ["grdb_migrations"]
+    static let tablesKeptByDeleteAll: Set<String> = ["grdb_migrations", "projects", "project_rules"]
 
     /// Deletes everything Unreality recorded: every row of every table
     /// (activity, sessions, captures with their thumbnails and text, raw

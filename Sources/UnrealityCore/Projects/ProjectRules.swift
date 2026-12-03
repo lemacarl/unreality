@@ -48,20 +48,42 @@ public struct ProjectRule: Sendable, Equatable {
 }
 
 /// Ordered project rules, ready to match. The first rule that matches wins,
-/// so list specific rules before broad ones.
+/// so list specific rules before broad ones. Rules with a ``ProjectRule/problem``
+/// are skipped.
 public struct ProjectRuleSet: Sendable {
     private let compiled: [CompiledRule]
 
     public static let empty = ProjectRuleSet([])
 
     public init(_ rules: [ProjectRule]) {
-        compiled = rules.compactMap(CompiledRule.init)
+        compiled = rules.compactMap { try? CompiledRule.compile($0).get() }
     }
 
     /// The bucket for `event`; `nil` for idle time, which no project owns.
     public func bucket(for event: ActivityEvent) -> ProjectBucket? {
         guard event.kind != .idle else { return nil }
         return compiled.first { $0.matches(event) }.map { ProjectBucket.project($0.projectID) } ?? .unassigned
+    }
+}
+
+/// Why a ``ProjectRule`` can never match, for the editing UI.
+public enum ProjectRuleProblem: Error, Sendable, Equatable {
+    /// No condition is set (blank text counts as unset).
+    case noCondition
+    /// `app` is not a valid bundle ID pattern (a `*` other than a final `.*`).
+    case invalidApp
+    /// `site` has no valid domain (a single label such as `localhost` or
+    /// `com`, a `*` other than a leading `*.`, or not a host at all).
+    case invalidSite
+}
+
+extension ProjectRule {
+    /// Why this rule can never match; `nil` when it is valid.
+    public var problem: ProjectRuleProblem? {
+        switch CompiledRule.compile(self) {
+        case .success: nil
+        case let .failure(problem): problem
+        }
     }
 }
 
@@ -72,31 +94,27 @@ private struct CompiledRule: Sendable {
     let site: SitePattern?
     let title: String?
 
-    /// `nil` when no condition is set or one is invalid.
-    init?(_ rule: ProjectRule) {
+    static func compile(_ rule: ProjectRule) -> Result<CompiledRule, ProjectRuleProblem> {
         func trimmed(_ value: String?) -> String? {
             let text = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return text.isEmpty ? nil : text
         }
         let appText = trimmed(rule.app), siteText = trimmed(rule.site), title = trimmed(rule.titleContains)
-        guard appText != nil || siteText != nil || title != nil else { return nil }
+        guard appText != nil || siteText != nil || title != nil else { return .failure(.noCondition) }
+        var app: Blocklist?
         if let appText {
             // A Blocklist with one pattern is the matcher; an invalid pattern
             // leaves it empty.
             let pattern = Blocklist(bundleIDPatterns: [appText])
-            guard !pattern.bundleIDs.isEmpty || !pattern.bundleIDPrefixes.isEmpty else { return nil }
+            guard !pattern.bundleIDs.isEmpty || !pattern.bundleIDPrefixes.isEmpty else { return .failure(.invalidApp) }
             app = pattern
-        } else {
-            app = nil
         }
+        var site: SitePattern?
         if let siteText {
-            guard let pattern = SitePattern(siteText) else { return nil }
+            guard let pattern = SitePattern(siteText) else { return .failure(.invalidSite) }
             site = pattern
-        } else {
-            site = nil
         }
-        self.title = title
-        projectID = rule.projectID
+        return .success(CompiledRule(projectID: rule.projectID, app: app, site: site, title: title))
     }
 
     func matches(_ event: ActivityEvent) -> Bool {
