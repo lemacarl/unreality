@@ -36,6 +36,15 @@ struct StatusPopover: View {
             }
             .accessibilityElement(children: .combine)
 
+            if !model.onboarding.isComplete {
+                Text("Capture starts when you finish the welcome overview.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Continue Setup…") { model.onboardingWindow.show() }
+                    .accessibilityHint("Opens the welcome overview")
+            }
+
             CaptureStatusView(capture: model.capture)
 
             Button {
