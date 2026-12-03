@@ -86,7 +86,7 @@ final class AppModel {
         let timeline = TimelineModel(reader: timelineReader, clock: SystemClock(), privacyFilter: privacyFilter)
         self.timeline = timeline
         if case let .success(manager) = database {
-            // Presence (#33) and hourly summaries (#151) join the participants when they are wired.
+            // Capture also stops the hourly summary run (#151); presence (#33) joins when it is wired.
             let participants: [any DataDeletionParticipant] = capture.map { [$0] } ?? []
             dataDeletion = DeleteAllDataModel(
                 participants: participants, erase: { _ = try manager.deleteAllData() },
