@@ -164,7 +164,7 @@ public enum AppSettings {
 
     /// Names of every setting, for stores that must tell settings apart from
     /// other data in the same namespace.
-    public static let allNames: Set<String> = [
+    public static let allNames: Set<String> = Set<String>([
         idleThresholdMinutes.name,
         rawCaptureRetentionHours.name,
         contentRetentionDays.name,
@@ -172,7 +172,7 @@ public enum AppSettings {
         aiSummariesEnabled.name,
         onboardingCompletedVersion.name,
         pauseHotkeyVerifiedID.name
-    ]
+    ]).union(browserURLSettingNames)
 }
 
 /// Persists user settings (non-secret configuration only).
