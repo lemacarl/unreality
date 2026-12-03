@@ -210,13 +210,16 @@ struct AppleEventBrowserURLProviderTests {
     }
 
     @Test("after a timeout the process is sent nothing until the next reset")
-    func unresponsive() {
+    func unresponsive() async {
         let (provider, client) = provider {
             safariAnswers($0)
             $0.answers[safariName] = .failure(AppleEventError(status: AppleEventStatus.timeout))
         }
         #expect(provider.activeTabURL(of: safari, focusedWindowTitle: title) == .unreadable(.failed))
         let sent = client.sent.count
+        #expect(provider.activeTabURL(of: safari, focusedWindowTitle: title) == .unreadable(.failed))
+        #expect(client.sent.count == sent)
+        _ = await provider.requestAutomationPermission(for: safari) // does not clear the mark (#142)
         #expect(provider.activeTabURL(of: safari, focusedWindowTitle: title) == .unreadable(.failed))
         #expect(client.sent.count == sent)
         provider.resetCachedState()

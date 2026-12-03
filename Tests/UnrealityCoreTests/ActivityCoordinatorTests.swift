@@ -229,6 +229,17 @@ struct ActivityCoordinatorLifecycleTests {
         #expect(harness.source.startCount == 2, "no restart without a change")
     }
 
+    @Test("a fresh snapshot restarts the source only while running (#142)")
+    func freshSnapshot() {
+        let harness = Harness(trust: .trusted)
+        harness.coordinator.start { _ in }
+        harness.coordinator.takeFreshSnapshot()
+        #expect(harness.source.startCount == 2)
+        harness.coordinator.stop()
+        harness.coordinator.takeFreshSnapshot()
+        #expect(harness.source.startCount == 2)
+    }
+
     @Test("trust granted while paused does not start the source")
     func refreshWhilePaused() {
         let harness = Harness(trust: .notTrusted, paused: true)

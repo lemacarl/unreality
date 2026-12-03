@@ -12,9 +12,9 @@ import UnrealityCore
 ///   (`AEDeterminePermissionToAutomateTarget` with `askUserIfNeeded: false`)
 ///   and returns `.automationNotDetermined` or `.automationDenied` instead.
 ///   A granted state is cached for the process until ``resetCachedState()``
-///   (every app activation) or an event reports a permission error. Only
-///   ``requestAutomationPermission(for:)``, for an explicit user action,
-///   shows the system prompt.
+///   (every app activation), a permission request, or an event that reports
+///   a permission error. Only ``requestAutomationPermission(for:)``, for an
+///   explicit user action, shows the system prompt.
 /// - One read is a short sequence of events, all addressed to the window
 ///   found first, by its unique ID, so a window that comes to the front
 ///   mid-sequence is never read: `id of window 1`; for the Chrome family
@@ -100,7 +100,9 @@ public final class AppleEventBrowserURLProvider: BrowserURLProvider {
 
     public func requestAutomationPermission(for app: FrontmostApp) async -> BrowserAutomationPermission {
         guard Self.dictionary(for: app) != nil else { return .notApplicable }
-        resetCachedState()
+        // Forget the grant only: a browser marked unresponsive stays
+        // unaddressed until the next app switch.
+        grantedProcessID = nil
         return Self.permission(for: await client.requestPermission(processID: app.processID))
     }
 

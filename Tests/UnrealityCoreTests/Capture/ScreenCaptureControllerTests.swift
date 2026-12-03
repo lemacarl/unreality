@@ -238,12 +238,16 @@ extension ScreenCaptureControllerTests {
         await tick(controller)
         controller.receive(sample(Self.chrome, url: .unreadable(.automationNotDetermined)))
         await tick(controller)
-        #expect(log.entries == ["uncheckedSite", "uncheckedSite", "uncheckedSite", "uncheckedSite"])
+        controller.receive(sample(Self.safari, url: .unreadable(.automationDenied)))
+        await tick(controller)
+        #expect(log.entries == [
+            "uncheckedSite", "uncheckedSite", "uncheckedSite", "browserAutomationOff", "browserAutomationOff"
+        ])
         #expect(capturer.captures.isEmpty)
 
         controller.receive(sample(Self.safari, title: "Example", url: .url("https://example.com/page?q=1")))
         await tick(controller)
-        #expect(log.entries.last == "captured 150")
+        #expect(log.entries.last == "captured 180") // the sixth 30 s tick
         #expect(log.apps == ["com.apple.Safari"])
     }
 

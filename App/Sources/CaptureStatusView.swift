@@ -34,6 +34,7 @@ struct CaptureStatusView: View {
             Button("Allow Accessibility…") { capture.requestAccessibility() }
                 .accessibilityHint("Shows the macOS Accessibility prompt")
         }
+        BrowserAutomationStatus(capture: capture)
         if capture.runtime.retentionFailing {
             caption("Old full-size screenshots could not be deleted; new ones are not kept until that works.")
         }
@@ -50,12 +51,51 @@ struct CaptureStatusView: View {
     }
 }
 
+/// Running browsers without Automation (#142): a button per undecided
+/// browser that shows the macOS prompt when pressed, and a link to System
+/// Settings for denied ones. Shows nothing when every running browser is
+/// granted or none is running.
+private struct BrowserAutomationStatus: View {
+    let capture: CaptureServices
+
+    var body: some View {
+        let model = capture.browserAutomation
+        let browsers = model.browsersNeedingAccess
+        if !browsers.isEmpty {
+            caption("Without Automation, sites in these browsers are not checked, so they are not captured.")
+            if model.requestingBundleID != nil {
+                caption("Answer the macOS prompt to continue.")
+            }
+            ForEach(browsers) { browser in
+                if browser.permission == .notDetermined {
+                    Button("Allow \(browser.name)…") { capture.requestAutomation(for: browser) }
+                        .disabled(model.requestingBundleID != nil)
+                        .accessibilityHint("Shows the macOS Automation prompt for \(browser.name)")
+                } else {
+                    caption("\(browser.name) is denied in System Settings.")
+                }
+            }
+            if browsers.contains(where: { $0.permission == .denied }) {
+                Button("Open Automation Settings…") { capture.openAutomationSettings() }
+                    .accessibilityHint("Opens Privacy & Security, Automation, in System Settings")
+            }
+        }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+}
+
 extension ScreenCaptureSkipReason {
     /// Short popover text; names no app, window or site.
     var displayText: String {
         switch self {
         case .noTrackedActivity: "nothing tracked in front (paused, excluded or no app)"
         case .uncheckedSite: "a browser site that could not be checked"
+        case .browserAutomationOff: "a browser site that could not be checked (Automation is off for that browser)"
         case .permissionNotGranted: "Screen Recording is not allowed"
         case .busy: "the previous screenshot was still running"
         case .superseded: "the activity changed while it was taken"
