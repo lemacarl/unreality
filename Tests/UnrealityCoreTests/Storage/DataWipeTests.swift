@@ -20,7 +20,7 @@ struct DataWipeTests {
     }
 
     /// Stores activity, a session, a capture with a full-size file and a
-    /// presence check, each carrying `marker`.
+    /// presence check and a day summary, each carrying `marker`.
     private func fill(_ manager: DatabaseManager, marker: String) throws {
         let activity = manager.activityRepository()
         let session = try activity.startSession(at: start)
@@ -35,6 +35,10 @@ struct DataWipeTests {
         ))
         try manager.captureRepository().insert(capture)
         try manager.presenceRepository().insert(PresenceSample(sampledAt: start, isPresent: true))
+        let day = DateInterval(start: start, duration: 86_400)
+        try manager.dailySummaryRepository().save(DailySummaryRecord(day: day, state: .summarized(DailySummary(
+            day: day, text: "day \(marker)", model: "fake-model", inputTokens: 1, outputTokens: 1
+        ))))
     }
 
     /// `compacts: false` skips VACUUM: zeroing alone must leave nothing.
@@ -55,10 +59,11 @@ struct DataWipeTests {
         let result = try manager.deleteAllData(folder: RawCaptureFolder(directory: raw), compacts: compacts)
 
         #expect(result.filesDeleted == 1)
-        #expect(result.rowsDeleted == 6) // session, event, raw capture, capture, presence, later table
+        #expect(result.rowsDeleted == 7) // session, event, raw capture, capture, presence, day summary, later table
         let tables = try manager.dataTableNames()
         let expected: Set = [
-            "events", "sessions", "captures", "raw_captures", "presence_samples", "hourly_summaries", "later_summaries"
+            "events", "sessions", "captures", "raw_captures", "presence_samples", "hourly_summaries",
+            "daily_summaries", "later_summaries"
         ]
         #expect(expected.isSubset(of: Set(tables)))
         #expect(!tables.contains("grdb_migrations"))

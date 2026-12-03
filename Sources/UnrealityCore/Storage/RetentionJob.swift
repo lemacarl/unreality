@@ -15,7 +15,8 @@ public enum RetentionStep: String, Sendable, CaseIterable {
     case sessions
     /// Presence samples older than the content window (#33).
     case presence
-    /// Hourly summaries of hours that started before the content window (#151).
+    /// Hourly and day summaries of hours or days that started before the
+    /// content window (#151, #179).
     case summaries
     /// Truncating the write-ahead log after the deletes.
     case wipe
@@ -30,6 +31,7 @@ public struct RetentionReport: Sendable {
     public var eventsDeleted = 0
     public var sessionsDeleted = 0
     public var presenceSamplesDeleted = 0
+    /// Hourly and day summary rows together.
     public var summariesDeleted = 0
     /// Steps that threw, with their error. The other steps still ran. A
     /// step that threw counts 0 here even if some of its deletes committed.
@@ -44,7 +46,8 @@ public struct RetentionReport: Sendable {
 /// raw-capture window (``AppSettings/rawCaptureRetentionHours``, default 24
 /// hours), and thumbnails with their OCR text, activity events and closed
 /// sessions (#130, by their end; an open session never), presence samples
-/// (#33) and hourly summaries (#151, by the hour's start) after the content
+/// (#33) and hourly and day summaries (#151, #179, by the hour's or day's
+/// start) after the content
 /// window (``AppSettings/contentRetentionDays``, default 30 days). Both
 /// windows are read at the start of every run, so a changed setting applies
 /// on the next run; a stored value outside the setting's

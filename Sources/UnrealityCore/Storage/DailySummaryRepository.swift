@@ -49,7 +49,9 @@ public struct DailySummaryRecord: Sendable, Equatable, CustomStringConvertible, 
 /// keyed by its start. Calls are synchronous and thread-safe; call them off
 /// the main actor. Retention and delete-all go through
 /// ``HourlySummaryRepository/deleteRecords(hourStartedBefore:)``, which
-/// deletes day rows too.
+/// deletes day rows too, so a day with no row may have been rolled up
+/// already: callers must not roll up a day that started before the content
+/// window again.
 ///
 /// Never log what this returns, nor the errors its reads throw: summary
 /// text describes what the user did.

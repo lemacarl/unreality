@@ -99,6 +99,23 @@ struct DailySummaryRepositoryTests {
         #expect(try days.records(in: Self.everything).map(\.day) == [Self.day(-1), Self.day(0)])
     }
 
+    @Test("deleting by start counts hourly and day rows together; a day starting at the cutoff stays")
+    func deleteByStart() throws {
+        let database = try DatabaseManager.inMemory()
+        let days = database.dailySummaryRepository()
+        let hours = database.hourlySummaryRepository()
+        for index in [-2, -1, 0] { try days.save(Self.summary(index)) }
+        for offset in [-2, -1, 0, 1] {
+            let hour = DateInterval(start: Self.start.addingTimeInterval(TimeInterval(offset) * 3_600), duration: 3_600)
+            try hours.save(HourlySummaryRecord(hour: hour, state: .noActivity))
+        }
+        #expect(try hours.deleteRecords(hourStartedBefore: Self.start) == 4, "two hours and two days")
+        #expect(try days.records(in: Self.everything).map(\.day) == [Self.day(0)])
+        #expect(try hours.records(in: Self.everything).count == 2)
+        #expect(try hours.deleteRecords(hourStartedBefore: .distantFuture) == 3)
+        #expect(try days.records(in: Self.everything).isEmpty)
+    }
+
     @Test("delete-all empties the day summaries")
     func deleteAll() throws {
         let database = try DatabaseManager.inMemory()
