@@ -30,7 +30,7 @@ Unreality never shows a permission prompt by itself. The status popover says whi
 - **Screen Recording** (screenshots and on-device OCR)
 - **Camera** (on-device presence detection, not used yet; frames are never stored)
 - **Accessibility** (frontmost window titles; browser URLs are read only for browsers whose titles may be read)
-- **Automation** (Apple Events), once per browser, to read the active tab's URL in Safari and Chrome-family browsers (#19; never prompted silently, see [docs/PRIVACY.md](docs/PRIVACY.md#browser-urls-19)). The app has no button for this yet (#142): until it is granted, a browser's site cannot be checked, so that browser is not captured
+- **Automation** (Apple Events), once per browser, to read the active tab's URL in Safari and Chrome-family browsers (#19; never prompted silently, see [docs/PRIVACY.md](docs/PRIVACY.md#browser-urls-19)). While a supported browser is running without it, the status popover lists it with an "Allow <browser>…" button that shows the macOS prompt (#142), or, if it was denied, a button that opens System Settings > Privacy & Security > Automation. Until it is granted, a browser's site cannot be checked, so that browser is not captured
 
 The Claude API key you supply is stored in the Keychain. That needs no permission grant, but macOS may ask to allow access if the app's signing identity changes (for example between ad-hoc builds).
 
