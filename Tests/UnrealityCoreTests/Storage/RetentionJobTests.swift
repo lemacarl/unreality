@@ -218,3 +218,50 @@ private final class JobBox: @unchecked Sendable {
         set { lock.withLock { stored = newValue } }
     }
 }
+
+@Suite("Retention job stop for delete-all (#43)")
+struct RetentionJobStopTests {
+    @Test("stopAndWait waits for a run under way and cancels later runs")
+    func stopAndWaitWaitsForRun() {
+        let time = FakeTime(start: Date(timeIntervalSince1970: 1_800_000_000))
+        let presence = RecordingPresenceRepository()
+        let inRun = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        presence.onDelete {
+            inRun.signal()
+            _ = release.wait(timeout: .now() + 30)
+        }
+        let job = RetentionJob(
+            captures: RecordingCaptureRepository(), presence: presence, settings: InMemorySettingsStore(),
+            clock: time, scheduler: time
+        )
+        let stopped = Flag()
+        let done = DispatchSemaphore(value: 0)
+        // Dedicated threads, not global queues (CI lesson from #131).
+        Thread { _ = job.runNow() }.start()
+        #expect(inRun.wait(timeout: .now() + 30) == .success)
+        Thread {
+            job.stopAndWait()
+            stopped.set()
+            done.signal()
+        }.start()
+        #expect(done.wait(timeout: .now() + 0.3) == .timedOut, "still waiting for the run")
+        #expect(!stopped.isSet)
+        presence.onDelete {}
+        release.signal()
+        #expect(done.wait(timeout: .now() + 30) == .success)
+        job.start()
+        job.stopAndWait()
+        #expect(time.pendingCount == 0)
+        time.advance(by: RetentionJob.interval * 2)
+        #expect(presence.cutoffsSeen.count == 1, "only the held run")
+    }
+}
+
+/// A thread-safe flag.
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
+}

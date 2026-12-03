@@ -171,6 +171,18 @@ public final class CaptureRuntime {
         resetDetector()
     }
 
+    /// Delete-all (#43): ``stop()``, then waits until the recorder's writes
+    /// under way are stored or deleted again and a retention run under way
+    /// has finished. The activity writer is the caller's to wait for (the
+    /// open span is handed to it by the coordinator's stop boundary).
+    public func stopAndWaitForWrites() async {
+        stop()
+        await recorder.waitForPending()
+        if let job = retention {
+            await Task.detached(priority: .userInitiated) { job.stopAndWait() }.value
+        }
+    }
+
     /// Runs retention now, off the main actor (after waking from sleep).
     public func runRetentionNow() {
         guard isRunning, let job = retention else { return }

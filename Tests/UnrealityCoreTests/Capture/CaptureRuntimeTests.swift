@@ -210,4 +210,22 @@ struct CaptureRuntimeTests {
         }
         #expect(inserted, "the coordinator's stop boundary completed the open span")
     }
+
+    @Test("stopping for delete-all leaves no write under way; start works again (#43)")
+    func stopForDeletion() async throws {
+        await runtime.start()
+        time.advance(by: .seconds(30))
+        await controller.waitForCapture() // the frame is with the recorder now
+        await runtime.stopAndWaitForWrites()
+        #expect(!runtime.isRunning && !controller.isActive && !recorder.isActive)
+        let all = DateInterval(start: .distantPast, end: .distantFuture)
+        let afterStop = try repository.captures(in: all).count
+        await recorder.waitForPending()
+        #expect(try repository.captures(in: all).count == afterStop, "nothing landed after the wait")
+        await runtime.start()
+        #expect(runtime.isRunning)
+        source.setTitle("Documents")
+        await tick()
+        #expect(try repository.captures(in: all).count == afterStop + 1)
+    }
 }
