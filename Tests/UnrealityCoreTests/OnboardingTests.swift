@@ -45,6 +45,7 @@ struct OnboardingContentTests {
         #expect(text.contains("\(AppSettings.contentRetentionDays.defaultValue) days by default"))
         #expect(text.contains("for \(AppSettings.rawCaptureRetentionHours.defaultValue) hours by default"))
         #expect(text.contains("for \(AppSettings.idleThresholdMinutes.defaultValue) minutes"))
+        #expect(text.contains("every \(RetentionJob.interval.components.seconds / 60) minutes"))
     }
 
     @Test("the current version lies in the setting's range")

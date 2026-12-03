@@ -92,8 +92,10 @@ public enum OnboardingContent {
             "No screenshot while an excluded app or site is in front, the screen is locked, you are idle, "
                 + "or in Low Power Mode or on low battery. One that shows nothing new is not kept.",
             "Windows of excluded apps are left out of every image. Other tabs and windows of an allowed browser, "
-                + "and notifications from excluded apps, can still appear in screenshots and screen text.",
-            "Safari private windows are captured like any other window. Chrome's incognito windows are not.",
+                + "and notifications, open and save panels and share sheets from excluded apps, can still appear "
+                + "in screenshots and screen text.",
+            "Safari private windows are captured like any other window. A Chrome incognito window is not "
+                + "captured while it is in front, but can appear when it is visible behind another window.",
             "Text on screen is read on this Mac. Card numbers, one-time codes and password-like values are "
                 + "removed where recognised, then the text is stored.",
             "A small thumbnail and the text are kept for 30 days by default. The full-size screenshot is kept "
