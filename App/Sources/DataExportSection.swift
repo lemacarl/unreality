@@ -8,6 +8,8 @@ import UnrealityCore
 struct DataExportSection: View {
     /// `nil` when the database could not be opened.
     let model: DataExportModel?
+    /// Delete-all is running (#43): exporting meanwhile is unavailable.
+    var isDeleting = false
 
     var body: some View {
         Section {
@@ -15,7 +17,7 @@ struct DataExportSection: View {
                 Button("Export as JSON…") { choose(.json) }
                 Button("Export as CSV…") { choose(.csv) }
             }
-            .disabled(model == nil || model?.state == .exporting)
+            .disabled(model == nil || model?.state == .exporting || isDeleting)
             .onChange(of: status) { _, new in
                 if let new { AccessibilityNotification.Announcement(new).post() }
             }

@@ -41,6 +41,10 @@ extension DatabaseManager {
     ///   carriage return or line feed gets a leading `'`, so a spreadsheet does not run a
     ///   window title as a formula.
     ///
+    /// A destination in the database's own folder (or inside it) is refused
+    /// with `CocoaError(.fileWriteNoPermission)`, so an export can never
+    /// replace the database or land among raw captures.
+    ///
     /// On a thrown error nothing it created is left behind (after a crash, a
     /// partial JSON file can stay in the temporary folder until the system
     /// cleans it; a partial CSV folder stays). The read is held for the
@@ -51,10 +55,20 @@ extension DatabaseManager {
     @discardableResult
     public func exportData(as format: DataExportFormat, to destination: URL, exportedAt: Date) throws
         -> DataExportResult {
+        if let directory, Self.isInside(destination, directory) { throw CocoaError(.fileWriteNoPermission) }
         switch format {
         case .json: try exportJSON(to: destination, exportedAt: exportedAt)
         case .csv: try exportCSV(to: destination)
         }
+    }
+
+    /// Whether `url` is `folder` or inside it, symbolic links resolved (the
+    /// last component may not exist yet, so its parent is resolved).
+    static func isInside(_ url: URL, _ folder: URL) -> Bool {
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        let path = parent.appending(path: url.lastPathComponent).pathComponents
+        let base = folder.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        return path.starts(with: base)
     }
 
     private func exportJSON(to destination: URL, exportedAt: Date) throws -> DataExportResult {

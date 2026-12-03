@@ -190,8 +190,8 @@ private struct PrivacySettingsTab: View {
                 )
                     .foregroundStyle(.secondary)
             }
-            DataExportSection(model: dataExport)
-            DeleteAllDataSection(model: dataDeletion)
+            DataExportSection(model: dataExport, isDeleting: dataDeletion?.state == .deleting)
+            DeleteAllDataSection(model: dataDeletion, isExporting: dataExport?.state == .exporting)
         }
         .formStyle(.grouped)
     }

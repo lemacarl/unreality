@@ -6,12 +6,15 @@ import UnrealityCore
 struct DeleteAllDataSection: View {
     /// `nil` when the database could not be opened.
     let model: DeleteAllDataModel?
+    /// An export is running (#162): it holds a read of everything, so the
+    /// delete waits until it finishes; delete-all is unavailable meanwhile.
+    var isExporting = false
     @State private var isConfirming = false
 
     var body: some View {
         Section {
             Button("Delete All Data…", role: .destructive) { isConfirming = true }
-                .disabled(model == nil || model?.state == .deleting)
+                .disabled(model == nil || model?.state == .deleting || isExporting)
                 .onChange(of: status) { _, new in
                     if let new { AccessibilityNotification.Announcement(new).post() }
                 }
