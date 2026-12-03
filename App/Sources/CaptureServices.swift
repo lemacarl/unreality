@@ -1,0 +1,160 @@
+import AppKit
+import os
+import UnrealityCore
+import UnrealityPlatform
+
+/// The real capture stack (#108): activity tracking, screen capture, OCR,
+/// storage and retention on the app's one database, run by `CaptureRuntime`.
+///
+/// Built once by `AppModel` and kept for the app's lifetime. Logs step names
+/// only, never titles, URLs, text or images.
+@MainActor
+final class CaptureServices {
+    let runtime: CaptureRuntime
+    /// Publishes Accessibility trust; re-checked on every capture tick by the
+    /// runtime and here when the app becomes active or the Mac wakes.
+    let coordinator: ActivityCoordinator
+    /// Publishes the Screen Recording permission.
+    let controller: ScreenCaptureController
+    /// Built once and kept: a fresh instance starts unlocked and misses
+    /// earlier lock notifications. The presence gate must share this one
+    /// instance when it is wired (#119).
+    let lockSource: AnyScreenLockSource
+    private let capturer: ScreenCaptureKitCapturer
+    private let trust: SystemAccessibilityTrust
+    /// Kept so `stop()` can wait for the last activity writes before quitting.
+    private let writer: RepositoryRecordWriter
+    private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "capture")
+    private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
+    /// Keeps App Nap from deferring the capture and idle timers, from `start()`
+    /// to `stop()` (also while paused). As a side effect it turns off sudden
+    /// and automatic termination, so `applicationWillTerminate` runs at logout.
+    private var activity: (any NSObjectProtocol)?
+
+    init(
+        database: DatabaseManager, captureState: CaptureStateStore, filter: PrivacyFilter,
+        settings: any SettingsStore
+    ) throws {
+        let captures = try database.captureRepository()
+        let clock = SystemClock()
+        let main = DispatchScheduler(queue: .main)
+        let capturer = ScreenCaptureKitCapturer(clock: clock)
+        let trust = SystemAccessibilityTrust()
+        let lockSource = AnyScreenLockSource.system()
+        let gate = CaptureGate(
+            power: IOKitPowerSource(), lock: lockSource, idle: CGEventSourceIdleSource(), settings: settings
+        )
+        let controller = ScreenCaptureController(
+            capturer: capturer, captureState: captureState, filter: filter, gate: gate, scheduler: main
+        )
+        let recorder = CaptureRecorder(
+            captureState: captureState, filter: filter, recognizer: FrameTextRecognizer(service: VisionOCRService()),
+            encoder: ImageIOCaptureEncoder(), repository: captures
+        )
+        let coordinator = ActivityCoordinator(
+            source: WorkspaceActivitySource(browserURLProvider: AppleEventBrowserURLProvider()),
+            captureState: captureState, trust: trust, filter: filter, clock: clock
+        )
+        let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "capture")
+        let writer = RepositoryRecordWriter(repository: database.activityRepository()) { _ in
+            logger.error("Writing activity failed")
+        }
+        runtime = CaptureRuntime(
+            coordinator: coordinator, pipeline: ActivityPipeline(filter: filter, writer: writer),
+            idleMonitor: IdleMonitor(
+                source: CGEventSourceIdleSource(), clock: clock, scheduler: main, settings: settings
+            ),
+            controller: controller, recorder: recorder, captureState: captureState, filter: filter,
+            settings: settings, repairOpenSessions: { _ = try database.repairOpenSessions() }, captures: captures,
+            makeRetention: { onReport in
+                Self.retentionJob(database: database, captures: captures, settings: settings, onReport: onReport)
+            }
+        )
+        self.writer = writer
+        self.coordinator = coordinator
+        self.controller = controller
+        self.lockSource = lockSource
+        self.capturer = capturer
+        self.trust = trust
+    }
+
+    /// Starts capture (launch steps first) and the wake and activation hooks.
+    func start() {
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification) { services in
+            services.runtime.runRetentionNow()
+            services.refreshPermissions()
+        }
+        observe(NotificationCenter.default, NSApplication.didBecomeActiveNotification) { services in
+            services.refreshPermissions()
+        }
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep, reason: "Periodic screenshots and activity tracking"
+        )
+        Task {
+            await runtime.start()
+            for step in runtime.launchFailures {
+                logger.error("Capture launch step failed: \(step.rawValue, privacy: .public)")
+            }
+        }
+    }
+
+    /// Stops capture and waits until the open activity span is written, so
+    /// quitting right after does not lose it.
+    func stop() {
+        runtime.stop()
+        writer.waitUntilIdle()
+        for (center, observer) in observers { center.removeObserver(observer) }
+        observers = []
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
+    }
+
+    /// Re-reads both permissions without prompting.
+    func refreshPermissions() {
+        controller.refreshPermission()
+        coordinator.refreshAccessibilityTrust()
+    }
+
+    /// Shows the system Screen Recording prompt (only on the user's request).
+    func requestScreenRecording() {
+        _ = capturer.requestPermission()
+        controller.refreshPermission()
+    }
+
+    /// Shows the system Accessibility prompt (only on the user's request).
+    func requestAccessibility() {
+        _ = trust.requestAccess()
+        coordinator.refreshAccessibilityTrust()
+    }
+
+    /// Retention on a utility queue; failed steps are logged by name only.
+    nonisolated private static func retentionJob(
+        database: DatabaseManager, captures: any CaptureRepository, settings: any SettingsStore,
+        onReport: @escaping @Sendable (RetentionReport) -> Void
+    ) -> RetentionJob {
+        let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "capture")
+        return RetentionJob(
+            captures: captures, presence: database.presenceRepository(), settings: settings, clock: SystemClock(),
+            scheduler: DispatchScheduler(),
+            onReport: { report in
+                for failure in report.failures {
+                    logger.error("Retention step failed: \(failure.step.rawValue, privacy: .public)")
+                }
+                onReport(report)
+            }
+        )
+    }
+
+    private func observe(
+        _ center: NotificationCenter, _ name: Notification.Name,
+        _ action: @escaping @MainActor @Sendable (CaptureServices) -> Void
+    ) {
+        let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                action(self)
+            }
+        }
+        observers.append((center, observer))
+    }
+}

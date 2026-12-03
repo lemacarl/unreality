@@ -68,8 +68,8 @@ public enum IdleTransition: Sendable, Equatable {
 /// run while the user worked (a debugger stop, long App Nap deferral) or a
 /// forward clock step; those err towards idle. Activity reported between
 /// waking and the next poll moves the idle start to it (the aggregator
-/// never goes back in time), so capture wiring still needs sleep and wake
-/// boundaries.
+/// never goes back in time), so sleep and wake still need activity
+/// boundaries (#96).
 ///
 /// The monitor does not know about pause or exclusions. That is enforced
 /// downstream: `SpanAggregator` stores no idle time for paused, stopped or
