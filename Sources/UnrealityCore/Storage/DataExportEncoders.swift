@@ -113,7 +113,7 @@ struct ExportCSVEncoder {
     }
 
     /// Characters that make a spreadsheet read a cell as a formula.
-    private static let formulaStarts: Set<Character> = ["=", "+", "-", "@", "\t", "\r"]
+    private static let formulaStarts: Set<Character> = ["=", "+", "-", "@", "\t", "\r", "\n"]
 
     static func neutralised(_ text: String) -> String {
         guard let first = text.first, formulaStarts.contains(first) else { return text }

@@ -82,6 +82,8 @@ struct DataExportTests {
         #expect(events[1]["session_id"] as? Int == 1)
         let presence = try #require(tables["presence_samples"])
         #expect(presence.map { $0["is_present"] as? Bool } == [true, false], "individual checks, as booleans")
+        let text = try String(contentsOf: destination, encoding: .utf8)
+        #expect(text.contains("\"is_present\":true") && text.contains("\"is_present\":false"), "JSON booleans")
         let capture = try #require(tables["captures"]?.first)
         #expect(capture["thumbnail"] == nil, "BLOB columns are left out")
         #expect(capture["ocr_text"] as? String == "screen text")
@@ -192,10 +194,17 @@ struct DataExportValueTests {
         (ExportValue.null, ""), (.integer(-3), "-3"), (.boolean(true), "true"), (.text("plain"), "plain"),
         (.text("a,b"), "\"a,b\""), (.text("say \"hi\""), "\"say \"\"hi\"\"\""), (.text("a\r\nb"), "\"a\r\nb\""),
         (.text("-1"), "'-1"), (.text("+x"), "'+x"), (.text("@x"), "'@x"), (.text("\tx"), "'\tx"),
-        (.text("=1,2"), "\"'=1,2\"")
+        (.text("=1,2"), "\"'=1,2\""), (.text("\rx"), "\"'\rx\""), (.text("\nx"), "\"'\nx\""),
+        (.real(1.5), "1.5")
     ])
     func field(value: ExportValue, expected: String) {
         #expect(ExportCSVEncoder.field(value) == expected)
+    }
+
+    @Test("unsafe table names are not used as file names")
+    func fileNames() {
+        #expect(isSafeFileName("events"))
+        for name in ["", ".hidden", "../x", "a/b", "nul\0"] { #expect(!isSafeFileName(name)) }
     }
 
     @Test("stored dates become ISO 8601 UTC; other text is kept")

@@ -33,17 +33,21 @@ extension DatabaseManager {
     ///
     /// - `.json`: one file. An existing file at `destination` is replaced
     ///   (the save panel asked first), atomically: the export is written to
-    ///   a new file beside it (mode 0600), then renamed over it.
+    ///   a new file (mode 0600) in a private temporary folder on the same
+    ///   volume (`itemReplacementDirectory`), then renamed over it.
     /// - `.csv`: a new folder at `destination` (mode 0700; an existing item
     ///   there is an error, never replaced) with `<table>.csv` per table
     ///   (mode 0600). A text value starting with `=`, `+`, `-`, `@`, tab or
     ///   carriage return gets a leading `'`, so a spreadsheet does not run a
     ///   window title as a formula.
     ///
-    /// On failure nothing it created is left behind. The read is held for
-    /// the whole export, so a retention truncation during it may report
-    /// ``StorageError/wipePending`` (retried by the next run). Blocks: call
-    /// it off the main actor. Logs nothing.
+    /// On a thrown error nothing it created is left behind (after a crash, a
+    /// partial JSON file can stay in the temporary folder until the system
+    /// cleans it; a partial CSV folder stays). The read is held for the
+    /// whole export, so a retention or delete-all truncation of the
+    /// write-ahead log waits until it ends. Tables whose names are unsafe
+    /// as file names are skipped. Blocks: call it off the main actor. Logs
+    /// nothing.
     @discardableResult
     public func exportData(as format: DataExportFormat, to destination: URL, exportedAt: Date) throws
         -> DataExportResult {
@@ -54,8 +58,14 @@ extension DatabaseManager {
     }
 
     private func exportJSON(to destination: URL, exportedAt: Date) throws -> DataExportResult {
-        let folder = destination.deletingLastPathComponent()
-        let temporary = folder.appending(path: ".\(destination.lastPathComponent).\(UUID().uuidString).partial")
+        // Written in a private folder on the destination's volume (not
+        // synced, not visible, cleaned up by the system after a crash), then
+        // renamed into place, so no partial export sits beside the destination.
+        let staging = try FileManager.default.url(
+            for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true
+        )
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let temporary = staging.appending(path: "export.json")
         do {
             let result = try writer.read { database in
                 let file = try ExportFile(creating: temporary)
@@ -104,7 +114,9 @@ extension DatabaseManager {
 
     /// The tables to export, with the columns written, in name order.
     static func exportTables(_ database: Database) throws -> [ExportTable] {
-        try dataTables(database).map { name in
+        // A table name becomes a CSV file name: skip any that could leave the
+        // folder or be hidden (the schema has none; a tampered database could).
+        try dataTables(database).filter(isSafeFileName).map { name in
             let columns = try database.columns(in: name)
                 .filter { ExportColumn.Kind($0.type) != .blob }
                 .map { ExportColumn(name: $0.name, kind: .init($0.type)) }
@@ -113,13 +125,18 @@ extension DatabaseManager {
     }
 }
 
+/// Whether a table name is safe as a file name inside the export folder.
+func isSafeFileName(_ name: String) -> Bool {
+    !name.isEmpty && !name.hasPrefix(".") && !name.contains("/") && !name.contains("\0") && name.utf8.count <= 200
+}
+
 /// A table being exported and the columns written.
 struct ExportTable {
     let name: String
     let columns: [ExportColumn]
 
-    /// Rows in primary-key order (`rowid`, or the first column for a table
-    /// without one).
+    /// Rows ordered by the first exported column (the primary key in every
+    /// table of the schema).
     func rows(_ database: Database) throws -> RowCursor {
         let list = columns.map(\.name.quotedDatabaseIdentifier).joined(separator: ", ")
         let order = columns.first?.name.quotedDatabaseIdentifier ?? "1"
@@ -149,12 +166,15 @@ struct ExportColumn {
 
     /// The value to write: ISO 8601 UTC text for a stored date, a boolean
     /// for a column declared `BOOLEAN`. A BLOB in a column not declared
-    /// `BLOB` is written as NULL.
+    /// `BLOB`, and an infinite REAL, are written as NULL.
     func value(_ value: DatabaseValue) -> ExportValue {
         switch value.storage {
         case .null, .blob: .null
-        case let .int64(number): kind == .boolean ? .boolean(number != 0) : .integer(number)
-        case let .double(number): .real(number)
+        case let .int64(number):
+            if kind == .boolean { .boolean(number != 0) } else { .integer(number) }
+        case let .double(number):
+            // JSON has no infinity (SQLite can store one; NaN is stored as NULL).
+            if number.isFinite { .real(number) } else { .null }
         case let .string(text):
             if kind == .date { .text(Self.isoDate(text)) } else { .text(text) }
         }
