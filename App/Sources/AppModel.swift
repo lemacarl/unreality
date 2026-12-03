@@ -90,13 +90,18 @@ final class AppModel {
         if case let .success(manager) = database {
             // Capture also stops the hourly summary run (#151); presence (#33) joins when it is wired.
             let participants: [any DataDeletionParticipant] = capture.map { [$0] } ?? []
-            dataDeletion = DeleteAllDataModel(
+            let deletion = DeleteAllDataModel(
                 participants: participants, erase: { _ = try manager.deleteAllData() },
                 onFinished: { _ = timeline.reload() }
             )
-            dataExport = DataExportModel { format, url in
+            let export = DataExportModel { format, url in
                 try manager.exportData(as: format, to: url, exportedAt: Date())
             }
+            // Never both at once (#162): checked when each actually starts.
+            deletion.isBlocked = { [weak export] in export?.state == .exporting }
+            export.isBlocked = { [weak deletion] in deletion?.state == .deleting }
+            dataDeletion = deletion
+            dataExport = export
         } else {
             dataDeletion = nil
             dataExport = nil

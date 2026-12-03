@@ -40,7 +40,7 @@ struct DeleteAllDataSection: View {
             Text(
                 "Deletes all activity, screenshots (thumbnails, text and full-size images) and camera checks "
                     + "stored on this Mac. Your settings and exclusions are kept. "
-                    + "Copies in Time Machine backups or APFS snapshots are not affected."
+                    + "Copies in Time Machine backups or APFS snapshots, and files you exported, are not affected."
             )
                 .foregroundStyle(.secondary)
         }
@@ -49,7 +49,7 @@ struct DeleteAllDataSection: View {
     static let confirmation = "Capture stops while everything Unreality recorded is deleted: "
         + "activity, window titles and website addresses, screenshots and their text, and camera checks. "
         + "This cannot be undone. Your settings and exclusions are kept. "
-        + "Copies in Time Machine backups and APFS snapshots are not deleted. "
+        + "Copies in Time Machine backups and APFS snapshots, and files you exported, are not deleted. "
         + "Capture starts again afterwards if it was on."
 
     private var status: String? {

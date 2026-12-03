@@ -44,18 +44,28 @@ struct DataExportSection: View {
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
         panel.prompt = "Export"
-        let name = "Unreality Export \(Date.now.formatted(.iso8601.year().month().day()))"
+        let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        let name = "Unreality Export \(day)"
         switch format {
         case .json:
             panel.allowedContentTypes = [.json]
             panel.nameFieldStringValue = name + ".json"
         case .csv:
-            panel.message = "A new folder with this name is created, holding one CSV file per table."
+            panel.message = "A new folder with this name is created, holding one CSV file per table. "
+                + "An existing file or folder is never replaced."
             panel.nameFieldStringValue = name
         }
-        panel.begin { response in
+        let finish = { (response: NSApplication.ModalResponse) in
             guard response == .OK, let url = panel.url else { return }
+            // The model re-checks that no delete started meanwhile.
             Task { @MainActor in await model.export(format, to: url) }
+        }
+        // A sheet keeps the Settings window (and Delete All Data) blocked
+        // while the panel is open.
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: finish)
+        } else {
+            panel.begin(completionHandler: finish)
         }
     }
 
@@ -69,9 +79,14 @@ struct DataExportSection: View {
         case .exporting:
             return "Exporting…"
         case let .exported(result):
-            return "Exported \(result.rows) \(result.rows == 1 ? "row" : "rows") from \(result.tables) tables."
+            return "Exported \(result.rows) \(result.rows == 1 ? "row" : "rows") from \(result.tables) \(result.tables == 1 ? "table" : "tables")."
         case .destinationExists:
             return "Something with that name already exists. Export again and choose a new name."
+        case .refusedDestination:
+            return "Choose a place outside Unreality's own data folder."
+        case .blocked:
+            return "Nothing was exported because Delete All Data was running. "
+                + "Try again when it has finished."
         case .failed:
             return "Exporting failed. Nothing was written. Try again or choose another place."
         }

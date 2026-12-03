@@ -54,6 +54,16 @@ struct DeleteAllDataModelTests {
         )
     }
 
+    @Test("while blocked (an export running, #162) a request does nothing")
+    func blocked() async {
+        let model = makeModel()
+        model.isBlocked = { true }
+        await model.deleteAll()
+        #expect(model.state == .idle)
+        #expect(log.calls.isEmpty)
+        #expect(probe.calls == 0)
+    }
+
     @Test("stops every participant, erases, then resumes them in reverse order and reports success")
     func order() async {
         let model = makeModel()

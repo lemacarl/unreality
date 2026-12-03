@@ -28,6 +28,11 @@ private final class ExportProbe: @unchecked Sendable {
 }
 
 @MainActor
+private final class Flag {
+    var value = true
+}
+
+@MainActor
 @Suite("Data export model (#162)")
 struct DataExportModelTests {
     private let probe = ExportProbe()
@@ -56,19 +61,37 @@ struct DataExportModelTests {
         probe.fail(with: POSIXError(.EACCES))
         await model.export(.json, to: destination)
         #expect(model.state == .failed)
+        probe.fail(with: CocoaError(.fileWriteNoPermission))
+        await model.export(.json, to: destination)
+        #expect(model.state == .refusedDestination)
         probe.fail(with: nil)
         await model.export(.json, to: destination)
         #expect(model.state == .exported(DataExportResult(tables: 2, rows: 5)), "a later export works")
     }
 
+    @Test("while blocked (delete-all running) nothing is exported")
+    func blocked() async {
+        let model = model()
+        let deleting = Flag()
+        model.isBlocked = { deleting.value }
+        await model.export(.json, to: destination)
+        #expect(model.state == .blocked)
+        #expect(probe.calls.isEmpty)
+        deleting.value = false
+        await model.export(.json, to: destination)
+        #expect(probe.calls == [.json])
+    }
+
     @Test("a request while exporting is ignored")
-    func ignoresWhileExporting() async {
+    func ignoresWhileExporting() async throws {
         let model = model()
         probe.hold()
         let first = Task { await model.export(.json, to: destination) }
-        while probe.calls.isEmpty { await Task.yield() }
+        for _ in 0..<100_000 where probe.calls.isEmpty { await Task.yield() }
+        try #require(!probe.calls.isEmpty, "the export never started")
         #expect(model.state == .exporting)
         await model.export(.csv, to: destination)
+        #expect(model.state == .exporting)
         probe.release()
         await first.value
         #expect(probe.calls == [.json])

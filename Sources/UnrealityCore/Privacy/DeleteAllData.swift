@@ -36,6 +36,11 @@ public enum DeleteAllDataState: Sendable, Equatable {
 public final class DeleteAllDataModel {
     public private(set) var state: DeleteAllDataState = .idle
 
+    /// Returns true while something else must finish first (an export,
+    /// #162, which reads a snapshot the delete would leave behind). A
+    /// request then does nothing. Set by the app.
+    @ObservationIgnored public var isBlocked: @MainActor () -> Bool = { false }
+
     @ObservationIgnored private let participants: [any DataDeletionParticipant]
     @ObservationIgnored private let erase: @Sendable () throws -> Void
     @ObservationIgnored private let onFinished: @MainActor () -> Void
@@ -53,9 +58,10 @@ public final class DeleteAllDataModel {
         self.onFinished = onFinished
     }
 
-    /// Deletes everything. Does nothing while a delete is under way.
+    /// Deletes everything. Does nothing while a delete is under way or
+    /// ``isBlocked`` returns true.
     public func deleteAll() async {
-        guard state != .deleting else { return }
+        guard state != .deleting, !isBlocked() else { return }
         state = .deleting
         for participant in participants { await participant.stopForDeletion() }
         let erase = erase
