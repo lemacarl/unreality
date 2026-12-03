@@ -83,8 +83,8 @@ public struct PrivacyRules: Sendable, Equatable {
     public var urlRedaction: URLRedaction
 
     /// - Parameters:
-    ///   - blocklist: defaults to ``Blocklist/defaults``; add user entries
-    ///     with `Blocklist.defaults.union(userEntries)`.
+    ///   - blocklist: defaults to ``Blocklist/defaults``; the user's list is
+    ///     ``UserBlocklist/effectiveBlocklist``, applied by `BlocklistSettingsModel`.
     ///   - urlRedaction: defaults to ``URLRedaction/keepPath``.
     public init(blocklist: Blocklist = .defaults, urlRedaction: URLRedaction = .keepPath) {
         self.blocklist = blocklist
