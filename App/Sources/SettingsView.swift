@@ -182,8 +182,7 @@ private struct PrivacySettingsTab: View {
                 Text("Retention")
             } footer: {
                 Text(
-                    "Screenshots and camera checks are deleted when these periods end. "
-                        + "Activity is not deleted automatically yet."
+                    "Screenshots, screen text, activity and camera checks are deleted when these periods end."
                 )
                     .foregroundStyle(.secondary)
             }
