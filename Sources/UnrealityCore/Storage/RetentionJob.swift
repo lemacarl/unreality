@@ -10,6 +10,8 @@ public enum RetentionStep: String, Sendable, CaseIterable {
     case untrackedFiles
     /// Presence samples older than the content window (#33).
     case presence
+    /// Hourly summaries of hours that started before the content window (#151).
+    case summaries
     /// Truncating the write-ahead log after the deletes.
     case wipe
 }
@@ -21,6 +23,7 @@ public struct RetentionReport: Sendable {
     public var capturesDeleted = 0
     public var untrackedFilesDeleted = 0
     public var presenceSamplesDeleted = 0
+    public var summariesDeleted = 0
     /// Steps that threw, with their error. The other steps still ran. A
     /// step that threw counts 0 here even if some of its deletes committed.
     public var failures: [(step: RetentionStep, error: any Error)] = []
@@ -32,8 +35,8 @@ public struct RetentionReport: Sendable {
 
 /// Deletes expired captures (#27): full-size screenshot files after the
 /// raw-capture window (``AppSettings/rawCaptureRetentionHours``, default 24
-/// hours), and thumbnails with their OCR text and presence samples (#33)
-/// after the content window (``AppSettings/contentRetentionDays``, default
+/// hours), and thumbnails with their OCR text, presence samples (#33) and
+/// hourly summaries (#151, by the hour's start) after the content window (``AppSettings/contentRetentionDays``, default
 /// 30 days). Both windows are read at the start of every run, so a changed
 /// setting applies on the next run; a stored value outside the setting's
 /// range is clamped, so the raw window is never over 24 hours. Every run
@@ -52,6 +55,7 @@ public final class RetentionJob: @unchecked Sendable {
 
     private let captures: any CaptureRepository
     private let presence: (any PresenceRepository)?
+    private let summaries: (any HourlySummaryRepository)?
     private let settings: any SettingsStore
     private let clock: any WallClock
     private let scheduler: any Scheduler
@@ -65,6 +69,8 @@ public final class RetentionJob: @unchecked Sendable {
         captures: any CaptureRepository,
         // Required so wiring decides: without it presence is never purged.
         presence: (any PresenceRepository)?,
+        // Required too: without it summaries are never purged (#151).
+        summaries: (any HourlySummaryRepository)?,
         settings: any SettingsStore,
         clock: any WallClock,
         scheduler: any Scheduler,
@@ -74,6 +80,7 @@ public final class RetentionJob: @unchecked Sendable {
     ) {
         self.captures = captures
         self.presence = presence
+        self.summaries = summaries
         self.settings = settings
         self.clock = clock
         self.scheduler = scheduler
@@ -141,6 +148,11 @@ public final class RetentionJob: @unchecked Sendable {
             if let presence {
                 report.presenceSamplesDeleted = attempt(.presence) {
                     try presence.deleteSamples(sampledBefore: contentCutoff)
+                } ?? 0
+            }
+            if let summaries {
+                report.summariesDeleted = attempt(.summaries) {
+                    try summaries.deleteRecords(hourStartedBefore: contentCutoff)
                 } ?? 0
             }
             _ = attempt(.wipe) { try captures.finishPendingWipe() }

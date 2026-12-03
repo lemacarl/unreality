@@ -12,6 +12,7 @@ enum Migrations {
         migrator.registerMigration("v1_events_sessions", migrate: createEventsAndSessions)
         migrator.registerMigration("v2_captures", migrate: createCaptures)
         migrator.registerMigration("v3_presence", migrate: createPresence)
+        migrator.registerMigration("v4_summaries", migrate: createSummaries)
         return migrator
     }
 
@@ -71,6 +72,24 @@ enum Migrations {
             table.autoIncrementedPrimaryKey("id")
             table.column("sampled_at", .datetime).notNull().indexed()
             table.column("is_present", .boolean).notNull()
+        }
+    }
+
+    /// Hourly summaries and "no summary" markers (#151): one row per hour,
+    /// keyed by its start. Text, model and token counts only for a summary;
+    /// a reason for "no summary"; a deferral count for a pending hour.
+    private static func createSummaries(_ database: Database) throws {
+        try database.create(table: "hourly_summaries") { table in
+            table.primaryKey("hour_start", .datetime)
+            table.column("hour_end", .datetime).notNull()
+            table.column("status", .text).notNull()
+            table.column("text", .text)
+            table.column("model", .text)
+            table.column("input_tokens", .integer)
+            table.column("output_tokens", .integer)
+            table.column("gap_reason", .text)
+            table.column("attempts", .integer).notNull().defaults(to: 0)
+            table.check(sql: "hour_end > hour_start")
         }
     }
 }

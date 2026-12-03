@@ -15,6 +15,17 @@ extension DatabaseManager {
         }
     }
 
+    /// Inserts an `hourly_summaries` row with any status and gap reason,
+    /// as a newer build or a damaged database could hold.
+    func insertSummaryRow(hour: DateInterval, status: String, gapReason: String? = nil) throws {
+        try writer.write { database in
+            try database.execute(
+                sql: "INSERT INTO hourly_summaries (hour_start, hour_end, status, gap_reason) VALUES (?, ?, ?, ?)",
+                arguments: [hour.start, hour.end, status, gapReason]
+            )
+        }
+    }
+
     /// Runs `body` inside a read transaction that has already taken its
     /// snapshot. Called on a second `DatabaseManager`, it acts as another
     /// connection (another process) holding a read, which blocks the WAL

@@ -62,7 +62,9 @@ struct RetentionJobTests {
     private func makeJob(
         _ repository: any CaptureRepository, time: FakeTime, settings: InMemorySettingsStore = InMemorySettingsStore()
     ) -> RetentionJob {
-        RetentionJob(captures: repository, presence: nil, settings: settings, clock: time, scheduler: time)
+        RetentionJob(
+            captures: repository, presence: nil, summaries: nil, settings: settings, clock: time, scheduler: time
+        )
     }
 
     @Test("presence samples older than the content window are deleted before the final wipe (#33)")
@@ -74,7 +76,8 @@ struct RetentionJobTests {
         let settings = InMemorySettingsStore()
         settings.setValue(7, for: AppSettings.contentRetentionDays)
         let job = RetentionJob(
-            captures: repository, presence: presence, settings: settings, clock: time, scheduler: time
+            captures: repository, presence: presence, summaries: nil, settings: settings, clock: time,
+            scheduler: time
         )
         let report = job.runNow()
         #expect(repository.calls == ["raw", "captures", "untracked", "presence", "wipe"])
@@ -132,7 +135,8 @@ struct RetentionJobTests {
         let repository = RecordingCaptureRepository()
         let reports = Reports()
         let box = JobBox()
-        let job = RetentionJob(captures: repository, presence: nil, settings: InMemorySettingsStore(), clock: time,
+        let job = RetentionJob(captures: repository, presence: nil, summaries: nil,
+                               settings: InMemorySettingsStore(), clock: time,
                                scheduler: time,
                                onReport: { report in
                                    reports.append(report)
@@ -178,7 +182,8 @@ struct RetentionJobTests {
         let youngFile = try #require(try repository.rawCaptureURL(of: young))
         let time = FakeTime(start: start)
         let reports = Reports()
-        let job = RetentionJob(captures: repository, presence: nil, settings: InMemorySettingsStore(), clock: time,
+        let job = RetentionJob(captures: repository, presence: nil, summaries: nil,
+                               settings: InMemorySettingsStore(), clock: time,
                                scheduler: time,
                                onReport: { reports.append($0) })
 
@@ -232,8 +237,8 @@ struct RetentionJobStopTests {
             _ = release.wait(timeout: .now() + 30)
         }
         let job = RetentionJob(
-            captures: RecordingCaptureRepository(), presence: presence, settings: InMemorySettingsStore(),
-            clock: time, scheduler: time
+            captures: RecordingCaptureRepository(), presence: presence, summaries: nil,
+            settings: InMemorySettingsStore(), clock: time, scheduler: time
         )
         let stopped = Flag()
         let done = DispatchSemaphore(value: 0)
