@@ -13,7 +13,8 @@ public enum HourlySummaryRunStatus: Sendable, Equatable {
     case missingAPIKey
     /// The API account needs attention (key rejected, billing, permission,
     /// model not found, spend limit). Nothing is sent until
-    /// ``HourlySummaryRunner/resume()`` (key saved or summaries switched on).
+    /// ``HourlySummaryRunner/resume()`` (key saved) or ``HourlySummaryRunner/start()``
+    /// (summaries switched on).
     case paused(AIClientError)
     /// The hour was deferred (counted); it is tried again in the next run.
     case retrying(AIClientError)
@@ -45,7 +46,9 @@ public enum HourlySummaryRunStatus: Sendable, Equatable {
 /// - The privacy rules are read just before each call; ``rulesChanged()``
 ///   cancels a call in flight and the hour is rebuilt with the new rules.
 ///   So the bound per hour is 3 counted attempts, each up to 3 requests
-///   (rebuilds) of up to 3 HTTP requests (client retries).
+///   (rebuilds; the cap counts cancellations, not requests sent) of up to
+///   3 HTTP requests (client retries), unless the user stops, switches off
+///   or resumes, which end a call without counting it.
 /// - The time zone is read at the start of every run; hours are local hours.
 ///
 /// Runs never overlap, and after ``stop()`` none starts until ``start()``.

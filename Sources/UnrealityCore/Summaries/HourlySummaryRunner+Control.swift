@@ -2,12 +2,15 @@ import Foundation
 
 extension HourlySummaryRunner {
     /// Runs now (catching up on hours missed while the app was not running),
-    /// then ``delayAfterHour`` after the end of every local hour. Calling it
-    /// again while started does nothing.
+    /// then ``delayAfterHour`` after the end of every local hour, and clears
+    /// an account-error pause. Calling it again while started does nothing.
     public func start() {
         lock.withLock {
             guard work == nil else { return }
             stopped = false
+            // Switching summaries on (or delete-all ending) also lifts a pause.
+            pausedError = nil
+            pauseGeneration += 1
             schedule(after: .zero)
         }
     }
