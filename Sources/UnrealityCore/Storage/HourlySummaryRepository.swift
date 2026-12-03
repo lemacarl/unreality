@@ -70,7 +70,9 @@ public struct HourlySummaryRecord: Sendable, Equatable, CustomStringConvertible,
 /// hour keyed by its start. Calls are synchronous and thread-safe; call them
 /// off the main actor.
 ///
-/// Never log what this returns: summary text describes what the user did.
+/// Never log what this returns, nor the errors its reads throw (a decoding
+/// error from a damaged row can quote the row): summary text describes what
+/// the user did.
 public protocol HourlySummaryRepository: Sendable {
     /// Stores `record`, replacing any record of the hour with the same start.
     /// A `.summarized` record's summary must be of the record's hour; an

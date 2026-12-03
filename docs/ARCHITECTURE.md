@@ -168,6 +168,16 @@ The summarizer does not store or schedule anything and keeps no state. It sends 
 
 Tests: `HourlySummaryInputTests`, `HourlySummaryPromptTests` (exact prompt fixture), `HourlySummarizerTests`, with `SummaryFixtures` storing data through the privacy rules into an in-memory database.
 
+### Hourly run (#151)
+`HourlySummaryRunner` (`Summaries/HourlySummaryRunner.swift`) takes the `AIClient`, the activity, capture and summary repositories, the `SettingsStore`, a `WallClock`, and three closures: `timeZone` (read at the start of every run), `rules` (the live rules of the app's single `PrivacyFilter`, read just before each call) and `flushActivity(date)` (stores activity open at the hour boundary, `ActivityPipeline.flush(through:)`, and returns once it is written). `runOnce()`:
+
+1. Reads `aiSummariesEnabled`; off: reports `.off`, clears any pause and returns without reading or sending anything. Paused: reports `.paused(error)` and returns.
+2. Lists the completed local hours that started in the last 24 hours (`lookback`; never an hour retention has already deleted, since the content window is at least a day), calls `flushActivity` with the current hour's start and reads the stored records.
+3. For each hour that no final record overlaps (records are matched by overlap, not only by start, so a change to a zone with a :30 or :45 offset does not resend final hours; a pending hour takes the largest attempt count among overlapping records), newest first, one at a time (re-reading the setting before each): builds a `HourlySummarizer` for the run's time zone and stores the outcome: `.summarized` (text, model, tokens), `.noActivity`, `.noSummary(reason)`. `.deferred`: `disabled` → `.off`, `missingAPIKey` / `secretStore` → `.missingAPIKey` (ends the run, not counted); account errors (`invalidAPIKey`, `billing`, `permissionDenied`, `notFound`, `spendLimitReached`) pause the runner until `resume()` or a run with summaries off (`.paused`, not counted); anything else may have reached the API and counts: the hour is stored `pending(attempts:)`, or `noSummary(.gaveUp)` at `maxAttempts` (3), and the run ends (`.retrying`, or `.idle` once given up), so a failure that hits every hour costs one request per run. A `.cancelled` call counts unless the run itself was cancelled. Each hour is tried at most once per run, so a deferred hour is retried no sooner than the next run.
+4. Reports `.idle`, or `.storageFailed` when a repository call threw.
+
+`HourlySummaryRunStatus` carries error cases only, never text. Scheduling, the no-overlap guard and cancelling a call when the rules change come next (#151); tests: `HourlySummaryRunnerTests` (FakeAIClient, FakeTime as the clock, in-memory database).
+
 ## Repository layout
 | Path | Contents |
 |---|---|
