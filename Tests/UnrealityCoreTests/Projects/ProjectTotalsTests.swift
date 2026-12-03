@@ -6,9 +6,9 @@ import UnrealityCore
 @Suite("Project totals")
 struct ProjectTotalsTests {
     private static func event(
-        _ bundleID: String?, title: String? = nil, kind: ActivityEventKind? = nil, from: Double, to: Double
+        _ bundleID: String?, title: String? = nil, kind: ActivityEventKind? = nil, from: Double, to end: Double
     ) -> ActivityEvent {
-        ProjectRuleTests.event(bundleID, title: title, kind: kind, from: from * 60, to: to * 60)
+        ProjectRuleTests.event(bundleID, title: title, kind: kind, from: from * 60, to: end * 60)
     }
 
     private static let rules = ProjectRuleSet([

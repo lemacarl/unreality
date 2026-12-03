@@ -9,11 +9,11 @@ struct ProjectRuleTests {
 
     static func event(
         _ bundleID: String?, title: String? = nil, url: String? = nil, kind: ActivityEventKind? = nil,
-        from: Double = 0, to: Double = 60
+        from: Double = 0, to end: Double = 60
     ) -> ActivityEvent {
         ActivityEvent(
             kind: kind ?? (url == nil ? .app : .web), appBundleID: bundleID, windowTitle: title, url: url,
-            startedAt: start.addingTimeInterval(from), endedAt: start.addingTimeInterval(to), source: "test"
+            startedAt: start.addingTimeInterval(from), endedAt: start.addingTimeInterval(end), source: "test"
         )
     }
 
