@@ -11,71 +11,116 @@ import Foundation
 public struct DailySummaryInput: Sendable, Equatable, CustomStringConvertible, CustomReflectable {
     /// One hour's stored summary text.
     public struct Hour: Sendable, Equatable, CustomStringConvertible, CustomReflectable {
-        public let hour: DateInterval
+        public let interval: DateInterval
         public let text: String
 
-        public init(hour: DateInterval, text: String) {
-            self.hour = hour
+        public init(interval: DateInterval, text: String) {
+            self.interval = interval
             self.text = text
         }
 
-        public var description: String { "DailySummaryInput.Hour(\(hour.start), \(text.count) characters)" }
-        public var customMirror: Mirror { Mirror(self, children: ["hour": hour], displayStyle: .struct) }
+        public var description: String { "DailySummaryInput.Hour(\(interval.start), \(text.count) characters)" }
+        public var customMirror: Mirror { Mirror(self, children: ["interval": interval], displayStyle: .struct) }
     }
 
     /// The local day, midnight to midnight (23 or 25 hours on a daylight
-    /// saving change).
+    /// saving change), from ``day(containing:timeZone:)``.
     public let day: DateInterval
+    /// The zone the day was taken in; clock times are shown in it.
+    public let timeZone: TimeZone
     /// The summarised hours, oldest first.
     public let hours: [Hour]
-    /// Hours of the day the hourly run finished without a summary.
+    /// Hours the hourly run found nothing to send for.
+    public let noActivityHours: Int
+    /// Hours the hourly run finished without a summary (refused,
+    /// incomplete, rejected, gave up, unreadable, empty text), including
+    /// pending hours it will no longer try (older than its lookback).
     public let hoursWithoutSummary: Int
-    /// Hours of the day still pending in the hourly run. The day is not
-    /// rolled up while any is: its summary would miss them.
-    public let pendingHours: Int
+    /// Hours of the day the hourly run may still summarise: a pending row
+    /// or no final record yet, within its lookback. The day is not rolled
+    /// up while any is, nor before the hourly run after the day's end.
+    public let waitingHours: Int
+    /// Whether the day has ended, the hourly run after it is due, and no
+    /// hour is waiting.
+    public let isReady: Bool
 
-    /// Builds the input from the hourly records of `day`. Records of hours
-    /// that do not start in `day` are ignored.
-    public init(day: DateInterval, records: [HourlySummaryRecord]) {
+    /// Builds the input from hourly `records` at `now`.
+    ///
+    /// Pass the records of `day` and of the hour before it
+    /// (``recordRange(for:)``), so records stored under another time
+    /// zone's hours (offsets of :30 or :45) are matched by overlap, as the
+    /// hourly run matches them. Only records starting in `day` are listed.
+    public init(day: DateInterval, timeZone: TimeZone, records: [HourlySummaryRecord], now: Date) {
         self.day = day
-        let inDay = records
-            .filter { $0.hour.start >= day.start && $0.hour.start < day.end }
-            .sorted { $0.hour.start < $1.hour.start }
+        self.timeZone = timeZone
+        let finals = records.filter(\.isFinal)
+        let earliest = now.addingTimeInterval(-HourlySummaryRunner.lookback)
         var hours: [Hour] = []
+        var noActivity = 0
         var without = 0
-        var pending = 0
-        for record in inDay {
+        let inDay = records.filter { day.start <= $0.hour.start && $0.hour.start < day.end }
+        for record in inDay.sorted(by: { $0.hour.start < $1.hour.start }) {
             switch record.state {
             case let .summarized(summary):
                 let text = summary.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if text.isEmpty { without += 1 } else { hours.append(Hour(hour: record.hour, text: text)) }
-            case .pending: pending += 1
-            case .noActivity, .noSummary, .unreadable: without += 1
+                if text.isEmpty { without += 1 } else { hours.append(Hour(interval: record.hour, text: text)) }
+            case .noActivity: noActivity += 1
+            case .noSummary, .unreadable: without += 1
+            case .pending:
+                // Superseded by a final record of another zone's hour, or
+                // waiting (counted below), or never tried again.
+                let superseded = finals.contains { HourlySummaryRunner.overlaps($0.hour, record.hour) }
+                if !superseded && record.hour.start < earliest { without += 1 }
             }
         }
         self.hours = hours
+        noActivityHours = noActivity
         hoursWithoutSummary = without
-        pendingHours = pending
+        let waiting = Self.localHours(of: day, in: timeZone).filter { hour in
+            hour.start >= earliest && !finals.contains { HourlySummaryRunner.overlaps($0.hour, hour) }
+        }
+        waitingHours = waiting.count
+        let due = day.end.addingTimeInterval(TimeInterval(HourlySummaryRunner.delayAfterHour.components.seconds))
+        isReady = waiting.isEmpty && now >= due
     }
-
-    /// Whether every stored hour of the day is final.
-    public var isReady: Bool { pendingHours == 0 }
 
     /// Whether there is no hourly summary to roll up.
     public var isEmpty: Bool { hours.isEmpty }
 
+    /// The interval of records to read for `day`: the day and the hour
+    /// before it.
+    public static func recordRange(for day: DateInterval) -> DateInterval {
+        DateInterval(start: day.start.addingTimeInterval(-3_600), end: day.end)
+    }
+
     /// The local day containing `date` in `timeZone`, from midnight to the
-    /// next midnight (so 23 or 25 hours on a daylight saving change).
+    /// next midnight (so 23 or 25 hours on a daylight saving change, and
+    /// correct where the change happens at midnight).
     public static func day(containing date: Date, timeZone: TimeZone) -> DateInterval {
+        localCalendar(timeZone).dateInterval(of: .day, for: date) ?? DateInterval(start: date, duration: 0)
+    }
+
+    /// The local clock hours of `day`, oldest first.
+    static func localHours(of day: DateInterval, in timeZone: TimeZone) -> [DateInterval] {
+        let calendar = localCalendar(timeZone)
+        var hours: [DateInterval] = []
+        var cursor = day.start
+        while cursor < day.end, let hour = calendar.dateInterval(of: .hour, for: cursor), hour.end > cursor {
+            hours.append(hour)
+            cursor = hour.end
+        }
+        return hours
+    }
+
+    private static func localCalendar(_ timeZone: TimeZone) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let start = calendar.startOfDay(for: date)
-        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
-        return DateInterval(start: start, end: end)
+        return calendar
     }
 
     public var description: String {
-        "DailySummaryInput(\(day.start), \(hours.count) hours, \(hoursWithoutSummary) without, \(pendingHours) pending)"
+        "DailySummaryInput(\(day.start), \(hours.count) hours, \(noActivityHours) no activity, "
+            + "\(hoursWithoutSummary) without, \(waitingHours) waiting, ready: \(isReady))"
     }
     public var customMirror: Mirror { Mirror(self, children: ["day": day], displayStyle: .struct) }
 }

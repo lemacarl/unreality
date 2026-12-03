@@ -7,6 +7,11 @@ struct DailySummaryFixtures {
     /// 2026-12-02 00:00 UTC.
     static let dayStart = Date(timeIntervalSince1970: 1_796_169_600)
     static let day = DateInterval(start: dayStart, duration: 86_400)
+    static let utc = TimeZone(identifier: "UTC") ?? .gmt
+    /// Two days after the day: every hour is past the hourly run's lookback.
+    static let later = day.end.addingTimeInterval(2 * 86_400)
+    /// Just after the hourly run following the day's end.
+    static let justAfter = day.end.addingTimeInterval(60)
 
     static func hour(_ index: Int) -> DateInterval {
         DateInterval(start: dayStart.addingTimeInterval(Double(index) * 3_600), duration: 3_600)
@@ -33,6 +38,16 @@ struct DailySummaryFixtures {
         summarized(15, "Reviewed a pull request in Safari."),
         summarized(24, "Work on the next day.")
     ]
+
+    /// The input of the fixture day in UTC.
+    static func input(_ records: [HourlySummaryRecord] = typicalDay, now: Date = later) -> DailySummaryInput {
+        DailySummaryInput(day: day, timeZone: utc, records: records, now: now)
+    }
+
+    /// Final "no activity" records for every hour of the day but `except`.
+    static func allHoursFinal(except: Set<Int> = []) -> [HourlySummaryRecord] {
+        (0..<24).filter { !except.contains($0) }.map { record($0, .noActivity) }
+    }
 
     let database: DatabaseManager
     let summaries: any HourlySummaryRepository
