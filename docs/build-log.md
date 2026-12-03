@@ -183,3 +183,18 @@
 **Waiting on the owner:** nothing new.
 
 **Follow-ups filed:** #151 (store summaries and run them hourly: split spans at hour boundaries, cancel on rule changes, live rules, attempt caps, pause on account errors, time zone at run time).
+
+## 2026-12-03 — Browser Automation from the app (#142)
+**Merged:** #160 (squash, after independent code, functional and privacy/security reviews, two rounds). The status popover lists running Safari and Chrome-family browsers whose Automation permission is undecided or denied, read without prompting (`BrowserAutomationModel`, `RunningAppsSource`/`WorkspaceRunningApps`). "Allow <browser>…" alone shows the macOS prompt, and only for an undecided browser. A denied browser gets a link to System Settings instead. After a grant, the activity source takes a fresh snapshot, so a browser already in front is read at once. A skip caused by Automation is reported as `browserAutomationOff`.
+
+**What review caught:**
+- Two CI breaks, both before any test ran: a 121-character line, and an internal memberwise init used from tests.
+- Browsers the user excluded were still offered the prompt (privacy).
+- The prompt went to the process ID from the last refresh, which may since have been reused (privacy).
+- A request also cleared the hung-browser timeout mark.
+- After a grant, the browser in front stayed skipped until its next title change (code and functional).
+- A test expectation shifted by the extra fail-closed tick.
+
+**Waiting on the owner:** manual checks in #167 (signed build, real browsers; linked from #105).
+
+**Follow-ups filed:** none. Deferred minor items are on the PR: a suspending-fake test for the one-prompt guard, `.unknown` states not shown, buttons shown while Accessibility is off, main-thread permission checks per browser, and the Settings URL on each macOS version (in #167). Two test files are near the 400-line limit and should be split before they grow.
