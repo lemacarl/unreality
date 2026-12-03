@@ -33,7 +33,7 @@ import Foundation
 /// - `flush(date)` writes the part of the open span (activity or idle)
 ///   before `date` and keeps it open from `date`, in the same session, so
 ///   a long span is stored up to an hour boundary before the hour is
-///   summarised (#151). It ends nothing and changes no state; with no span
+///   summarised (#151). It ends nothing and changes no other state; with no span
 ///   open, or one opened at or after `date`, it emits nothing.
 /// - Zero-length spans are never emitted. An input timestamped earlier than
 ///   the previous one is treated as happening at the previous one, so
