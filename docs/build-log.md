@@ -174,3 +174,12 @@
 **Waiting on the owner:** manual checks in #147 (capture with the app's own grants, gating, retention, quit; linked from #105). Browsers are not captured until Automation can be granted from the app (#142).
 
 **Follow-ups filed:** #142 (Automation button), #147 (manual checks, absorbs #99), #154 (popover status and recovery), #155 (test gaps), #156 (OCR redaction gaps), #157 (capture correctness); carry-forward on #43 (wait for pending writes before delete-all).
+
+## 2026-12-03 — Hourly summary generation (#35)
+**Merged:** #152 (`HourlySummaryInput`, `HourlySummaryPrompt`, `HourlySummarizer` in the core): each hour's stored events and OCR text are put through the current privacy rules and OCR redaction again, sent as one bounded request (fixed system prompt, data in a tagged block, `effort: low`, 4,000 tokens), and the reply or error is mapped to a summary, a final "no summary" or a deferral. Tested against `FakeAIClient` with an exact prompt fixture; nothing calls the real API. Not wired into the app.
+
+**What review caught:** screenshots that no stored span covered (a site blocklisted while its span was open, or a span still open at the hour's end) skipped the site re-check; now a kept span of the same frontmost app must vouch for each screenshot, and for browsers a kept web span with a URL (privacy). PRIVACY.md overstated the re-check: only the frontmost app is known per screenshot, so background windows of apps excluded later can still be sent (privacy). A 400 was final for the hour although it can come from app-controlled parameters; now deferred (code). Lint, a fixture that needed a raw-capture folder, and merge conflicts with #42/#108 docs.
+
+**Waiting on the owner:** nothing new.
+
+**Follow-ups filed:** #151 (store summaries and run them hourly: split spans at hour boundaries, cancel on rule changes, live rules, attempt caps, pause on account errors, time zone at run time).
