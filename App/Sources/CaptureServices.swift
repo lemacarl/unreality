@@ -109,8 +109,14 @@ final class CaptureServices {
         self.capturer = capturer
         self.trust = trust
         self.summaries = summaries
-        maintenance = CaptureMaintenance(
-            makeJob: { Self.retentionJob(database: database, captures: captures, settings: settings) { _ in } },
+        maintenance = Self.maintenance(database: database, captures: captures, settings: settings)
+    }
+
+    private static func maintenance(
+        database: DatabaseManager, captures: any CaptureRepository, settings: any SettingsStore
+    ) -> CaptureMaintenance {
+        CaptureMaintenance(
+            makeJob: { retentionJob(database: database, captures: captures, settings: settings) { _ in } },
             removeUntrackedFiles: { _ = try? captures.removeUntrackedRawFiles() }
         )
     }
