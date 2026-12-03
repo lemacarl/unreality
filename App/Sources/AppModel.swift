@@ -102,13 +102,16 @@ final class AppModel {
         let controls = (try? database.get()).map { Self.dataControls($0, capture: capture, timeline: timeline) }
         dataDeletion = controls?.deletion
         dataExport = controls?.export
-        // The label follows the keyboard layout at launch (#59).
-        let hotkeyController = PauseHotkeyController(
-            store: captureState, registrar: hotkeys, hotkey: pauseHotkey.labelled(by: keyLabels)
-        )
-        pauseShortcut = PauseHotkeyCheck(
-            controller: hotkeyController, settings: settings, scheduler: DispatchScheduler(queue: .main)
-        )
+        pauseShortcut = Self.pauseShortcut(pauseHotkey, keyLabels, hotkeys, captureState, settings)
+    }
+
+    /// The pause shortcut, labelled from the keyboard layout at launch (#59).
+    private static func pauseShortcut(
+        _ hotkey: Hotkey, _ labels: any KeyLabelProvider, _ hotkeys: any HotkeyRegistrar,
+        _ state: CaptureStateStore, _ settings: SettingsModel
+    ) -> PauseHotkeyCheck {
+        let controller = PauseHotkeyController(store: state, registrar: hotkeys, hotkey: hotkey.labelled(by: labels))
+        return PauseHotkeyCheck(controller: controller, settings: settings, scheduler: DispatchScheduler(queue: .main))
     }
 
     /// Delete-all (#43) and export (#162) on the app's database, never
