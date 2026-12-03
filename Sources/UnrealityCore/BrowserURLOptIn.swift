@@ -2,8 +2,10 @@ import Observation
 
 extension AppSettings {
     /// Whether Unreality may read the active tab's URL (and so keep window
-    /// titles) in `browser` (#72). Off by default for every browser: nothing
-    /// is asked of a browser until the user turns it on in Settings.
+    /// titles) in `browser` (#72). Off by default for every browser: no
+    /// Apple Event or Automation prompt goes to a browser until the user
+    /// turns it on in Settings (its window title is still read through
+    /// Accessibility, then dropped).
     public static func browserURLsEnabled(_ browser: KnownBrowser) -> SettingKey<Bool> {
         SettingKey(namespace + "browserURLs_" + browser.id, default: false)
     }
@@ -82,18 +84,34 @@ public final class BrowserURLOptInModel {
     /// Safari reports no private-window state to scripting; Chrome-family
     /// browsers report incognito windows, which are never read.
     public static func privateWindowLimit(for browser: KnownBrowser) -> String? {
-        guard browser.scripting == .safari else { return nil }
-        return "Safari does not tell other apps whether a window is private, so addresses and titles in "
-            + "Safari's private windows are read and kept like any other (excluded sites are still dropped)."
+        if browser.scripting == .safari {
+            return "Safari does not tell other apps whether a window is private, so in Safari's private windows "
+                + "the page address, window title, screenshots and screen text are recorded like in any other "
+                + "window (excluded sites are still left out)."
+        }
+        guard unverifiedPrivateWindows.contains(browser.id) else { return nil }
+        return "\(browser.name) is expected to report its private windows, which are then not read, "
+            + "but this has not been checked yet."
     }
 
-    /// Turns URL reading for `browser` on or off. Turning on a browser with a
-    /// ``privateWindowLimit(for:)`` needs `acceptedLimit`; without it nothing
+    /// Whether turning `browser` on needs the user to accept
+    /// ``privateWindowLimit(for:)`` first: Safari only. The note for
+    /// unverified Chrome-family browsers is informational.
+    public static func requiresAcceptance(_ browser: KnownBrowser) -> Bool {
+        browser.scripting == .safari
+    }
+
+    /// Chrome-family browsers whose private-window reporting is not yet
+    /// verified (docs/PRIVACY.md, "Browser URLs"); remove one once checked.
+    static let unverifiedPrivateWindows: Set<String> = ["arc", "brave", "microsoftedge"]
+
+    /// Turns URL reading for `browser` on or off. Turning on a browser that
+    /// ``requiresAcceptance(_:)`` needs `acceptedLimit`; without it nothing
     /// changes and this returns false. Unsupported browsers stay off.
     @discardableResult
     public func setEnabled(_ enabled: Bool, for browser: KnownBrowser, acceptedLimit: Bool = false) -> Bool {
         guard browser.readsURLs else { return false }
-        if enabled, Self.privateWindowLimit(for: browser) != nil, !acceptedLimit { return false }
+        if enabled, Self.requiresAcceptance(browser), !acceptedLimit { return false }
         guard isEnabled(browser) != enabled else { return true }
         settings[AppSettings.browserURLsEnabled(browser)] = enabled
         changeHandlers.forEach { $0() }

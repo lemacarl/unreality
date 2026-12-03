@@ -104,8 +104,14 @@ struct BrowserURLOptInModelTests {
         let model = BrowserURLOptInModel(settings: settings)
         let safariBrowser = try browser("Safari")
         let chromeBrowser = try browser("Google Chrome")
-        #expect(BrowserURLOptInModel.privateWindowLimit(for: safariBrowser) != nil)
+        let safariLimit = try #require(BrowserURLOptInModel.privateWindowLimit(for: safariBrowser))
+        for word in ["private", "address", "title", "screenshots", "screen text"] {
+            #expect(safariLimit.contains(word), "\(word)")
+        }
         #expect(BrowserURLOptInModel.privateWindowLimit(for: chromeBrowser) == nil)
+        // Arc, Brave and Edge get an informational note (unverified), but no acceptance is required.
+        #expect(BrowserURLOptInModel.privateWindowLimit(for: try browser("Arc")) != nil)
+        #expect(model.setEnabled(true, for: try browser("Arc")))
         #expect(!model.setEnabled(true, for: safariBrowser))
         #expect(!model.isEnabled(safariBrowser))
         #expect(model.setEnabled(true, for: safariBrowser, acceptedLimit: true))

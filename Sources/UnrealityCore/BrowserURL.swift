@@ -28,9 +28,9 @@ public struct KnownBrowser: Sendable, Hashable {
     /// Lowercased bundle identifier prefixes, each ending in `.`.
     public let bundleIDPrefixes: [String]
 
-    /// Stable identifier for settings: the name's letters, lowercased
-    /// ("googlechrome"). Shipped names are never renamed.
-    public var id: String { name.lowercased().filter { $0.isLetter && $0.isASCII } }
+    /// Stable identifier for settings ("googlechrome"). Never change a
+    /// shipped one: the user's choice is stored under it.
+    public let id: String
 
     /// Whether the active tab's URL can be read at all.
     public var readsURLs: Bool { scripting != .unsupported }
@@ -38,8 +38,12 @@ public struct KnownBrowser: Sendable, Hashable {
     /// Known browsers whose URL can be read, each with its own opt-in (#72).
     public static var urlReadable: [KnownBrowser] { all.filter(\.readsURLs) }
 
-    public init(name: String, scripting: Scripting, bundleIDs: [String], bundleIDPrefixes: [String] = []) {
+    /// - Parameter id: defaults to the name's ASCII letters, lowercased.
+    public init(
+        name: String, scripting: Scripting, bundleIDs: [String], bundleIDPrefixes: [String] = [], id: String? = nil
+    ) {
         self.name = name
+        self.id = id ?? name.lowercased().filter { $0.isLetter && $0.isASCII }
         self.scripting = scripting
         self.bundleIDs = Set(bundleIDs.map { $0.lowercased() })
         self.bundleIDPrefixes = bundleIDPrefixes.map { $0.lowercased() }
@@ -59,19 +63,19 @@ public struct KnownBrowser: Sendable, Hashable {
     /// best guesses; an unreadable URL only costs the title, never leaks it.
     public static let all: [KnownBrowser] = [
         KnownBrowser(name: "Safari", scripting: .safari,
-                     bundleIDs: ["com.apple.Safari", "com.apple.SafariTechnologyPreview"]),
+                     bundleIDs: ["com.apple.Safari", "com.apple.SafariTechnologyPreview"], id: "safari"),
         KnownBrowser(name: "Google Chrome", scripting: .chromium, bundleIDs: [
             "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary"
-        ]),
-        KnownBrowser(name: "Chromium", scripting: .chromium, bundleIDs: ["org.chromium.Chromium"]),
-        KnownBrowser(name: "Arc", scripting: .chromium, bundleIDs: ["company.thebrowser.Browser"]),
+        ], id: "googlechrome"),
+        KnownBrowser(name: "Chromium", scripting: .chromium, bundleIDs: ["org.chromium.Chromium"], id: "chromium"),
+        KnownBrowser(name: "Arc", scripting: .chromium, bundleIDs: ["company.thebrowser.Browser"], id: "arc"),
         KnownBrowser(name: "Brave", scripting: .chromium, bundleIDs: [
             "com.brave.Browser", "com.brave.Browser.beta", "com.brave.Browser.nightly"
-        ]),
+        ], id: "brave"),
         KnownBrowser(name: "Microsoft Edge", scripting: .chromium, bundleIDs: [
             "com.microsoft.edgemac", "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev",
             "com.microsoft.edgemac.Canary"
-        ]),
+        ], id: "microsoftedge"),
         KnownBrowser(name: "Firefox", scripting: .unsupported, bundleIDs: [
             "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly"
         ]),
@@ -167,6 +171,8 @@ public enum BrowserAutomationPermission: String, Sendable, CaseIterable {
 /// - Only called for known browsers (``KnownBrowser``), after the
 ///   window-title policy allowed reading that app's title: excluded apps are
 ///   never asked, and paused capture asks nothing.
+/// - Browsers the user has not turned on (#72) read as
+///   `.unreadable(.notOptedIn)` when wrapped in `OptInBrowserURLProvider`.
 /// - Reading never prompts. Without Automation permission it returns
 ///   `.unreadable(.automationNotDetermined)` or `.unreadable(.automationDenied)`.
 /// - Private windows return `.unreadable(.privateWindow)` where the browser
