@@ -347,6 +347,15 @@ Secrets (the Claude API key) live only in the macOS Keychain (#14). `UnrealityCo
 - The view shows bundle IDs for now; app display names, window titles and URLs are not shown.
 - Tests: `TimelineModelTests` (day selection, clipping, gaps, open sessions, app usage, hiding apps excluded later, empty, loading and error states, stale loads, day changes, DST days in America/New_York and America/Santiago, a session ending at midnight, the repository reader on an in-memory database).
 
+## Project grouping (#37)
+`Sources/UnrealityCore/Projects`: pure logic that sorts stored activity into projects. Rules are not stored or shown in the app yet (storage is the next part of #37; the settings UI is later).
+
+- **`ProjectRule`** maps activity to a `ProjectID` with up to three conditions, all of which must match: `app` (a bundle ID pattern in the `Blocklist` syntax, matched against the frontmost app, the browser for web activity), `site` (a domain matching its subdomains, in the `Blocklist` canonical form, optionally with a path the page's path must equal or continue with `/`, compared without case) and `titleContains` (window title text, ignoring case and diacritics; editors show the file or folder in the title, so this is how a file path is matched). A rule with no condition, or with an invalid one, never matches, so a typo cannot pull in unrelated time.
+- **`ProjectRuleSet`** holds rules in order, parsed once; the first rule that matches an `ActivityEvent` gives its `ProjectBucket` (`.project(id)`), and none gives `.unassigned`. Idle events belong to no bucket (`nil`).
+- **`ProjectTotals.compute(events:rules:in:)`** sums app and web time per bucket within an interval, clipping events to it, longest first (ties: projects by id, then unassigned); idle time and empty buckets are left out.
+- Matching reads only what is already stored (bundle ID, the redacted URL, the window title); nothing new is captured or sent.
+- Tests: `ProjectRuleTests` (app patterns, sites and paths, titles, combined conditions, order, invalid rules, idle), `ProjectTotalsTests` (sums, clipping, ties).
+
 ## Data flow
 Platform sources emit samples (`ActivityCoordinator` gates them on pause state and Accessibility trust) → privacy filter drops excluded apps/sites (before capture or OCR where possible, always before storage; the coordinator sends an anonymous boundary in place of a dropped sample) → `ActivityPipeline` aggregates samples, boundaries and idle transitions into spans and sessions and builds `FilteredEvent`s through the live `PrivacyFilter` (in parallel, `ScreenCaptureController` takes screenshots only while a tracked, checked activity is frontmost, without excluded apps' windows, #23) → dedupe skips unchanged screens → events/OCR text/presence booleans written to SQLite → retention job deletes raw captures after the window → summariser sends text only to the Claude API.
 
