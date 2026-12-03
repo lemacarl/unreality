@@ -38,7 +38,7 @@ struct BlockingWorkTests {
     }
 
     @Test("rethrows the work's error")
-    func rethrows() async {
+    func passesErrorsOn() async {
         await #expect(throws: Failure.self) {
             try await BlockingWork.run { () throws -> Int in throw Failure() }
         }
