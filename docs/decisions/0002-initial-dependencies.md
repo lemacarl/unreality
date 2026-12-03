@@ -19,6 +19,8 @@ _Note (#10):_ XcodeGen and SwiftLint are pinned in CONTRIBUTING.md (Tool version
 
 _Note (#16):_ GRDB.swift is pinned at exactly 7.11.1 (health re-check in CONTRIBUTING.md, Tool versions) and is used only by `UnrealityCore` (not enforced outside it yet; the CI backstop in #11 could).
 
+_Note (#47):_ Sparkle is accepted for updates in [ADR 0003](0003-auto-update.md), to be added only after the notarised release build (#46).
+
 ## Consequences
 One runtime dependency (GRDB) enters the app; the two tools are build-time only.
 
