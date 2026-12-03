@@ -91,7 +91,11 @@ final class AppModel {
         let settingsWindow = SettingsWindowPresenter(activation: activation)
         let onboardingWindow = OnboardingWindowController(model: onboarding)
         self.onboardingWindow = onboardingWindow
-        activation.onSettingsWindowClose = { [weak settingsWindow, weak onboardingWindow] in
+        let pauseShortcut = Self.pauseShortcut(pauseHotkey, keyLabels, hotkeys, captureState, settings)
+        self.pauseShortcut = pauseShortcut
+        activation.onSettingsWindowClose = { [weak settingsWindow, weak onboardingWindow, weak pauseShortcut] in
+            // SwiftUI may keep the settings view alive, so its onDisappear alone cannot end a test (#59).
+            pauseShortcut?.cancelTest()
             settingsWindow?.windowDidClose()
             // The onboarding window may still be open, or waiting to restore the policy.
             onboardingWindow?.settingsWindowDidClose()
@@ -102,25 +106,16 @@ final class AppModel {
         let controls = (try? database.get()).map { Self.dataControls($0, capture: capture, timeline: timeline) }
         dataDeletion = controls?.deletion
         dataExport = controls?.export
-        pauseShortcut = Self.pauseShortcut(pauseHotkey, keyLabels, hotkeys, captureState, settings, activation)
     }
 
     /// The pause shortcut, labelled from the keyboard layout at launch (#59).
-    /// Closing the settings window cancels a shortcut test: SwiftUI may keep
-    /// the section alive, so its `onDisappear` alone is not enough.
     private static func pauseShortcut(
         _ hotkey: Hotkey, _ labels: any KeyLabelProvider, _ hotkeys: any HotkeyRegistrar,
-        _ state: CaptureStateStore, _ settings: SettingsModel, _ activation: AppKitAppActivation
+        _ state: CaptureStateStore, _ settings: SettingsModel
     ) -> PauseHotkeyCheck {
         let controller = PauseHotkeyController(store: state, registrar: hotkeys, hotkey: hotkey.labelled(by: labels))
         let scheduler = DispatchScheduler(queue: .main)
-        let check = PauseHotkeyCheck(controller: controller, settings: settings, scheduler: scheduler)
-        let previous = activation.onSettingsWindowClose
-        activation.onSettingsWindowClose = { [weak check] in
-            previous?()
-            check?.cancelTest()
-        }
-        return check
+        return PauseHotkeyCheck(controller: controller, settings: settings, scheduler: scheduler)
     }
 
     /// Delete-all (#43) and export (#162) on the app's database, never
