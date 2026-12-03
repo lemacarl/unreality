@@ -7,6 +7,7 @@ import UnrealityCore
 struct PermissionsOverviewTests {
     private static let safari = FrontmostApp(bundleID: "com.apple.Safari", name: "Safari", processID: 10)
     private static let chrome = FrontmostApp(bundleID: "com.google.Chrome", name: "Google Chrome", processID: 11)
+    private static let arc = FrontmostApp(bundleID: "company.thebrowser.Browser", name: "Arc", processID: 12)
 
     private static func browser(_ app: FrontmostApp, _ permission: BrowserAutomationPermission)
         -> BrowserAutomationEntry {
@@ -31,17 +32,17 @@ struct PermissionsOverviewTests {
         #expect(rows.map(\.permission) == AppPermission.allCases)
     }
 
-    @Test("everything granted: all on, nothing degraded, nothing to do")
+    @Test("everything granted: all on, nothing degraded, only a link to review it in System Settings")
     func allGranted() {
         let rows = PermissionsOverview.rows(
             screenRecording: .granted, accessibility: .trusted, browsers: [Self.browser(Self.safari, .granted)],
             camera: .granted
         )
-        #expect(rows.allSatisfy { $0.status == .granted && $0.effect == nil && $0.actions.isEmpty })
+        #expect(rows.allSatisfy { $0.status == .granted && $0.effect == nil && $0.actions == [.openSettings] })
     }
 
     @Test("Screen Recording: each state, its degraded mode and actions", arguments: [
-        (ScreenRecordingAccess.granted, PermissionStatus.granted, [PermissionAction]()),
+        (ScreenRecordingAccess.granted, PermissionStatus.granted, [PermissionAction.openSettings]),
         (.notGranted, .off, [.request, .openSettings]),
         (.lost, .lost, [.openSettings, .checkAgain])
     ])
@@ -65,21 +66,25 @@ struct PermissionsOverviewTests {
     }
 
     @Test("Automation: summarised over the running browsers", arguments: [
-        ([BrowserAutomationPermission](), PermissionStatus.noBrowserRunning, [PermissionAction]()),
-        ([.granted, .granted], .granted, []),
-        ([.granted, .notDetermined], .partial, [.request]),
+        ([BrowserAutomationPermission](), PermissionStatus.noBrowserRunning, [PermissionAction.openSettings]),
+        ([.granted, .granted], .granted, [.openSettings]),
+        ([.granted, .notDetermined], .partial, [.request, .openSettings]),
         ([.denied, .granted], .partial, [.openSettings]),
-        ([.notDetermined, .notDetermined], .off, [.request]),
-        ([.denied, .notDetermined], .denied, [.request, .openSettings]),
+        ([.notDetermined, .notDetermined], .off, [.request, .openSettings]),
+        ([.denied, .notDetermined], .partial, [.request, .openSettings]),
         ([.denied, .denied], .denied, [.openSettings]),
-        ([.unknown], .denied, [.openSettings])
+        ([.unknown], .partial, [.openSettings]),
+        ([.granted, .notDetermined, .denied], .partial, [.request, .openSettings]),
+        ([.granted, .notRunning], .granted, [.openSettings]),
+        ([.notApplicable], .noBrowserRunning, [.openSettings])
     ])
     func automation(states: [BrowserAutomationPermission], status: PermissionStatus, actions: [PermissionAction]) {
-        let browsers = zip([Self.safari, Self.chrome], states).map { Self.browser($0, $1) }
+        let browsers = zip([Self.safari, Self.chrome, Self.arc], states).map { Self.browser($0, $1) }
         let row = Self.row(.automation, browsers: browsers)
         #expect(row?.status == status)
         #expect(row?.actions == actions)
-        #expect(row?.browsers == browsers)
+        // Browsers that quit meanwhile or cannot be read are left out.
+        #expect(row?.browsers == browsers.filter { $0.permission != .notRunning && $0.permission != .notApplicable })
         #expect((row?.effect == nil) == status.isSatisfied)
     }
 
@@ -92,8 +97,8 @@ struct PermissionsOverviewTests {
     }
 
     @Test("camera: each state once it is used", arguments: [
-        (CameraPermission.granted, PermissionStatus.granted, [PermissionAction]()),
-        (.notDetermined, .off, [.request]),
+        (CameraPermission.granted, PermissionStatus.granted, [PermissionAction.openSettings]),
+        (.notDetermined, .off, [.request, .openSettings]),
         (.denied, .denied, [.openSettings]),
         (.restricted, .restricted, [])
     ])
@@ -131,7 +136,7 @@ struct PermissionsOverviewTests {
         )
         model.refresh()
         let row = Self.row(.automation, browsers: model.browsers)
-        #expect(row?.status == .denied)
+        #expect(row?.status == .partial)
         #expect(row?.browsers.map(\.name) == ["Google Chrome", "Safari"])
         #expect(provider.permissionRequests.isEmpty)
     }

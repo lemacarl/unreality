@@ -9,7 +9,9 @@ public enum AppPermission: String, Sendable, Equatable, CaseIterable, Identifiab
 
     public var id: String { rawValue }
 
-    /// The name macOS uses in System Settings > Privacy & Security.
+    /// The permission's name. In System Settings > Privacy & Security,
+    /// macOS 15 and later call Screen Recording "Screen & System Audio
+    /// Recording"; ``settingsURL`` opens the right page either way.
     public var title: String {
         switch self {
         case .screenRecording: "Screen Recording"
@@ -59,7 +61,8 @@ public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
     case denied
     /// Granted earlier since launch and off now (Screen Recording, #29).
     case lost
-    /// Automation: granted for some running browsers, not for others.
+    /// Automation: not every running browser is granted, and they are not
+    /// all undecided or all denied (or macOS did not report one's state).
     case partial
     /// Automation: no supported browser is running, so macOS cannot say.
     case noBrowserRunning
@@ -75,7 +78,7 @@ public enum PermissionStatus: String, Sendable, Equatable, CaseIterable {
         case .off: "Off"
         case .denied: "Denied"
         case .lost: "Turned off"
-        case .partial: "On for some browsers"
+        case .partial: "Off for some browsers"
         case .noBrowserRunning: "No supported browser running"
         case .restricted: "Blocked by a device policy"
         case .notUsed: "Not used"
@@ -144,7 +147,20 @@ public enum PermissionsOverview {
         [
             screenRecordingRow(screenRecording), accessibilityRow(accessibility), automationRow(browsers),
             cameraRow(camera)
-        ]
+        ].map(withSettingsLink)
+    }
+
+    /// Every row the user can change in System Settings links there, also
+    /// when granted (to review or revoke it); not a permission the app does
+    /// not use, nor one a device policy blocks.
+    static func withSettingsLink(_ row: PermissionRow) -> PermissionRow {
+        guard row.status != .notUsed, row.status != .restricted, !row.actions.contains(.openSettings) else {
+            return row
+        }
+        return PermissionRow(
+            permission: row.permission, status: row.status, effect: row.effect,
+            actions: row.actions + [.openSettings], browsers: row.browsers
+        )
     }
 
     static func screenRecordingRow(_ access: ScreenRecordingAccess) -> PermissionRow {
@@ -181,20 +197,26 @@ public enum PermissionsOverview {
         }
     }
 
-    static func automationRow(_ browsers: [BrowserAutomationEntry]) -> PermissionRow {
+    static func automationRow(_ entries: [BrowserAutomationEntry]) -> PermissionRow {
+        // A browser that quit while the list was read (`notRunning`), or one
+        // that cannot be read (`notApplicable`), needs nothing; the popover
+        // leaves them out too.
+        let browsers = entries.filter { $0.permission != .notRunning && $0.permission != .notApplicable }
         let granted = browsers.filter { $0.permission == .granted }
         let undecided = browsers.filter { $0.permission == .notDetermined }
+        let denied = browsers.filter { $0.permission == .denied }
         let status: PermissionStatus
         if browsers.isEmpty {
             status = .noBrowserRunning
         } else if granted.count == browsers.count {
             status = .granted
-        } else if !granted.isEmpty {
-            status = .partial
         } else if undecided.count == browsers.count {
             status = .off
-        } else {
+        } else if denied.count == browsers.count {
             status = .denied
+        } else {
+            // Mixed, or a state macOS did not report (`unknown`).
+            status = .partial
         }
         // Per-browser "Allow" buttons come from `browsers`; macOS asks only
         // undecided ones, so a refused one is changed in System Settings.
