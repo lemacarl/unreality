@@ -24,11 +24,7 @@ struct CaptureStatusView: View {
 
     @ViewBuilder
     private func content(_ capture: CaptureServices) -> some View {
-        if capture.controller.permission == .notGranted {
-            caption("Screen Recording is off, so no screenshots are taken.")
-            Button("Allow Screen Recording…") { capture.requestScreenRecording() }
-                .accessibilityHint("Shows the macOS Screen Recording prompt")
-        }
+        ScreenRecordingStatus(capture: capture)
         if capture.coordinator.accessibilityTrust == .notTrusted {
             caption("Accessibility is off: titles and browser sites are not read, and browsers are not captured.")
             Button("Allow Accessibility…") { capture.requestAccessibility() }
@@ -42,6 +38,48 @@ struct CaptureStatusView: View {
             caption("Last screenshot skipped: \(reason.displayText)")
         }
         caption("Screenshots stored since launch: \(capture.runtime.storedCount)")
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+}
+
+/// Screen Recording off (#29): never granted, or lost while running (macOS
+/// 15 and later ask about once a month whether to keep allowing it). Shows
+/// that screenshots are paused, a button that alone shows the macOS prompt,
+/// and a link to System Settings, since macOS prompts only once per app.
+/// Capture resumes by itself once the grant reads on again.
+private struct ScreenRecordingStatus: View {
+    let capture: CaptureServices
+
+    var body: some View {
+        switch capture.controller.access {
+        case .granted:
+            EmptyView()
+        case .notGranted:
+            caption("Screen Recording is off, so no screenshots are taken.")
+            buttons(allowTitle: "Allow Screen Recording…")
+        case .lost:
+            Label("Screenshots paused", systemImage: "exclamationmark.triangle")
+                .font(.caption.weight(.semibold))
+            caption(
+                "macOS turned Screen Recording off for Unreality (it asks about once a month). "
+                    + "Turn it back on to resume; activity is still tracked."
+            )
+            buttons(allowTitle: "Turn Screen Recording Back On…")
+        }
+    }
+
+    @ViewBuilder
+    private func buttons(allowTitle: String) -> some View {
+        Button(allowTitle) { capture.requestScreenRecording() }
+            .accessibilityHint("Shows the macOS Screen Recording prompt")
+        Button("Open Screen Recording Settings…") { capture.openScreenRecordingSettings() }
+            .accessibilityHint("Opens Privacy & Security, Screen Recording, in System Settings")
+        caption("If screenshots do not resume after you allow it, quit and reopen Unreality.")
     }
 
     private func caption(_ text: String) -> some View {

@@ -8,6 +8,18 @@ public enum ScreenCapturePermission: String, Sendable, Equatable, CaseIterable {
     case notGranted
 }
 
+/// Screen Recording as the app shows it (#29). macOS 15 and later ask about
+/// once a month whether an app may keep recording the screen, so a grant can
+/// go away while Unreality runs; that is told apart from never having it.
+public enum ScreenRecordingAccess: String, Sendable, Equatable, CaseIterable {
+    case granted
+    /// Not granted, and not granted at any point since launch.
+    case notGranted
+    /// Granted earlier since launch, and now off: screenshots are paused
+    /// until it is turned back on.
+    case lost
+}
+
 /// Why a capture failed. Carries no image data or window names, so it is
 /// safe to log.
 public enum ScreenCaptureError: Error, Sendable, Equatable {
@@ -112,6 +124,10 @@ public protocol ScreenCapturer: Sendable {
     /// nothing if the user already decided). Explicit user action only.
     @discardableResult
     func requestPermission() -> ScreenCapturePermission
+    /// Trusts ``permission()`` again after a refusal, without prompting (#29).
+    /// Explicit user action only, such as opening System Settings to turn
+    /// Screen Recording back on: the next capture may then ask macOS again.
+    func resetRefusal()
     /// Captures the screen without the windows of excluded apps.
     func capture(excluding exclusion: CaptureExclusion) async throws(ScreenCaptureError) -> CapturedFrame
 }
@@ -137,6 +153,7 @@ public final class FakeScreenCapturer: ScreenCapturer, @unchecked Sendable {
     private var error: ScreenCaptureError?
     private var exclusionsSeen: [CaptureExclusion] = []
     private var requests = 0
+    private var resets = 0
     private var during: (@Sendable () async -> Void)?
     private var storedImage: any CapturedImage = FakeImage(pixelWidth: 1440, pixelHeight: 900)
 
@@ -174,6 +191,8 @@ public final class FakeScreenCapturer: ScreenCapturer, @unchecked Sendable {
     public var captures: [CaptureExclusion] { lock.withLock { exclusionsSeen } }
     /// How many times ``requestPermission()`` was called.
     public var permissionRequests: Int { lock.withLock { requests } }
+    /// How many times ``resetRefusal()`` was called.
+    public var refusalResets: Int { lock.withLock { resets } }
 
     public func permission() -> ScreenCapturePermission { permissionState }
 
@@ -183,6 +202,10 @@ public final class FakeScreenCapturer: ScreenCapturer, @unchecked Sendable {
             requests += 1
             return storedPermission
         }
+    }
+
+    public func resetRefusal() {
+        lock.withLock { resets += 1 }
     }
 
     public func capture(excluding exclusion: CaptureExclusion) async throws(ScreenCaptureError) -> CapturedFrame {

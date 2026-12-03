@@ -33,8 +33,9 @@ public struct ScreenshotImage: CapturedImage, @unchecked Sendable, CustomStringC
 ///   `.permissionDenied` without touching ScreenCaptureKit, because asking
 ///   it for shareable content without a grant shows the system prompt. Once
 ///   ScreenCaptureKit refuses a capture, the permission reads `notGranted`
-///   and nothing is asked again until ``requestPermission()`` or relaunch,
-///   because macOS can keep reporting a revoked grant as present.
+///   and nothing is asked again until ``requestPermission()``,
+///   ``resetRefusal()`` (both explicit user actions) or relaunch, because
+///   macOS can keep reporting a revoked grant as present.
 /// - Fresh shareable content is fetched for every capture, and the content
 ///   filter is an include-list (`SCContentFilter(display:including:)`) of
 ///   the on-screen windows whose owning app is allowed: every window of an
@@ -77,6 +78,14 @@ public struct ScreenCaptureKitCapturer: ScreenCapturer {
     public func requestPermission() -> ScreenCapturePermission {
         refused.clear()
         return request() ? .granted : .notGranted
+    }
+
+    /// Trusts the preflight again without prompting (#29), for when the user
+    /// goes to System Settings to turn Screen Recording back on. If the grant
+    /// is still off but the preflight says granted, the next capture asks
+    /// ScreenCaptureKit, is refused, and sets the latch again.
+    public func resetRefusal() {
+        refused.clear()
     }
 
     public func capture(excluding exclusion: CaptureExclusion) async throws(ScreenCaptureError) -> CapturedFrame {
