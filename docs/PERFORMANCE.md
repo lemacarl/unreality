@@ -12,7 +12,7 @@ Measure with the default settings:
 The presence check (#31) is not wired in yet. When it is, give it its own row. Use a typical working session: switching between an editor, a browser on sites switched on in Browser sites, and a chat or mail app.
 
 ## Budget
-Measured on an Apple silicon Mac, with a Release build signed with a real identity, after a warm-up (see How to measure). Record the Mac model with every result, because energy figures differ between models.
+Measured on an Apple silicon Mac, with a Release build signed with a real identity, after a warm-up (see How to measure). Record the Mac model and display resolution with every result, because energy and disk figures differ between them.
 
 | State | CPU (one core, Unreality's process) | Memory footprint | Energy (`top` POWER, run average) | Other |
 |---|---|---|---|---|
@@ -47,7 +47,7 @@ Unreality's own figures leave out work done for it elsewhere. ScreenCaptureKit's
    - Leaks and Allocations.
    - Hangs.
    Check the template names in your Xcode version.
-7. **Record the results** in a comment on #45, or on the release's manual-test issue: Mac model, macOS version, `measure.sh` output and the Instruments top stacks. Do not include window titles, screenshots, `.trace` files or any other personal data.
+7. **Record the results** in a comment on #45, or on the release's manual-test issue: Mac model, display resolution, macOS version, `measure.sh` output and the Instruments top stacks. Do not include window titles, screenshots, `.trace` files or any other personal data.
 
 `scripts/perf/measure.sh --summarise FILE.csv [WARMUP]` prints the summary of an earlier run again. `scripts/perf/selftest.sh` checks the summary against a fixture with a known leak; CI runs it.
 
