@@ -36,7 +36,10 @@ struct BlocklistTests {
 
     @Test("domain entries are normalised", arguments: [
         "Example.com", " example.com ", "*.example.com", ".example.com", "example.com.",
-        "https://example.com/login?x=1", "example.com:8443", "user@example.com"
+        "https://example.com/login?x=1", "example.com:8443", "user@example.com",
+        // #212: a URL in the query or fragment is not the entry's scheme and host.
+        "example.com/login?next=https://other.test/", "example.com#https://other.test",
+        "example.com?a=b@other.test", "HTTPS://example.com", "git+ssh://example.com/x"
     ])
     func domainNormalisation(_ entry: String) {
         #expect(Blocklist(domains: [entry]).domains == ["example.com"])
@@ -46,7 +49,10 @@ struct BlocklistTests {
     func emptyEntries() {
         let list = Blocklist(bundleIDPatterns: ["", "  ", ".*", "*", "com.*.app", "*.example", "com.ex*.*"],
                              domains: ["", " ", "*.", "https://", "exa mple.com", "[::1", "*", "com.*", "a.*.b",
-                                       "*.com", "com", "localhost", ".com", "ch%zzse.com", "ch%2Fase.com"])
+                                       "*.com", "com", "localhost", ".com", "ch%zzse.com", "ch%2Fase.com",
+                                       // #212: browsers read `\` as `/`; wrapped URLs are not unwrapped.
+                                       "https://bank.com\\@other.com/", "bank.com\\@other.com",
+                                       "view-source:https://bank.com/x", "blob:https://bank.com/id"])
         #expect(list == .empty)
         #expect(!list.excludes(bundleID: ""))
         #expect(!list.excludes(bundleID: "*"))
