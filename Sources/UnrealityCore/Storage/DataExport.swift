@@ -37,16 +37,16 @@ extension DatabaseManager {
     ///   volume (`itemReplacementDirectory`), then renamed over it.
     /// - `.csv`: a new folder at `destination` (mode 0700; an existing item
     ///   there is an error, never replaced) with `<table>.csv` per table
-    ///   (mode 0600). A text value starting with `=`, `+`, `-`, `@`, tab or
-    ///   carriage return gets a leading `'`, so a spreadsheet does not run a
+    ///   (mode 0600). A text value starting with `=`, `+`, `-`, `@`, tab,
+    ///   carriage return or line feed gets a leading `'`, so a spreadsheet does not run a
     ///   window title as a formula.
     ///
     /// On a thrown error nothing it created is left behind (after a crash, a
     /// partial JSON file can stay in the temporary folder until the system
     /// cleans it; a partial CSV folder stays). The read is held for the
     /// whole export, so a retention or delete-all truncation of the
-    /// write-ahead log waits until it ends. Tables whose names are unsafe
-    /// as file names are skipped. Blocks: call it off the main actor. Logs
+    /// write-ahead log waits until it ends. CSV skips tables whose names
+    /// are unsafe as file names. Blocks: call it off the main actor. Logs
     /// nothing.
     @discardableResult
     public func exportData(as format: DataExportFormat, to destination: URL, exportedAt: Date) throws
@@ -92,7 +92,10 @@ extension DatabaseManager {
                 var result = DataExportResult()
                 var created: [URL] = []
                 do {
-                    for table in try Self.exportTables(database) {
+                    // A table name becomes a file name: skip any that could leave
+                    // the folder or be hidden (the schema has none; a tampered
+                    // database could). JSON keys can hold any name.
+                    for table in try Self.exportTables(database) where isSafeFileName(table.name) {
                         let url = destination.appending(path: "\(table.name).csv")
                         let file = try ExportFile(creating: url)
                         created.append(url)
@@ -114,9 +117,7 @@ extension DatabaseManager {
 
     /// The tables to export, with the columns written, in name order.
     static func exportTables(_ database: Database) throws -> [ExportTable] {
-        // A table name becomes a CSV file name: skip any that could leave the
-        // folder or be hidden (the schema has none; a tampered database could).
-        try dataTables(database).filter(isSafeFileName).map { name in
+        try dataTables(database).map { name in
             let columns = try database.columns(in: name)
                 .filter { ExportColumn.Kind($0.type) != .blob }
                 .map { ExportColumn(name: $0.name, kind: .init($0.type)) }

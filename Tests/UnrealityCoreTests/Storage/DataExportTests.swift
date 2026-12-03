@@ -195,7 +195,8 @@ struct DataExportValueTests {
         (.text("a,b"), "\"a,b\""), (.text("say \"hi\""), "\"say \"\"hi\"\"\""), (.text("a\r\nb"), "\"a\r\nb\""),
         (.text("-1"), "'-1"), (.text("+x"), "'+x"), (.text("@x"), "'@x"), (.text("\tx"), "'\tx"),
         (.text("=1,2"), "\"'=1,2\""), (.text("\rx"), "\"'\rx\""), (.text("\nx"), "\"'\nx\""),
-        (.real(1.5), "1.5"), (.text("\r\n=x"), "\"'\r\n=x\"")
+        (.real(1.5), "1.5"), (.text("\r\n=x"), "\"'\r\n=x\""),
+        (.text("a\"\u{301},=1"), "\"a\"\"\u{301},=1\"")
     ])
     func field(value: ExportValue, expected: String) {
         #expect(ExportCSVEncoder.field(value) == expected)

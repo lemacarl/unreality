@@ -126,6 +126,13 @@ struct ExportCSVEncoder {
         guard text.unicodeScalars.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) else {
             return text
         }
-        return "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        // Doubled per scalar: a quote followed by a combining mark is one
+        // Character, which a Character-level replace would miss.
+        var scalars = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            if scalar == "\"" { scalars.append("\"") }
+            scalars.append(scalar)
+        }
+        return "\"" + String(scalars) + "\""
     }
 }
