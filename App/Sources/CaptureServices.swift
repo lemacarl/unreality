@@ -265,7 +265,8 @@ final class CaptureServices {
         return HourlySummaryRunner(
             client: ClaudeAIClient(secrets: KeychainSecretStore(), settings: settings),
             activity: database.activityRepository(), captures: captures,
-            summaries: database.hourlySummaryRepository(), settings: settings, clock: SystemClock(),
+            summaries: database.hourlySummaryRepository(), dailySummaries: database.dailySummaryRepository(),
+            settings: settings, clock: SystemClock(),
             scheduler: DispatchScheduler(), timeZone: { TimeZone.autoupdatingCurrent },
             rules: { await MainActor.run { filter.rules } },
             flushActivity: { date in

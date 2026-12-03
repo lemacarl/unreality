@@ -90,6 +90,11 @@ public final class DatabaseManager: Sendable {
         GRDBHourlySummaryRepository(writer: writer)
     }
 
+    /// Day summary repository over this database (#179).
+    public func dailySummaryRepository() -> any DailySummaryRepository {
+        GRDBDailySummaryRepository(writer: writer)
+    }
+
     /// Project and grouping rule repository over this database (#37).
     public func projectRepository() -> any ProjectRepository {
         GRDBProjectRepository(writer: writer)

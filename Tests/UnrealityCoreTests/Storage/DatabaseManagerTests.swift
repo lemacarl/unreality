@@ -17,7 +17,8 @@ struct DatabaseManagerTests {
     }
 
     private static let allMigrations = [
-        "v1_events_sessions", "v2_captures", "v3_presence", "v4_summaries", "v5_projects"
+        "v1_events_sessions", "v2_captures", "v3_presence", "v4_summaries", "v5_daily_summaries",
+        "v6_projects"
     ]
 
     @Test("migrations run from empty on an in-memory database")
