@@ -76,7 +76,7 @@ private struct ScreenRecordingStatus: View {
     /// names the button that asks macOS again).
     @ViewBuilder
     private func settings(retry: String) -> some View {
-        Button("Open Screen Recording Settings…") { capture.openScreenRecordingSettings() }
+        Button("Open Screen Recording Settings…") { capture.openSettings(for: .screenRecording) }
             .accessibilityHint("Opens Privacy & Security, Screen Recording, in System Settings")
         statusCaption("After switching Unreality on there, you can choose Later if macOS offers to quit it. "
             + "If screenshots do not resume, click \(retry) or quit and reopen Unreality.")
@@ -108,7 +108,7 @@ private struct BrowserAutomationStatus: View {
                 }
             }
             if browsers.contains(where: { $0.permission == .denied }) {
-                Button("Open Automation Settings…") { capture.openAutomationSettings() }
+                Button("Open Automation Settings…") { capture.openSettings(for: .automation) }
                     .accessibilityHint("Opens Privacy & Security, Automation, in System Settings")
             }
         }
