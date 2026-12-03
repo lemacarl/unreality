@@ -56,7 +56,7 @@ extension DatabaseManager {
     public func exportData(as format: DataExportFormat, to destination: URL, exportedAt: Date) throws
         -> DataExportResult {
         if let directory, Self.isInside(destination, directory) { throw CocoaError(.fileWriteNoPermission) }
-        switch format {
+        return switch format {
         case .json: try exportJSON(to: destination, exportedAt: exportedAt)
         case .csv: try exportCSV(to: destination)
         }
