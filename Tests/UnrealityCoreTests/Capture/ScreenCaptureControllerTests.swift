@@ -247,7 +247,7 @@ extension ScreenCaptureControllerTests {
 
         controller.receive(sample(Self.safari, title: "Example", url: .url("https://example.com/page?q=1")))
         await tick(controller)
-        #expect(log.entries.last == "captured 150")
+        #expect(log.entries.last == "captured 180") // the sixth 30 s tick
         #expect(log.apps == ["com.apple.Safari"])
     }
 
