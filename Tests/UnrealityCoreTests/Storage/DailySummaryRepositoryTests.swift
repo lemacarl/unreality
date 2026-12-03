@@ -52,7 +52,8 @@ struct DailySummaryRepositoryTests {
         let records = try repository.records(in: Self.everything)
         #expect(records.dropFirst().map(\.state) == [.unreadable, .unreadable, .unreadable])
         #expect(records.first == Self.summary(0))
-        #expect(records.allSatisfy(\.isFinal))
+        let allFinal = records.allSatisfy(\.isFinal)
+        #expect(allFinal)
     }
 
     @Test("an unreadable record, or a summary of another day, is refused")
