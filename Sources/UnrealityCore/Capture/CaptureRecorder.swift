@@ -50,7 +50,9 @@ public final class CaptureRecorder {
     nonisolated public static let thumbnailMaxPixelSize = FilteredCapture.maxThumbnailPixelSize
 
     /// Whether the full-size image is kept (for the raw-capture window, #27).
-    public let keepsFullSize: Bool
+    /// Read when a frame is handed over; capture wiring turns it off while
+    /// raw-capture retention is failing (#108).
+    public var keepsFullSize: Bool
     /// True between ``start(_:)`` and ``stop()``.
     public private(set) var isActive = false
 
