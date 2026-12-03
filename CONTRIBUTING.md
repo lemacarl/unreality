@@ -98,7 +98,14 @@ Every step is a plain shell command; run the scripts locally the same way before
 
   Also turn on **immutable releases**, so a published release's tag and assets cannot be replaced.
 
-  **These settings stop only people and tokens that act as someone else.** Agents in this project act through the owner's account. If their credential can approve deployments (`POST /repos/{owner}/{repo}/actions/runs/{id}/pending_deployments`), or change environments, rulesets or secrets (Deployments, Environments or Administration write access), they can pass every gate above. Check what the agent credential can do: in GitHub, Settings > Applications (and the organisation's installed apps) lists each app's permissions. If it has any of these, keep the signing secrets out of its reach: in a separate repository that the agent app is not installed on, whose release workflow checks out this repository at a tag; or on your own Mac, running `build-release.sh sign package notarize` locally. Otherwise, accept the risk explicitly on #50.
+  **These settings stop only people and tokens that act as someone else.** Agents in this project act through the owner's account. If their credential can approve deployments (`POST /repos/{owner}/{repo}/actions/runs/{id}/pending_deployments`), or change environments, rulesets or secrets (Deployments, Environments or Administration write access), they can pass every gate above. Check what each credential agents use can do: the agent GitHub App (in GitHub, Settings > Applications and the organisation's installed apps list each app's permissions), and any `gh` login or token on a machine where agents run, such as your Mac under Remote Control (a `gh` login with `repo` scope reaches every repository you own). If any has these rights, keep the signing secrets out of its reach: in a separate repository that no such credential reaches, whose release workflow checks out this repository at a tag; or on a Mac where agents do not run, from a clean checkout of the tag:
+  ```sh
+  VERSION=X.Y.Z SIGNED=1 TEAM_ID=… KEYCHAIN="$HOME/Library/Keychains/login.keychain-db" \
+  NOTARY_KEY_PATH=… NOTARY_KEY_ID=… NOTARY_ISSUER_ID=… \
+  scripts/release/build-release.sh build sign package notarize
+  gh release create vX.Y.Z --draft --verify-tag dist/Unreality-X.Y.Z.dmg dist/Unreality-X.Y.Z.dmg.sha256
+  ```
+  Otherwise, accept the risk explicitly on #50.
 - **Secrets** (owner only). Pipe each value straight into GitHub instead of the clipboard, which Universal Clipboard and clipboard managers may sync or keep:
   - `DEVELOPER_ID_CERT_P12_BASE64`: the Developer ID Application certificate and its private key, exported from Keychain Access as .p12 with a strong random password: `base64 -i cert.p12 | gh secret set DEVELOPER_ID_CERT_P12_BASE64 --env release`. Delete the exported .p12 afterwards.
   - `DEVELOPER_ID_CERT_PASSWORD`: that export password.

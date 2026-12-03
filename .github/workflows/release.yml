@@ -50,12 +50,25 @@ jobs:
         run: sudo xcode-select --switch "/Applications/Xcode_${XCODE_VERSION}.app"
       - name: Install XcodeGen and SwiftLint (pinned, checksum-verified)
         run: scripts/ci/install-tools.sh "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
-      - name: Build, sign ad hoc and package
+      - name: Build (unsigned)
+        env:
+          VERSION: 0.0.0
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: scripts/release/build-release.sh build
+      # The same tripwire as the release job, so every PR proves it passes.
+      - name: Check the checkout is unchanged
+        run: |
+          git diff --quiet HEAD -- scripts/ App/ project.yml Config/ .github/ || {
+            echo "::error::the build changed tracked files that signing runs next"
+            git status --short -- scripts/ App/ project.yml Config/ .github/
+            exit 1
+          }
+      - name: Sign ad hoc and package
         env:
           VERSION: 0.0.0
           BUILD_NUMBER: ${{ github.run_number }}
           ADHOC: 1
-        run: scripts/release/build-release.sh build sign package
+        run: scripts/release/build-release.sh sign package
 
   release:
     name: release
@@ -99,7 +112,12 @@ jobs:
       # A tripwire, not a guarantee: the build must not have changed the
       # scripts and settings that the signing steps run next.
       - name: Check the checkout is unchanged
-        run: git diff --quiet HEAD -- scripts/ App/ project.yml Config/ .github/
+        run: |
+          git diff --quiet HEAD -- scripts/ App/ project.yml Config/ .github/ || {
+            echo "::error::the build changed tracked files that signing runs next"
+            git status --short -- scripts/ App/ project.yml Config/ .github/
+            exit 1
+          }
       - name: Import Developer ID certificate
         env:
           DEVELOPER_ID_CERT_P12_BASE64: ${{ secrets.DEVELOPER_ID_CERT_P12_BASE64 }}
