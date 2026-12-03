@@ -82,18 +82,30 @@ Steps, in order; any failure fails `ci`:
 Every step is a plain shell command; run the scripts locally the same way before pushing (with the pinned tools on `PATH`).
 
 ## Releases
-`.github/workflows/release.yml` (#46) builds releases; `scripts/release/build-release.sh` does the work and runs the same way locally.
+`.github/workflows/release.yml` (#46) builds releases. `scripts/release/build-release.sh` does the work in steps (`build`, `sign`, `package`, `notarize`) and runs the same way locally.
 
-- **Dry run.** Pull requests that change the release files (the workflow, `scripts/release/`, `project.yml`, `Config/`, the entitlements) and manual dispatches build `Unreality.app` in Release, unsigned, and package `dist/Unreality-0.0.0.dmg` with its SHA-256. No secrets, nothing published. Locally: `VERSION=0.1.0 scripts/release/build-release.sh`.
-- **Release.** Pushing a tag `vMAJOR.MINOR.PATCH` (for example `v0.1.0`, after the version's CHANGELOG section is written) runs the `release` job in the `release` environment. It builds Release with `MARKETING_VERSION` from the tag and `CURRENT_PROJECT_VERSION` from the run number, signs with the Developer ID Application identity (hardened runtime, secure timestamp, no `get-task-allow`) and checks the signature, team, and the camera and Apple Events entitlements. It then packages and signs a DMG, notarises it with `notarytool` (on failure the notary log is printed), staples and validates the ticket, checks it with `spctl`, and attaches the DMG and its `.sha256` to a **draft** release. The owner checks the draft and publishes it by hand. Auto-update is not part of this (ADR 0003).
-- **Secrets** (owner only; listed on #50). Add them to a GitHub environment named `release`, limited to tags matching `v*` (Settings > Environments > release > Deployment branches and tags), so no branch or pull request can read them:
-  - `DEVELOPER_ID_CERT_P12_BASE64`: the Developer ID Application certificate and private key, exported from Keychain Access as .p12, then `base64 -i cert.p12 | pbcopy`.
-  - `DEVELOPER_ID_CERT_PASSWORD`: the .p12 export password.
-  - `APPLE_TEAM_ID`: the 10-character team ID.
-  - `NOTARY_API_KEY_P8_BASE64`, `NOTARY_API_KEY_ID`, `NOTARY_API_ISSUER_ID`: an App Store Connect API key with the Developer role (Users and Access > Integrations), its .p8 file base64-encoded.
+- **Dry run.** Pull requests that change the release files (the workflow, `scripts/release/`, `scripts/ci/`, `project.yml`, `Package.swift`, `Package.resolved`, `Config/`, the entitlements) run a dry run, and so do manual dispatches from any ref. It builds `Unreality.app` in Release, signs it ad hoc with the hardened runtime, checks that its entitlements are exactly camera and Apple Events, and packages `dist/Unreality-0.0.0.dmg` with its SHA-256. It uses no secrets and publishes nothing. Locally: `VERSION=0.1.0 ADHOC=1 scripts/release/build-release.sh build sign package`.
+- **Release.** Pushing a tag `vMAJOR.MINOR.PATCH` (for example `v0.1.0`, after that version's CHANGELOG section is written) runs the `release` job in the `release` environment. Each run waits for the owner's approval.
+  - It refuses a tag whose commit is not on `main`. This is only a backstop: a tagged commit could edit the check out.
+  - It builds Release **unsigned and before any secret is on the runner**, using only `Package.resolved`. `MARKETING_VERSION` comes from the tag and `CURRENT_PROJECT_VERSION` from the run number.
+  - It imports the certificate into a temporary keychain and signs with the team's single Developer ID Application identity, chosen by its SHA-1. The signature uses the hardened runtime and a secure timestamp, with no `get-task-allow`. It then checks the signature, the team, the Developer ID authority, and that the entitlements are exactly the expected set.
+  - It packages and signs a DMG, notarises it with `notarytool` (printing the notary log on failure), staples the ticket to the DMG (not to the app inside it), validates it and checks it with `spctl`.
+  - It attaches the DMG and its `.sha256` to a **draft** release. The `.sha256` only detects a damaged download; the Developer ID signature and notarisation show the file is genuine. The owner checks the draft and publishes it by hand. Auto-update is not part of this (ADR 0003, #221).
+- **Who can make a signed build (owner setup, #50).** A tag runs the workflow and scripts **from the tagged commit**, so anyone who can push a `v*` tag could otherwise run changed code with the secrets. Three settings, all needed:
+  1. A repository **ruleset for tags** `refs/tags/v*` that restricts creation, update and deletion, with only the owner on the bypass list. Agents in this project use the owner's account, so they can still push tags; the next setting is the gate that holds.
+  2. A GitHub **environment** `release` with the owner as **required reviewer** and, under deployment branches and tags, only a tag rule `v*` (no branch rules). Approve a run only for a tag you pushed yourself, after checking its commit.
+  3. The secrets stored as **environment secrets** of `release`, never as repository or organisation secrets, which any workflow pushed to a branch could read.
 
-  The certificate goes into a temporary keychain with a random password and the key into an owner-only file. Both are deleted at the end of the job, even when it fails. Never commit them (`*.p12` is gitignored). Keep a backup of the certificate's private key outside GitHub.
-- **Without the secrets** a tag's release job fails at the certificate step; nothing unsigned is ever attached to a release.
+  Also turn on **immutable releases**, so a published release's tag and assets cannot be replaced.
+- **Secrets** (owner only). Pipe each value straight into GitHub instead of the clipboard, which Universal Clipboard and clipboard managers may sync or keep:
+  - `DEVELOPER_ID_CERT_P12_BASE64`: the Developer ID Application certificate and its private key, exported from Keychain Access as .p12 with a strong random password: `base64 -i cert.p12 | gh secret set DEVELOPER_ID_CERT_P12_BASE64 --env release`. Delete the exported .p12 afterwards.
+  - `DEVELOPER_ID_CERT_PASSWORD`: that export password.
+  - `APPLE_TEAM_ID`: the 10-character team ID. It is public in every signature; it is kept as a secret only so it is masked in logs.
+  - `NOTARY_API_KEY_P8_BASE64`, `NOTARY_API_KEY_ID`, `NOTARY_API_ISSUER_ID`: a **dedicated** App Store Connect API key for this workflow, with the Developer role (Users and Access > Integrations). Store the .p8 with `base64 -i AuthKey_XXXX.p8 | gh secret set NOTARY_API_KEY_P8_BASE64 --env release`.
+
+  On the runner, the keychain gets a random password and the key is written to an owner-only file, only after the build and just before it is used. Both are deleted at the end of the job, even when it fails. Passwords briefly appear in the `security` command lines, so run this only on GitHub-hosted runners, never on a shared or self-hosted runner. Never commit any of these files (`*.p12` and `*.p8` are gitignored). Keep a backup of the certificate's private key outside GitHub.
+- **If a secret may have leaked:** revoke the API key in App Store Connect and create a new one. Revoke the Developer ID certificate through Apple only if it was really exposed: revoking it can stop already-shipped builds from launching.
+- **Without the secrets**, a tag's release job fails at the certificate step, and nothing unsigned is ever attached to a release.
 
 ## Agents and models
 | Role | Model | Effort | Used for |

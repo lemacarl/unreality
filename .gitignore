@@ -7,6 +7,7 @@ xcuserdata/
 .swiftpm/
 .claude/worktrees/
 *.p12
+*.p8
 *.cer
 *.mobileprovision
 .env

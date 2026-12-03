@@ -20,12 +20,16 @@ password="$(uuidgen)"
 
 base64 --decode <<<"$DEVELOPER_ID_CERT_P12_BASE64" > "$p12"
 security create-keychain -p "$password" "$keychain"
-security set-keychain-settings -lut 3600 "$keychain"
+security set-keychain-settings -lut 7200 "$keychain"
 security unlock-keychain -p "$password" "$keychain"
 security import "$p12" -k "$keychain" -f pkcs12 -P "$DEVELOPER_ID_CERT_PASSWORD" -T /usr/bin/codesign >/dev/null
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
 # shellcheck disable=SC2046 # the existing list is one path per line
 security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-security find-identity -v -p codesigning "$keychain" | grep -q '"Developer ID Application: ' \
-    || { echo "::error::no Developer ID Application identity in the certificate" >&2; exit 1; }
+identities="$(security find-identity -v -p codesigning "$keychain")"
+grep -q '"Developer ID Application: ' <<<"$identities" || {
+    echo "::error::no valid Developer ID Application identity (is the .p12 complete, and is Apple's" \
+        "Developer ID G2 intermediate certificate on the runner?)" >&2
+    exit 1
+}
 echo "$keychain"
