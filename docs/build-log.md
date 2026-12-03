@@ -302,3 +302,21 @@
   - **CI caught:** SwiftLint `identifier_name` (a test variable named `on`).
   - **Manual check:** on #72 and #105 (`needs-manual-test` on #204): each browser off, on (Safari dialog, Allow…), off again; browsers that are off visible behind another app; the onboarding v2 reshow; Arc incognito, Edge InPrivate and Brave private/Tor windows (#72 stays open for these).
   - **Not done:** a core test for the `isTracked` opt-in filter (App target only); a popover title of its own for `browserURLsOff` ("Screenshots waiting" today) with a Settings button.
+
+- **2026-12-03:** #206 merged: summary honesty guardrails (#38).
+  - **What it does:** an hour with under 120 s of app and web time is not sent; it is stored as "no summary" (`insufficientData`). `SummaryGrounding` checks every hourly and daily reply on the Mac before it is stored. A reply is "no summary" and is never resent when it:
+    - repeats a redaction marker;
+    - names a dotted name or `#123` number that was not sent (parent domains, reversed bundle IDs and `<app>.app` pass);
+    - states in digits more minutes than the app time allows (rounded up to 5, plus 2; the idle figure, quoted durations and "next"/"every" pass; a day allows 60 per summarised hour).
+
+    The failed check is stored (`ungroundedMarker`, `ungroundedName`, `ungroundedMinutes`). Both prompts now say to name sites and files only as they appear.
+  - **What review caught:**
+    - honest replies rejected for good after being paid for: `zoom.us`, `2.5GB`, `10.30am`, and "last 24 hours" quoted from a title;
+    - substring matching letting `Summarizer.swift` and `hub.com` through;
+    - the minute cap counting idle time, which let "45 minutes" pass for 3 minutes of work;
+    - skipping durations after "last" or "in" reopening that padding;
+    - stale ARCHITECTURE rows;
+    - a fixture span on the default blocklist.
+  - **CI caught:** `return Issue.record(...)` in a Void test, and a 121-character fixture line.
+  - **Limits (in PRIVACY.md):** a summary can still misread the data or invent a task without naming anything; one-letter extensions and per-app minutes are not checked; hourly summaries stored before #38 were never checked.
+  - **Open product choices:** an ungrounded reply is final (no retry); an insufficient-data hour counts as "without a summary" in the day request; token counts of rejected replies are not kept.
