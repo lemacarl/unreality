@@ -86,11 +86,13 @@ public protocol HourlySummaryRepository: Sendable {
 
     /// Retention and delete-all hook: deletes the records of hours that
     /// started strictly before `cutoff` (an hour is deleted as soon as any
-    /// of it is older than the cutoff), then truncates the write-ahead log
+    /// of it is older than the cutoff), and the day summaries
+    /// (``DailySummaryRepository``, #179) of days that started before it, in
+    /// the same write, then truncates the write-ahead log
     /// as ``ActivityRepository`` does. To delete everything, pass
     /// `Date.distantFuture` (rows written while the clock was ahead can
     /// start in the future) after stopping the hourly run.
-    /// - Returns: the number of records deleted.
+    /// - Returns: the number of hourly and daily records deleted.
     @discardableResult
     func deleteRecords(hourStartedBefore cutoff: Date) throws -> Int
 }
@@ -200,6 +202,7 @@ struct GRDBHourlySummaryRepository: HourlySummaryRepository {
     func deleteRecords(hourStartedBefore cutoff: Date) throws -> Int {
         let deleted = try writer.write { database in
             try HourlySummaryRow.filter(HourlySummaryRow.Columns.hourStart < cutoff).deleteAll(database)
+                + DailySummaryRow.filter(DailySummaryRow.Columns.dayStart < cutoff).deleteAll(database)
         }
         try writer.truncateWriteAheadLog()
         return deleted

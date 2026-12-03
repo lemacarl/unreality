@@ -26,6 +26,17 @@ extension DatabaseManager {
         }
     }
 
+    /// Inserts a `daily_summaries` row with any status, as a newer build or
+    /// a damaged database could hold (#179).
+    func insertDailySummaryRow(day: DateInterval, status: String, gapReason: String? = nil) throws {
+        try writer.write { database in
+            try database.execute(
+                sql: "INSERT INTO daily_summaries (day_start, day_end, status, gap_reason) VALUES (?, ?, ?, ?)",
+                arguments: [day.start, day.end, status, gapReason]
+            )
+        }
+    }
+
     /// Runs `body` inside a read transaction that has already taken its
     /// snapshot. Called on a second `DatabaseManager`, it acts as another
     /// connection (another process) holding a read, which blocks the WAL
