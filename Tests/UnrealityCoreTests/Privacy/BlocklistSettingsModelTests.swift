@@ -202,8 +202,7 @@ struct BlocklistSettingsModelTests {
 
 /// Records, at each save, whether the filter already applied the saved list.
 @MainActor
-private final class OrderSpyStore: BlocklistStore, @unchecked Sendable {
-    // @unchecked: used on the main actor only, from one test.
+private final class OrderSpyStore: BlocklistStore {
     let filter: PrivacyFilter
     var filterHadSavedList: [Bool] = []
 
