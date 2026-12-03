@@ -67,7 +67,9 @@ public struct DailySummarizer: Sendable {
         DailySummaryInput.day(containing: date, timeZone: timeZone)
     }
 
-    /// Reads `day`'s hourly records and rolls them up as of `now`. Throws
+    /// Reads `day`'s hourly records and rolls them up as of `now`. `day`
+    /// must come from ``day(containing:)``; take `now` from the app's clock
+    /// at the call. Throws
     /// only storage errors.
     public func summarize(day: DateInterval, now: Date) async throws -> DailySummaryOutcome {
         let records = try summaries.records(in: DailySummaryInput.recordRange(for: day))
@@ -81,6 +83,9 @@ public struct DailySummarizer: Sendable {
         guard !Task.isCancelled else { return .deferred(.cancelled) }
         do {
             let response = try await client.complete(request)
+            // A reply that arrives after cancellation (stop, a rules change)
+            // is never handed back as a summary to store.
+            guard !Task.isCancelled else { return .deferred(.cancelled) }
             let text = response.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard response.stopReason == .endTurn, !text.isEmpty else { return .noSummary(.incomplete) }
             return .summarized(DailySummary(

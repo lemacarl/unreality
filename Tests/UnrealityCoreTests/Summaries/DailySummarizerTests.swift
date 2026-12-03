@@ -44,7 +44,7 @@ struct DailySummarizerTests {
         for (records, now) in [
             (pending, justAfter),
             (DailySummaryFixtures.allHoursFinal(except: [23]), justAfter),
-            (DailySummaryFixtures.typicalDay, DailySummaryFixtures.day.end)
+            (DailySummaryFixtures.allHoursFinal(), DailySummaryFixtures.day.end)
         ] {
             let (outcome, client) = try await summarize([], records: records, now: now)
             #expect(outcome == .notReady)
@@ -106,6 +106,17 @@ struct DailySummarizerTests {
         #expect(client.requests.isEmpty)
     }
 
+    @Test("a reply that arrives after cancellation is not a summary")
+    func cancelledDuringCall() async throws {
+        let fixtures = try DailySummaryFixtures()
+        let client = CancellingClient()
+        let summarizer = DailySummarizer(client: client, summaries: fixtures.summaries, timeZone: Self.utc)
+        let outcome = try await Task {
+            try await summarizer.summarize(day: DailySummaryFixtures.day, now: DailySummaryFixtures.later)
+        }.value
+        #expect(outcome == .deferred(.cancelled))
+    }
+
     @Test("the day is taken in the summarizer's time zone")
     func dayContaining() throws {
         let fixtures = try DailySummaryFixtures([])
@@ -124,8 +135,19 @@ struct DailySummarizerTests {
         )
         var dumped = ""
         dump(summary, to: &dumped)
-        for shown in ["\(summary)", String(reflecting: summary), dumped] {
+        let outcome = DailySummaryOutcome.summarized(summary)
+        dump(outcome, to: &dumped)
+        for shown in ["\(summary)", String(reflecting: summary), "\(outcome)", String(reflecting: outcome), dumped] {
             #expect(!shown.contains("ACME"))
         }
+    }
+}
+
+/// Cancels the calling task while "in flight", then replies as if the API
+/// answered anyway.
+private struct CancellingClient: AIClient {
+    func complete(_ request: AIRequest) async throws(AIClientError) -> AIResponse {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return FakeAIClient.defaultResponse
     }
 }
