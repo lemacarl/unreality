@@ -50,7 +50,10 @@ struct DeleteAllDataSection: View {
         + "Capture starts again afterwards if it was on."
 
     private var status: String? {
-        guard let model else { return "The database could not be opened, so there is nothing to delete here." }
+        guard let model else {
+            return "Delete All Data is unavailable because the database could not be opened. To remove "
+                + "everything by hand, quit Unreality and delete ~/Library/Application Support/com.lemacarl.unreality."
+        }
         switch model.state {
         case .idle:
             return nil
