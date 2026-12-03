@@ -109,8 +109,12 @@ final class CaptureServices {
         isStarted = true
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification) { services in
             services.runtime.runRetentionNow()
-            // Timers do not count sleep: catch up on the hours slept through.
-            if services.summariesStarted { services.summaries.trigger() }
+            // Timers do not count sleep: catch up on the hours slept through,
+            // a minute later so the network is back (an offline try counts).
+            Task {
+                try? await Task.sleep(for: .seconds(60))
+                if services.summariesStarted { services.summaries.trigger() }
+            }
             services.refreshPermissions()
         }
         observe(NotificationCenter.default, NSApplication.didBecomeActiveNotification) { services in
