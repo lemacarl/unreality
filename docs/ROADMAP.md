@@ -7,7 +7,7 @@
 | M3 | Screen capture + OCR + retention | In progress: screen capture (#23: controller #102, ScreenCaptureKit capturer #103) on-device OCR (#25), duplicate-frame detection (#24), battery/idle/lock gating (#28) and the capture store and recorder (#26) and raw-capture retention (#27) done; next: capture wiring (#108) |
 | M4 | Webcam presence verification | In progress: `FaceDetector` protocol, fake and `PresenceSample` (#30), the sampling scheduler (#32), the AVFoundation + Vision detector (#31) and presence storage with timeline markers (#33) done; next: wiring into the app (#108) |
 | M5 | AI summaries (hourly, daily, by project) | In progress: `AIClient` protocol and Claude Messages API client, text only and off by default (#34) done; next: hourly summaries (#35) |
-| M6 | Privacy controls, onboarding, permissions UX | Not started |
+| M6 | Privacy controls, onboarding, permissions UX | In progress: blocklist storage and the Exclusions settings tab (#42) done; next: onboarding and permissions (#40, #41), delete-all (#43) |
 | M7 | Polish, performance, packaging, notarisation | Not started |
 
 Details and issues: GitHub milestones.
