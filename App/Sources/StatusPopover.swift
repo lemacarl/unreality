@@ -28,10 +28,7 @@ struct StatusPopover: View {
                 }
             }
 
-            Text("Capture is not implemented yet; this only records your choice.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            CaptureStatusView(capture: model.capture)
 
             Button {
                 store.toggle()
