@@ -118,7 +118,7 @@ struct HourlySummaryRepositoryTests {
         // Two days after hour 0 starts, plus half an hour: hour -48 spans the cutoff.
         let time = FakeTime(start: Self.start.addingTimeInterval(1800))
         let job = RetentionJob(
-            captures: try database.captureRepository(rawDirectory: rawDirectory), presence: nil,
+            captures: try database.captureRepository(rawDirectory: rawDirectory), activity: nil, presence: nil,
             summaries: summaries, settings: settings, clock: time, scheduler: time
         )
         let report = job.runNow()

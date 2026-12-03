@@ -2,8 +2,9 @@ import Foundation
 import Testing
 @testable import UnrealityCore
 
-/// Records the retention calls it gets; can fail chosen steps.
-private final class RecordingCaptureRepository: CaptureRepository, @unchecked Sendable {
+/// Records the retention calls it gets; can fail chosen steps. Shared with
+/// `RetentionActivityTests`.
+final class RecordingCaptureRepository: CaptureRepository, @unchecked Sendable {
     struct Failure: Error {}
 
     private let lock = NSLock()
@@ -63,7 +64,8 @@ struct RetentionJobTests {
         _ repository: any CaptureRepository, time: FakeTime, settings: InMemorySettingsStore = InMemorySettingsStore()
     ) -> RetentionJob {
         RetentionJob(
-            captures: repository, presence: nil, summaries: nil, settings: settings, clock: time, scheduler: time
+            captures: repository, activity: nil, presence: nil, summaries: nil, settings: settings, clock: time,
+            scheduler: time
         )
     }
 
@@ -76,7 +78,7 @@ struct RetentionJobTests {
         let settings = InMemorySettingsStore()
         settings.setValue(7, for: AppSettings.contentRetentionDays)
         let job = RetentionJob(
-            captures: repository, presence: presence, summaries: nil, settings: settings, clock: time,
+            captures: repository, activity: nil, presence: presence, summaries: nil, settings: settings, clock: time,
             scheduler: time
         )
         let report = job.runNow()
@@ -135,7 +137,7 @@ struct RetentionJobTests {
         let repository = RecordingCaptureRepository()
         let reports = Reports()
         let box = JobBox()
-        let job = RetentionJob(captures: repository, presence: nil, summaries: nil,
+        let job = RetentionJob(captures: repository, activity: nil, presence: nil, summaries: nil,
                                settings: InMemorySettingsStore(), clock: time,
                                scheduler: time,
                                onReport: { report in
@@ -182,7 +184,7 @@ struct RetentionJobTests {
         let youngFile = try #require(try repository.rawCaptureURL(of: young))
         let time = FakeTime(start: start)
         let reports = Reports()
-        let job = RetentionJob(captures: repository, presence: nil, summaries: nil,
+        let job = RetentionJob(captures: repository, activity: nil, presence: nil, summaries: nil,
                                settings: InMemorySettingsStore(), clock: time,
                                scheduler: time,
                                onReport: { reports.append($0) })
@@ -237,7 +239,7 @@ struct RetentionJobStopTests {
             _ = release.wait(timeout: .now() + 30)
         }
         let job = RetentionJob(
-            captures: RecordingCaptureRepository(), presence: presence, summaries: nil,
+            captures: RecordingCaptureRepository(), activity: nil, presence: presence, summaries: nil,
             settings: InMemorySettingsStore(), clock: time, scheduler: time
         )
         let stopped = Flag()
