@@ -88,20 +88,45 @@ struct HourlySummaryRunnerTests {
         #expect(rig.statuses.value.last == .idle)
     }
 
-    @Test("a deferral that is not transient counts, and the run goes on with the next hour")
+    @Test("a deferral that is not transient counts and also ends the run")
     func badRequest() async throws {
-        let client = FakeAIClient(results: [.failure(.badRequest(errorType: "invalid_request_error"))])
+        let error = AIClientError.badRequest(errorType: "invalid_request_error")
+        let client = FakeAIClient(results: [.failure(error), .failure(.cancelled)])
         let rig = try Rig(client: client)
         try rig.activity(inHour: 0)
         try rig.activity(inHour: -1)
         await rig.runner.runOnce()
-        #expect(client.requests.count == 2)
-        let records = try rig.records()
-        #expect(records[Rig.hour(0)] == .pending(attempts: 1))
-        if case .summarized? = records[Rig.hour(-1)] {} else { Issue.record("hour -1 was not summarised") }
+        #expect(client.requests.count == 1, "a failure that hits every hour sends one request per run")
+        #expect(try rig.records() == [Rig.hour(0): .pending(attempts: 1)])
+        #expect(rig.statuses.value.last == .retrying(error))
+
+        await rig.runner.runOnce()
+        #expect(try rig.records()[Rig.hour(0)] == .pending(attempts: 2), "a cancelled call is counted too")
     }
 
-    @Test("an account error pauses every hour until summaries are switched off and on",
+    @Test("after a change to a zone off the whole hour, overlapping final hours are not resent")
+    func zoneChangeKeepsFinalHours() async throws {
+        let client = FakeAIClient(results: [
+            .failure(.overloaded(retryAfter: nil)), .failure(.overloaded(retryAfter: nil))
+        ])
+        let rig = try Rig(client: client)
+        for offset in -22...0 { try rig.activity(inHour: offset) }
+        // UTC: hour 0 is deferred (pending 1), the run ends.
+        await rig.runner.runOnce()
+        // Every UTC hour before -1 is final; -1 has no record yet.
+        for offset in -22 ... -2 {
+            try rig.summaries.save(HourlySummaryRecord(hour: Rig.hour(offset), state: .noActivity))
+        }
+        rig.zone.value = TimeZone(identifier: "Asia/Kolkata") ?? .gmt // UTC+5:30
+        await rig.runner.runOnce()
+        // Kolkata hours start at :30, so each overlaps two UTC hours. Only the
+        // one over hour -1 (no record) and hour 0 (pending) has no final overlap.
+        #expect(client.requests.count == 2, "hours overlapping a final record are not resent")
+        let shifted = try rig.records().filter { Int($0.key.start.timeIntervalSince1970) % 3600 == 1800 }
+        #expect(shifted.values.map { $0 } == [.pending(attempts: 2)], "the attempt count carries over")
+    }
+
+    @Test("an account error pauses every hour until summaries are switched off and on, or resume()",
           arguments: [AIClientError.invalidAPIKey, .billing, .permissionDenied, .notFound, .spendLimitReached])
     func accountErrorPauses(_ error: AIClientError) async throws {
         let client = FakeAIClient(results: [.failure(error), .failure(error)])
@@ -121,6 +146,11 @@ struct HourlySummaryRunnerTests {
         await rig.runner.runOnce()
         #expect(client.requests.count == 2)
         #expect(rig.statuses.value.last == .paused(error))
+
+        rig.runner.resume() // e.g. a new key saved, summaries still on
+        await rig.runner.runOnce()
+        #expect(client.requests.count == 3)
+        if case .summarized? = try rig.records()[Rig.hour(0)] {} else { Issue.record("hour 0 was not summarised") }
     }
 
     @Test("summaries off or no key ends the run without counting the hour",
