@@ -39,7 +39,7 @@ struct HourlySummaryPromptTests {
         #expect(request.effort == .low)
         #expect(request.isValid)
         // Display names and process IDs are never stored, so never sent.
-        #expect(!expected.contains("Display Name"))
+        #expect(request.messages.allSatisfy { !$0.text.contains("Display Name") })
     }
 
     @Test("the hour is shown in the given time zone")

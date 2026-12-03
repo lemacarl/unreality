@@ -98,7 +98,10 @@ public enum HourlySummaryPrompt {
         var budget = maxScreenCharacters
         var omitted = false
         for screen in screens {
-            let fresh = screen.lines.map(clean).filter { !$0.isEmpty && seen.insert($0).inserted }
+            var unique: Set<String> = []
+            let fresh = screen.lines.map(clean).filter { line in
+                !line.isEmpty && !markers.contains(line) && !seen.contains(line) && unique.insert(line).inserted
+            }
             guard !fresh.isEmpty else { continue }
             if fresh.count > maxLinesPerScreen { omitted = true }
             var kept: [String] = []
@@ -107,6 +110,7 @@ public enum HourlySummaryPrompt {
                 guard size <= budget else { break }
                 budget -= size
                 kept.append(line)
+                seen.insert(line)
             }
             if !kept.isEmpty {
                 lines.append("[\(clock.time(screen.capturedAt)) \(clean(screen.appBundleID))]")
@@ -120,6 +124,11 @@ public enum HourlySummaryPrompt {
         if omitted { lines.append("(more screen text omitted)") }
         return lines.isEmpty ? ["none"] : lines
     }
+
+    /// OCR lines that are only a redaction marker carry nothing to summarise.
+    private static let markers: Set<String> = [
+        OCRRedaction.card, OCRRedaction.code, OCRRedaction.secret, OCRRedaction.longLine
+    ]
 
     /// Whole minutes, rounded; `<1` for a span under half a minute.
     public static func minutes(_ seconds: TimeInterval) -> String {

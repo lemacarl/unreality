@@ -32,8 +32,9 @@ public enum HourlySummaryGap: Sendable, Equatable {
     /// The reply was cut off at the token limit, was empty, or stopped for
     /// another reason; a partial reply is never kept as a summary.
     case incomplete
-    /// The request itself was rejected (malformed or too large); sending it
-    /// again would fail the same way.
+    /// The request is invalid or too large for its text; sending it again
+    /// would fail the same way. (A 400 `badRequest` is deferred instead: it
+    /// can come from parameters the app controls, such as a model change.)
     case rejected(AIClientError)
 }
 
@@ -107,7 +108,7 @@ public struct HourlySummarizer: Sendable {
     static func outcome(for error: AIClientError) -> HourlySummaryOutcome {
         switch error {
         case .refused: .noSummary(.refused)
-        case .invalidRequest, .badRequest, .requestTooLarge: .noSummary(.rejected(error))
+        case .invalidRequest, .requestTooLarge: .noSummary(.rejected(error))
         default: .deferred(error)
         }
     }

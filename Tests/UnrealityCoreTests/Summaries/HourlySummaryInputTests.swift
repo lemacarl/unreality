@@ -91,6 +91,27 @@ struct HourlySummaryInputTests {
         #expect(input.screens.map(\.lines) == [["export API_KEY: [secret]"]])
     }
 
+    @Test("a site span excluded since, started in the previous hour, drops this hour's screenshots in it")
+    func crossHourSpan() throws {
+        let fixtures = try SummaryFixtures()
+        try fixtures.event(
+            "com.apple.Safari", title: "Statement", url: "https://bank.example/statements", from: -20, to: 10
+        )
+        try fixtures.capture("com.apple.Safari", at: 5, lines: ["Balance 1,234.00"])
+        let input = try fixtures.input(rules: PrivacyRules(blocklist: Blocklist(domains: ["bank.example"])))
+        #expect(input.isEmpty)
+    }
+
+    @Test("lines that are only a redaction marker are not sent")
+    func markerLines() throws {
+        let fixtures = try SummaryFixtures()
+        try fixtures.event("com.apple.Notes", title: nil, from: 0, to: 10)
+        try fixtures.capture("com.apple.Notes", at: 5, lines: [String(repeating: "z ", count: 600), "Plan"])
+        let sent = try text(try fixtures.input())
+        #expect(!sent.contains(OCRRedaction.longLine))
+        #expect(sent.contains("\nPlan\n"))
+    }
+
     @Test("screenshots no kept span vouches for are not sent")
     func uncoveredScreenshots() throws {
         let fixtures = try SummaryFixtures()

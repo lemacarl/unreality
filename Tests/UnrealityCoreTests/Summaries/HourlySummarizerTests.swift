@@ -31,8 +31,9 @@ struct HourlySummarizerTests {
         #expect(outcome == .summarized(expected))
         let fixtures = try SummaryFixtures()
         try fixtures.storeTypicalHour()
-        let request = HourlySummaryPrompt.request(for: try fixtures.input(), timeZone: SummaryFixtures.utc)
-        #expect(client.requests == [request].compactMap { $0 })
+        let input = try fixtures.input()
+        let request = try #require(HourlySummaryPrompt.request(for: input, timeZone: SummaryFixtures.utc))
+        #expect(client.requests == [request])
     }
 
     @Test("a cut-off, empty or otherwise stopped reply is no summary")
@@ -43,10 +44,10 @@ struct HourlySummarizerTests {
         }
     }
 
-    @Test("a refusal or a rejected request is final for the hour")
+    @Test("a refusal, an invalid or a too-large request is final for the hour")
     func finalOutcomes() async throws {
         #expect(try await summarize([.failure(.refused)]).0 == .noSummary(.refused))
-        for error in [AIClientError.badRequest(errorType: "invalid_request_error"), .requestTooLarge] {
+        for error in [AIClientError.invalidRequest, .requestTooLarge] {
             #expect(try await summarize([.failure(error)]).0 == .noSummary(.rejected(error)))
         }
     }
@@ -54,8 +55,11 @@ struct HourlySummarizerTests {
     @Test("settings, account and transient failures defer the hour to a later run")
     func deferred() async throws {
         let errors: [AIClientError] = [
-            .disabled, .missingAPIKey, .invalidAPIKey, .billing, .spendLimitReached, .rateLimited(retryAfter: 30),
-            .overloaded(retryAfter: nil), .server(status: 500), .network(code: -1009), .invalidResponse, .cancelled
+            .disabled, .missingAPIKey, .invalidAPIKey, .billing, .permissionDenied, .notFound, .spendLimitReached,
+            .rateLimited(retryAfter: 30), .overloaded(retryAfter: nil), .server(status: 500), .network(code: -1009),
+            .invalidResponse, .unexpectedStatus(302), .cancelled,
+            // A 400 can come from parameters the app controls, not the hour's text.
+            .badRequest(errorType: "invalid_request_error")
         ]
         for error in errors {
             let (outcome, client) = try await summarize([.failure(error)])
