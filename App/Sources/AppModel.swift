@@ -30,6 +30,8 @@ final class AppModel {
     /// Activity tracking and screen capture (#108); `nil` when the database
     /// or the capture store could not be opened.
     let capture: CaptureServices?
+    /// Delete-all (#43); `nil` when the database could not be opened.
+    let dataDeletion: DeleteAllDataModel?
     /// True when the system refused to register the pause hotkey.
     private(set) var isPauseHotkeyUnavailable = false
     @ObservationIgnored private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "app")
@@ -76,7 +78,18 @@ final class AppModel {
         let settingsWindow = SettingsWindowPresenter(activation: activation)
         activation.onSettingsWindowClose = { [weak settingsWindow] in settingsWindow?.windowDidClose() }
         self.settingsWindow = settingsWindow
-        timeline = TimelineModel(reader: timelineReader, clock: SystemClock(), privacyFilter: privacyFilter)
+        let timeline = TimelineModel(reader: timelineReader, clock: SystemClock(), privacyFilter: privacyFilter)
+        self.timeline = timeline
+        if case let .success(manager) = database {
+            // Presence (#33) and hourly summaries (#151) join the participants when they are wired.
+            let participants: [any DataDeletionParticipant] = capture.map { [$0] } ?? []
+            dataDeletion = DeleteAllDataModel(
+                participants: participants, erase: { _ = try manager.deleteAllData() },
+                onFinished: { _ = timeline.reload() }
+            )
+        } else {
+            dataDeletion = nil
+        }
         pauseHotkeyController = PauseHotkeyController(store: captureState, registrar: hotkeys, hotkey: pauseHotkey)
     }
 

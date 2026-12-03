@@ -15,7 +15,7 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             CaptureSettingsTab(settings: model.settings)
                 .tabItem { Label("Capture", systemImage: "camera.viewfinder") }
-            PrivacySettingsTab(settings: model.settings)
+            PrivacySettingsTab(settings: model.settings, dataDeletion: model.dataDeletion)
                 .tabItem { Label("Privacy", systemImage: "hand.raised") }
             BlocklistSettingsTab(model: model.blocklist)
                 .tabItem { Label("Exclusions", systemImage: "nosign") }
@@ -155,6 +155,7 @@ private struct CaptureSettingsTab: View {
 
 private struct PrivacySettingsTab: View {
     let settings: SettingsModel
+    let dataDeletion: DeleteAllDataModel?
 
     var body: some View {
         Form {
@@ -180,9 +181,13 @@ private struct PrivacySettingsTab: View {
             } header: {
                 Text("Retention")
             } footer: {
-                Text("Placeholders: nothing is captured or deleted yet. Retention jobs will use these values.")
+                Text(
+                    "Screenshots and camera checks are deleted when these periods end. "
+                        + "Activity is not deleted automatically yet."
+                )
                     .foregroundStyle(.secondary)
             }
+            DeleteAllDataSection(model: dataDeletion)
         }
         .formStyle(.grouped)
     }
