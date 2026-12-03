@@ -152,8 +152,8 @@ struct HourlySummaryRunnerTests {
         #expect(client.requests.count == 2)
         #expect(rig.statuses.value.last == .paused(error))
 
-        rig.runner.resume() // e.g. a new key saved, summaries still on
-        await rig.runner.runOnce()
+        rig.runner.resume() // e.g. a new key saved, summaries still on; runs at once
+        await rig.runner.waitUntilIdle()
         #expect(client.requests.count == 3)
         if case .summarized? = try rig.records()[Rig.hour(0)] {} else { Issue.record("hour 0 was not summarised") }
     }

@@ -25,7 +25,8 @@ public final class ScheduledWork: Sendable {
 /// timers directly. Implementations say which thread `action` runs on.
 public protocol Scheduler: Sendable {
     /// Runs `action` once after `delay`, then every `interval` (if given and
-    /// positive) until cancelled.
+    /// positive) until cancelled. Never runs `action` synchronously inside
+    /// this call, even for a zero delay: callers may hold a lock across it.
     @discardableResult
     func schedule(
         after delay: Duration,
