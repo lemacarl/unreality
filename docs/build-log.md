@@ -274,3 +274,10 @@
   - **CI:** one lint failure (`CaptureServices.init` over 50 lines), fixed by a factory.
   - **Manual check:** #194 (linked from #105).
   - **Follow-ups:** #193 (stale Capture-tab footers); raise `OnboardingContent.version` when the camera is wired in (#31/#32) and when AI summaries can be switched on (#39).
+
+- **2026-12-03:** #196 and #197 merged: permissions UX (#41).
+  - **What it does:** `PermissionsOverview` (core) turns the states the app already reads without prompting into one row per permission: Screen Recording (on, off, turned off while running), Accessibility, Automation (summarised over the running supported browsers, each listed) and Camera ("Not used in this version", neither read nor asked for). Each row has what still works without it, and actions: ask macOS (button press only), Check Again after a lost Screen Recording grant, and a link to its Privacy & Security page. Settings > Permissions shows them and re-reads them when the tab appears and when the app becomes active. The popover's settings buttons now use the same links.
+  - **What review caught:** degraded-mode texts that understated what is recorded (Accessibility off still records other apps' screenshots and screen text) or overstated it (Screen Recording off assumed titles and sites were still read); browsers that quit mid-read shown as "Denied"; a mixed denied/undecided state labelled "Denied"; no System Settings link on granted rows; the unused camera shown with a degraded mode; the macOS 15+ pane name "Screen & System Audio Recording"; settings links sent before a request to panes that list Unreality only after macOS asked (now secondary).
+  - **CI:** one lint failure (`PermissionStatus.on` under `identifier_name`'s 3-character minimum), renamed to `granted`.
+  - **Manual check:** Settings > Permissions on macOS 14 and 15/26, on #105.
+  - **Follow-ups:** when presence is wired into the app (#108, #31/#32), pass the camera permission to `CaptureServices.permissionRows` instead of `nil` and add the camera request; display mappings (`symbolName`, `settingsLabel`) live in the app target without tests.
