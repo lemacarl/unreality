@@ -8,6 +8,11 @@ public enum RetentionStep: String, Sendable, CaseIterable {
     case captures
     /// Capture files left untracked by a crash.
     case untrackedFiles
+    /// Activity events (window titles, URLs) that ended before the content
+    /// window (#130).
+    case events
+    /// Closed sessions that ended before the content window (#130).
+    case sessions
     /// Presence samples older than the content window (#33).
     case presence
     /// Hourly summaries of hours that started before the content window (#151).
@@ -22,6 +27,8 @@ public struct RetentionReport: Sendable {
     public var rawCapturesDeleted = 0
     public var capturesDeleted = 0
     public var untrackedFilesDeleted = 0
+    public var eventsDeleted = 0
+    public var sessionsDeleted = 0
     public var presenceSamplesDeleted = 0
     public var summariesDeleted = 0
     /// Steps that threw, with their error. The other steps still ran. A
@@ -35,10 +42,12 @@ public struct RetentionReport: Sendable {
 
 /// Deletes expired captures (#27): full-size screenshot files after the
 /// raw-capture window (``AppSettings/rawCaptureRetentionHours``, default 24
-/// hours), and thumbnails with their OCR text, presence samples (#33) and
-/// hourly summaries (#151, by the hour's start) after the content window (``AppSettings/contentRetentionDays``, default
-/// 30 days). Both windows are read at the start of every run, so a changed
-/// setting applies on the next run; a stored value outside the setting's
+/// hours), and thumbnails with their OCR text, activity events and closed
+/// sessions (#130, by their end; an open session never), presence samples
+/// (#33) and hourly summaries (#151, by the hour's start) after the content
+/// window (``AppSettings/contentRetentionDays``, default 30 days). Both
+/// windows are read at the start of every run, so a changed setting applies
+/// on the next run; a stored value outside the setting's
 /// range is clamped, so the raw window is never over 24 hours. Every run
 /// also deletes untracked capture files and ends by truncating the
 /// write-ahead log, retrying one that failed before.
@@ -54,6 +63,7 @@ public final class RetentionJob: @unchecked Sendable {
     public static let interval: Duration = .seconds(15 * 60)
 
     private let captures: any CaptureRepository
+    private let activity: (any ActivityRepository)?
     private let presence: (any PresenceRepository)?
     private let summaries: (any HourlySummaryRepository)?
     private let settings: any SettingsStore
@@ -67,6 +77,8 @@ public final class RetentionJob: @unchecked Sendable {
 
     public init(
         captures: any CaptureRepository,
+        // Required so wiring decides: without it activity is never purged (#130).
+        activity: (any ActivityRepository)?,
         // Required so wiring decides: without it presence is never purged.
         presence: (any PresenceRepository)?,
         // Required too: without it summaries are never purged (#151).
@@ -79,6 +91,7 @@ public final class RetentionJob: @unchecked Sendable {
         onReport: @escaping @Sendable (RetentionReport) -> Void = { _ in }
     ) {
         self.captures = captures
+        self.activity = activity
         self.presence = presence
         self.summaries = summaries
         self.settings = settings
@@ -145,6 +158,13 @@ public final class RetentionJob: @unchecked Sendable {
                 try captures.deleteCaptures(capturedBefore: contentCutoff)
             } ?? 0
             report.untrackedFilesDeleted = attempt(.untrackedFiles) { try captures.removeUntrackedRawFiles() } ?? 0
+            if let activity {
+                // Events first: a session's events end by its end.
+                report.eventsDeleted = attempt(.events) { try activity.deleteEvents(endedBefore: contentCutoff) } ?? 0
+                report.sessionsDeleted = attempt(.sessions) {
+                    try activity.deleteSessions(endedBefore: contentCutoff)
+                } ?? 0
+            }
             if let presence {
                 report.presenceSamplesDeleted = attempt(.presence) {
                     try presence.deleteSamples(sampledBefore: contentCutoff)
