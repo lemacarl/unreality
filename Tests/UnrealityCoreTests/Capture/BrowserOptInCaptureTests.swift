@@ -45,22 +45,22 @@ struct BrowserOptInCaptureTests {
         controller.receive(finderSample())
         time.advance(by: .seconds(30))
         await controller.waitForCapture()
-        let off = try #require(capturer.captures.last)
+        let allOff = try #require(capturer.captures.last)
         for id in ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.google.Chrome.canary",
                    "company.thebrowser.Browser", "com.brave.Browser", "com.microsoft.edgemac"] {
-            #expect(off.excludes(bundleID: id), "\(id)")
+            #expect(allOff.excludes(bundleID: id), "\(id)")
         }
-        #expect(!off.excludes(bundleID: "com.apple.finder"))
-        #expect(!off.excludes(bundleID: "org.mozilla.firefox"))
+        #expect(!allOff.excludes(bundleID: "com.apple.finder"))
+        #expect(!allOff.excludes(bundleID: "org.mozilla.firefox"))
 
         let safari = try safariBrowser()
         store.setValue(true, for: AppSettings.browserURLsEnabled(safari))
         time.advance(by: .seconds(30))
         await controller.waitForCapture()
-        let on = try #require(capturer.captures.last)
-        #expect(!on.excludes(bundleID: "com.apple.Safari"))
-        #expect(!on.excludes(bundleID: "com.apple.SafariTechnologyPreview"))
-        #expect(on.excludes(bundleID: "com.google.Chrome"))
+        let turnedOn = try #require(capturer.captures.last)
+        #expect(!turnedOn.excludes(bundleID: "com.apple.Safari"))
+        #expect(!turnedOn.excludes(bundleID: "com.apple.SafariTechnologyPreview"))
+        #expect(turnedOn.excludes(bundleID: "com.google.Chrome"))
         #expect(log.entries == ["captured", "captured"])
     }
 
