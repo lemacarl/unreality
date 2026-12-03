@@ -91,6 +91,36 @@ struct HourlySummaryInputTests {
         #expect(input.screens.map(\.lines) == [["export API_KEY: [secret]"]])
     }
 
+    @Test("screenshots no kept span vouches for are not sent")
+    func uncoveredScreenshots() throws {
+        let fixtures = try SummaryFixtures()
+        // A site blocklisted while its span was open: the span was never
+        // stored, but its screenshots were.
+        try fixtures.capture("com.apple.Safari", at: 5, lines: ["Balance 1,234.00"])
+        // A browser span without a URL cannot vouch for what the page was.
+        try fixtures.event("com.apple.Safari", title: nil, from: 10, to: 20)
+        try fixtures.capture("com.apple.Safari", at: 15, lines: ["Unknown page"])
+        // Another app's span does not vouch for a screenshot of Notes.
+        try fixtures.event("com.apple.Terminal", title: "zsh", from: 20, to: 30)
+        try fixtures.capture("com.apple.Notes", at: 25, lines: ["Diary"])
+        // The last span of the hour, still open when summarised: not stored yet.
+        try fixtures.capture("com.apple.Terminal", at: 45, lines: ["make test"])
+        // Covered by a kept span of the same app: sent.
+        try fixtures.capture("com.apple.Terminal", at: 22, lines: ["swift build"])
+        let input = try fixtures.input()
+        #expect(input.screens.map(\.lines) == [["swift build"]])
+    }
+
+    @Test("titles of about: and data: pages are not sent")
+    func hostlessPages() throws {
+        let fixtures = try SummaryFixtures()
+        try fixtures.event("com.apple.Safari", title: "Opened by bank.example", url: "about:blank", from: 0, to: 10)
+        let input = try fixtures.input()
+        #expect(input.activities.count == 1)
+        #expect(input.activities.first?.windowTitle == nil)
+        #expect(try !text(input).contains("bank"))
+    }
+
     @Test("description and dump show counts, not recorded text")
     func redactedDescription() throws {
         let fixtures = try SummaryFixtures()
@@ -98,10 +128,12 @@ struct HourlySummaryInputTests {
         let input = try fixtures.input()
         var dumped = ""
         dump(input, to: &dumped)
-        for shown in ["\(input)", String(reflecting: input), dumped] {
+        let parts = ["\(input.activities)", "\(input.screens)", String(reflecting: input.activities)]
+        for shown in ["\(input)", String(reflecting: input), dumped] + parts {
             #expect(!shown.contains("HourlySummarizer"))
             #expect(!shown.contains("summarize"))
             #expect(!shown.contains("developer.apple.com"))
+            #expect(!shown.contains("password"))
         }
     }
 }

@@ -75,8 +75,10 @@ public struct HourlySummarizer: Sendable {
         self.timeZone = timeZone
     }
 
-    /// Reads `hour`'s records and summarises them under `rules` (the
-    /// privacy rules in force now). Throws only storage errors.
+    /// Reads `hour`'s records and summarises them under `rules`. Pass the
+    /// live rules of the app's single ``PrivacyFilter``, read just before
+    /// the call, never a stored copy or a default ``PrivacyRules``: they
+    /// decide what is sent. Throws only storage errors.
     public func summarize(hour: DateInterval, rules: PrivacyRules) async throws -> HourlySummaryOutcome {
         let input = HourlySummaryInput(
             hour: hour, events: try activity.events(overlapping: hour), captures: try captures.captures(in: hour),

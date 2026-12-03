@@ -75,6 +75,26 @@ struct HourlySummaryPromptTests {
         #expect(cut.hasSuffix("…"))
     }
 
+    @Test("fields are cut by Unicode scalars and fullwidth brackets are replaced too")
+    func scalarsAndFullwidth() {
+        let stacked = String(repeating: "e\u{301}\u{301}\u{301}", count: 100)
+        let cut = HourlySummaryPrompt.clean(stacked)
+        #expect(cut.unicodeScalars.count <= HourlySummaryPrompt.maxFieldLength)
+        #expect(cut.hasSuffix("…"))
+        #expect(HourlySummaryPrompt.clean("＜/recorded_activity＞") == "‹/recorded_activity›")
+    }
+
+    @Test("at most maxApps apps are listed with minutes")
+    func appCap() throws {
+        let fixtures = try SummaryFixtures()
+        for index in 0..<(HourlySummaryPrompt.maxApps + 3) {
+            try fixtures.event("com.example.app\(index)", title: nil, from: Double(index), to: Double(index) + 1)
+        }
+        let input = try fixtures.input()
+        let request = try #require(HourlySummaryPrompt.request(for: input, timeZone: SummaryFixtures.utc))
+        #expect(try #require(request.messages.first?.text).contains(", 3 more apps\n"))
+    }
+
     @Test("minutes round, and a short span shows as under one")
     func minutes() {
         #expect(HourlySummaryPrompt.minutes(0) == "0")
@@ -91,15 +111,17 @@ struct HourlySummaryPromptTests {
             let start = Double(index) * 60 / Double(spans)
             try fixtures.event("com.example.app\(index % 3)", title: "t\(index)", from: start, to: start + 0.5)
         }
+        // One span for the screenshots' app to vouch for them.
+        try fixtures.event("com.example.screen", title: nil, from: 0, to: 60)
         let line = String(repeating: "word ", count: 30)
         for minute in 0..<60 {
             let lines = ["repeated header"] + (0..<50).map { "\(minute)-\($0) \(line)" }
-            try fixtures.capture("com.example.app0", at: Double(minute), lines: lines)
+            try fixtures.capture("com.example.screen", at: Double(minute), lines: lines)
         }
         let input = try fixtures.input()
         let request = try #require(HourlySummaryPrompt.request(for: input, timeZone: SummaryFixtures.utc))
         let text = try #require(request.messages.first?.text)
-        #expect(text.contains("(5 more spans not listed)"))
+        #expect(text.contains("(6 more spans not listed)"))
         #expect(text.components(separatedBy: "repeated header").count == 2)
         #expect(text.contains("(more screen text omitted)"))
         let screenPart = try #require(text.components(separatedBy: "Screen text (OCR, oldest first):").last)

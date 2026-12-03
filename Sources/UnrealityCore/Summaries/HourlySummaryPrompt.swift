@@ -19,11 +19,14 @@ public enum HourlySummaryPrompt {
     public static let effort = AIEffort.low
     /// At most this many activity spans are listed; the rest are counted.
     public static let maxActivityLines = 80
-    /// Titles, URLs and OCR lines longer than this many characters are cut.
+    /// At most this many apps are listed with their minutes; the rest are counted.
+    public static let maxApps = 20
+    /// Titles, URLs and OCR lines longer than this many Unicode scalars are
+    /// cut (scalars, not characters, so combining marks count too).
     public static let maxFieldLength = 200
     /// At most this many OCR lines are sent per screenshot.
     public static let maxLinesPerScreen = 40
-    /// At most this many characters of OCR text are sent per hour.
+    /// At most this many Unicode scalars of OCR text are sent per hour.
     public static let maxScreenCharacters = 12_000
 
     /// The instructions sent as the system prompt.
@@ -69,9 +72,10 @@ public enum HourlySummaryPrompt {
         var totals: [String: TimeInterval] = [:]
         for activity in activities { totals[activity.appBundleID, default: 0] += activity.duration }
         guard !totals.isEmpty else { return "none" }
-        return totals.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
-            .map { "\(clean($0.key)) \(minutes($0.value))" }
-            .joined(separator: ", ")
+        let sorted = totals.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
+        var listed = sorted.prefix(maxApps).map { "\(clean($0.key)) \(minutes($0.value))" }
+        if sorted.count > maxApps { listed.append("\(sorted.count - maxApps) more apps") }
+        return listed.joined(separator: ", ")
     }
 
     private static func activityLines(_ activities: [HourlySummaryInput.Activity], clock: ClockFormat) -> [String] {
@@ -99,8 +103,9 @@ public enum HourlySummaryPrompt {
             if fresh.count > maxLinesPerScreen { omitted = true }
             var kept: [String] = []
             for line in fresh.prefix(maxLinesPerScreen) {
-                guard line.count <= budget else { break }
-                budget -= line.count
+                let size = line.unicodeScalars.count
+                guard size <= budget else { break }
+                budget -= size
                 kept.append(line)
             }
             if !kept.isEmpty {
@@ -122,18 +127,26 @@ public enum HourlySummaryPrompt {
         return rounded == 0 && seconds > 0 ? "<1" : String(rounded)
     }
 
-    /// `text` on one line, cut to ``maxFieldLength`` characters, with
+    /// `text` on one line, cut to ``maxFieldLength`` Unicode scalars, with
     /// control and invisible characters turned into spaces and angle
-    /// brackets replaced, so recorded text cannot close the data tag.
+    /// brackets (also fullwidth ones) replaced, so recorded text cannot close
+    /// the data tag.
     public static func clean(_ text: String) -> String {
         let mapped = text.map { character -> Character in
-            if character == "<" { return "‹" }
-            if character == ">" { return "›" }
+            if character == "<" || character == "＜" { return "‹" }
+            if character == ">" || character == "＞" { return "›" }
             return isInvisible(character) ? " " : character
         }
         let cleaned = String(mapped).trimmingCharacters(in: .whitespaces)
-        guard cleaned.count > maxFieldLength else { return cleaned }
-        return String(cleaned.prefix(maxFieldLength - 1)) + "…"
+        guard cleaned.unicodeScalars.count > maxFieldLength else { return cleaned }
+        var cut = ""
+        var size = 0
+        for character in cleaned {
+            size += character.unicodeScalars.count
+            guard size < maxFieldLength else { break }
+            cut.append(character)
+        }
+        return cut + "…"
     }
 
     private static func isInvisible(_ character: Character) -> Bool {
