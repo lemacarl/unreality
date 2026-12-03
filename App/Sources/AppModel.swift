@@ -34,6 +34,10 @@ final class AppModel {
     let dataDeletion: DeleteAllDataModel?
     /// What the hourly summary run last reported (#151), for the AI tab.
     let summaryStatus: SummaryStatusModel
+    /// First-run onboarding (#40). Capture starts only once it is complete.
+    let onboarding: OnboardingModel
+    /// Shows the onboarding window at launch and from the status popover.
+    let onboardingWindow: OnboardingWindowController
     /// True when the system refused to register the pause hotkey.
     private(set) var isPauseHotkeyUnavailable = false
     @ObservationIgnored private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "app")
@@ -55,6 +59,8 @@ final class AppModel {
         self.summaryStatus = summaryStatus
         blocklist = BlocklistSettingsModel(store: blocklistStore, filter: privacyFilter)
         settings = SettingsModel(store: settingsStore)
+        let onboarding = OnboardingModel(settings: settingsStore)
+        self.onboarding = onboarding
         let storageLogger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "storage")
         // One database for capture and the timeline (#78).
         var capture: CaptureServices?
@@ -81,7 +87,13 @@ final class AppModel {
         }
         launchAtLogin = LaunchAtLoginModel(service: loginItems)
         let settingsWindow = SettingsWindowPresenter(activation: activation)
-        activation.onSettingsWindowClose = { [weak settingsWindow] in settingsWindow?.windowDidClose() }
+        let onboardingWindow = OnboardingWindowController(model: onboarding)
+        self.onboardingWindow = onboardingWindow
+        activation.onSettingsWindowClose = { [weak settingsWindow, weak onboardingWindow] in
+            settingsWindow?.windowDidClose()
+            // The onboarding window may still be open, or waiting to restore the policy.
+            onboardingWindow?.settingsWindowDidClose()
+        }
         self.settingsWindow = settingsWindow
         let timeline = TimelineModel(reader: timelineReader, clock: SystemClock(), privacyFilter: privacyFilter)
         self.timeline = timeline
@@ -98,8 +110,22 @@ final class AppModel {
         pauseHotkeyController = PauseHotkeyController(store: captureState, registrar: hotkeys, hotkey: pauseHotkey)
     }
 
+    /// Starts capture once onboarding is complete (#40): at once if it
+    /// already was, otherwise when the user finishes it, which the window
+    /// shown here asks for.
     func start() {
-        capture?.start()
+        if onboarding.isComplete {
+            capture?.start()
+        } else {
+            // Retention keeps deleting expired data meanwhile; nothing is recorded.
+            capture?.startMaintenance()
+            onboarding.onFinish { [weak self] in
+                // "Start Capture" starts recording, even if the hotkey paused meanwhile.
+                self?.captureState.resume()
+                self?.capture?.start()
+            }
+            onboardingWindow.show()
+        }
         do {
             try pauseHotkeyController.activate()
         } catch {
