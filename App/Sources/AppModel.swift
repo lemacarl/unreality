@@ -32,6 +32,8 @@ final class AppModel {
     let capture: CaptureServices?
     /// Delete-all (#43); `nil` when the database could not be opened.
     let dataDeletion: DeleteAllDataModel?
+    /// What the hourly summary run last reported (#151), for the AI tab.
+    let summaryStatus: SummaryStatusModel
     /// True when the system refused to register the pause hotkey.
     private(set) var isPauseHotkeyUnavailable = false
     @ObservationIgnored private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "app")
@@ -49,6 +51,8 @@ final class AppModel {
             try DatabaseManager.open(in: DatabaseManager.defaultDirectory())
         }
     ) {
+        let summaryStatus = SummaryStatusModel()
+        self.summaryStatus = summaryStatus
         blocklist = BlocklistSettingsModel(store: blocklistStore, filter: privacyFilter)
         settings = SettingsModel(store: settingsStore)
         let storageLogger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "storage")
@@ -57,7 +61,8 @@ final class AppModel {
         if case let .success(manager) = database {
             do {
                 capture = try CaptureServices(
-                    database: manager, captureState: captureState, filter: privacyFilter, settings: settingsStore
+                    database: manager, captureState: captureState, filter: privacyFilter, settings: settingsStore,
+                    onSummaryStatus: { status in Task { @MainActor in summaryStatus.status = status } }
                 )
             } catch {
                 storageLogger.error("Opening the capture store failed")
@@ -120,5 +125,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         model.stop()
+    }
+}
+
+/// The hourly summary run's last status (#151). Holds error cases only.
+@MainActor
+@Observable
+final class SummaryStatusModel {
+    var status: HourlySummaryRunStatus?
+
+    /// One line for the AI settings tab, or `nil` when there is nothing to say.
+    var message: String? {
+        switch status {
+        case nil, .off: nil
+        case .idle: "Hourly summaries are up to date."
+        case .summarizing: "Summarising the last hours…"
+        case .missingAPIKey: "No Claude API key is stored, so no summaries are made."
+        case let .paused(error):
+            "Summaries are paused: \(error). They start again when the API key or the AI settings change."
+        case let .retrying(error): "The last summary failed (\(error)); it is tried again next hour."
+        case .storageFailed: "Summaries could not be read or saved; they are tried again next hour."
+        }
     }
 }

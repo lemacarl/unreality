@@ -209,10 +209,22 @@ public struct PrivacyRules: Sendable, Equatable {
 /// rather than keeping a copy of the rules that could go stale.
 @MainActor
 public final class PrivacyFilter: ActivitySampleFilter {
-    public var rules: PrivacyRules
+    public var rules: PrivacyRules {
+        didSet {
+            guard rules != oldValue else { return }
+            for observer in rulesObservers { observer() }
+        }
+    }
+    private var rulesObservers: [@MainActor () -> Void] = []
 
     public init(rules: PrivacyRules = PrivacyRules()) {
         self.rules = rules
+    }
+
+    /// Calls `observer` after every change of ``rules`` (the hourly summary
+    /// run cancels a call in flight, #151). Kept for the filter's lifetime.
+    public func observeRulesChanges(_ observer: @escaping @MainActor () -> Void) {
+        rulesObservers.append(observer)
     }
 
     public func allowsWindowTitle(for app: FrontmostApp) -> Bool {

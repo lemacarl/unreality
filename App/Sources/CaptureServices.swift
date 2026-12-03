@@ -16,6 +16,9 @@ final class CaptureServices {
     let coordinator: ActivityCoordinator
     /// Publishes the Screen Recording permission.
     let controller: ScreenCaptureController
+    /// Hourly summaries (#151): sends nothing unless AI summaries are on and
+    /// a Claude API key is stored.
+    let summaries: HourlySummaryRunner
     /// Built once and kept: a fresh instance starts unlocked and misses
     /// earlier lock notifications. The presence gate must share this one
     /// instance when it is wired (#119).
@@ -35,6 +38,9 @@ final class CaptureServices {
     private var activity: (any NSObjectProtocol)?
     /// Between `start()` and `stop()`; delete-all resumes capture only then.
     private var isStarted = false
+    /// The hourly summary run is scheduled: from the end of the launch steps
+    /// to `stop()` or delete-all. A wake triggers a run only then.
+    private var summariesStarted = false
     /// Capture was running when delete-all stopped it.
     private var resumesAfterDeletion = false
     /// The launch's `runtime.start()`, awaited by delete-all so capture cannot
@@ -43,7 +49,8 @@ final class CaptureServices {
 
     init(
         database: DatabaseManager, captureState: CaptureStateStore, filter: PrivacyFilter,
-        settings: any SettingsStore
+        settings: any SettingsStore,
+        onSummaryStatus: @escaping @Sendable (HourlySummaryRunStatus) -> Void = { _ in }
     ) throws {
         let captures = try database.captureRepository()
         let clock = SystemClock()
@@ -70,7 +77,7 @@ final class CaptureServices {
         let writer = RepositoryRecordWriter(repository: database.activityRepository()) { _ in
             logger.error("Writing activity failed")
         }
-        runtime = CaptureRuntime(
+        let runtime = CaptureRuntime(
             coordinator: coordinator, pipeline: ActivityPipeline(filter: filter, writer: writer),
             idleMonitor: IdleMonitor(
                 source: CGEventSourceIdleSource(), clock: clock, scheduler: main, settings: settings
@@ -81,6 +88,14 @@ final class CaptureServices {
                 Self.retentionJob(database: database, captures: captures, settings: settings, onReport: onReport)
             }
         )
+        self.runtime = runtime
+        let summaries = Self.summaryRunner(
+            database: database, captures: captures, settings: settings, filter: filter, runtime: runtime,
+            writer: writer, onStatus: onSummaryStatus
+        )
+        // A blocklist or URL setting change cancels a call in flight; the hour is rebuilt.
+        filter.observeRulesChanges { summaries.rulesChanged() }
+        self.summaries = summaries
         self.writer = writer
         browserAutomation = BrowserAutomationModel(
             provider: browserURLs, apps: WorkspaceRunningApps(), isTracked: { filter.allowsWindowTitle(for: $0) }
@@ -97,6 +112,8 @@ final class CaptureServices {
         isStarted = true
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification) { services in
             services.runtime.runRetentionNow()
+            // Timers do not count sleep: catch up on the hours slept through.
+            if services.summariesStarted { services.summaries.trigger() }
             services.refreshPermissions()
         }
         observe(NotificationCenter.default, NSApplication.didBecomeActiveNotification) { services in
@@ -110,6 +127,10 @@ final class CaptureServices {
             for step in runtime.launchFailures {
                 logger.error("Capture launch step failed: \(step.rawValue, privacy: .public)")
             }
+            // After the launch steps, so the first run reads repaired sessions.
+            guard isStarted else { return }
+            summariesStarted = true
+            summaries.start()
         }
     }
 
@@ -117,6 +138,8 @@ final class CaptureServices {
     /// quitting right after does not lose it.
     func stop() {
         isStarted = false
+        summariesStarted = false
+        summaries.stop()
         runtime.stop()
         writer.waitUntilIdle()
         for (center, observer) in observers { center.removeObserver(observer) }
@@ -162,6 +185,38 @@ final class CaptureServices {
         }
     }
 
+    /// The hourly summary run on the app's database, with the Claude client
+    /// (Keychain key, settings switch), the filter's live rules and the
+    /// capture runtime's activity flush. Logs status changes by case only.
+    nonisolated private static func summaryRunner(
+        database: DatabaseManager, captures: any CaptureRepository, settings: any SettingsStore,
+        filter: PrivacyFilter, runtime: CaptureRuntime, writer: RepositoryRecordWriter,
+        onStatus: @escaping @Sendable (HourlySummaryRunStatus) -> Void
+    ) -> HourlySummaryRunner {
+        let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "summaries")
+        return HourlySummaryRunner(
+            client: ClaudeAIClient(secrets: KeychainSecretStore(), settings: settings),
+            activity: database.activityRepository(), captures: captures,
+            summaries: database.hourlySummaryRepository(), settings: settings, clock: SystemClock(),
+            scheduler: DispatchScheduler(), timeZone: { TimeZone.autoupdatingCurrent },
+            rules: { await MainActor.run { filter.rules } },
+            flushActivity: { date in
+                await runtime.flushActivity(through: date)
+                // The flushed span must be in the database before the hour is read.
+                writer.waitUntilIdle()
+            },
+            onStatus: { status in
+                switch status {
+                case .paused, .storageFailed, .missingAPIKey:
+                    logger.error("Hourly summaries: \(String(describing: status), privacy: .public)")
+                case .off, .idle, .summarizing, .retrying:
+                    break
+                }
+                onStatus(status)
+            }
+        )
+    }
+
     /// Retention on a utility queue; failed steps are logged by name only.
     nonisolated private static func retentionJob(
         database: DatabaseManager, captures: any CaptureRepository, settings: any SettingsStore,
@@ -195,12 +250,18 @@ final class CaptureServices {
     }
 }
 
-/// Delete-all (#43): capture is stopped, and its screenshot, activity and
-/// retention writes finish, before anything is deleted.
+/// Delete-all (#43): the hourly summary run and capture are stopped, and
+/// their screenshot, activity, summary and retention writes finish, before
+/// anything is deleted.
 extension CaptureServices: DataDeletionParticipant {
     func stopForDeletion() async {
         resumesAfterDeletion = isStarted
         await startTask?.value
+        // Before capture: a run flushes activity through the runtime, and a
+        // call in flight must not store its reply after the delete.
+        summariesStarted = false
+        summaries.stop()
+        await summaries.waitUntilIdle()
         await runtime.stopAndWaitForWrites()
         let writer = writer
         await Task.detached(priority: .userInitiated) {
@@ -213,5 +274,7 @@ extension CaptureServices: DataDeletionParticipant {
         guard resumesAfterDeletion, isStarted else { return }
         resumesAfterDeletion = false
         await runtime.start()
+        summariesStarted = true
+        summaries.start()
     }
 }
