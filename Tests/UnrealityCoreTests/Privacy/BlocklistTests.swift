@@ -49,7 +49,10 @@ struct BlocklistTests {
     func emptyEntries() {
         let list = Blocklist(bundleIDPatterns: ["", "  ", ".*", "*", "com.*.app", "*.example", "com.ex*.*"],
                              domains: ["", " ", "*.", "https://", "exa mple.com", "[::1", "*", "com.*", "a.*.b",
-                                       "*.com", "com", "localhost", ".com", "ch%zzse.com", "ch%2Fase.com"])
+                                       "*.com", "com", "localhost", ".com", "ch%zzse.com", "ch%2Fase.com",
+                                       // #212: browsers read `\` as `/`; wrapped URLs are not unwrapped.
+                                       "https://bank.com\\@other.com/", "bank.com\\@other.com",
+                                       "view-source:https://bank.com/x", "blob:https://bank.com/id"])
         #expect(list == .empty)
         #expect(!list.excludes(bundleID: ""))
         #expect(!list.excludes(bundleID: "*"))

@@ -210,6 +210,10 @@ public struct Blocklist: Sendable, Equatable {
     private static func normaliseDomain(_ entry: String) -> String? {
         var domain = entry.trimmingCharacters(in: .whitespacesAndNewlines)
         domain = removingScheme(domain)
+        // Browsers read `\` before the query as `/`, so `bank.com\@other.com`
+        // is bank.com to them but other.com here: fail closed, as
+        // URLRedaction does for visited URLs.
+        if domain.prefix(while: { !"?#".contains($0) }).contains("\\") { return nil }
         if let end = domain.firstIndex(where: { "/?#".contains($0) }) { domain = String(domain[..<end]) }
         if let atSign = domain.lastIndex(of: "@") { domain = String(domain[domain.index(after: atSign)...]) }
         if domain.hasPrefix("[") {
