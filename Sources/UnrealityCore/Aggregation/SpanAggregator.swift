@@ -30,6 +30,11 @@ import Foundation
 ///   paused or excluded time starts counting only once tracking resumes.
 /// - Spans are split at local midnight (per `calendar`), so every emitted
 ///   span lies within one calendar day. Sessions are not split.
+/// - `flush(date)` writes the part of the open span (activity or idle)
+///   before `date` and keeps it open from `date`, in the same session, so
+///   a long span is stored up to an hour boundary before the hour is
+///   summarised (#151). It ends nothing and changes no other state; with no span
+///   open, or one opened at or after `date`, it emits nothing.
 /// - Zero-length spans are never emitted. An input timestamped earlier than
 ///   the previous one is treated as happening at the previous one, so
 ///   output never goes backwards or overlaps.
@@ -43,6 +48,8 @@ public struct SpanAggregator: Sendable {
         case boundary(ActivityBoundary)
         case idleStarted(Date)
         case idleEnded(Date)
+        /// Write the open span up to the date and keep it open from there.
+        case flush(Date)
     }
 
     public enum Output: Sendable, Equatable {
@@ -119,6 +126,8 @@ public struct SpanAggregator: Sendable {
                 resumed.timestamp = time
                 startActivity(resumed, into: &outputs)
             }
+        case let .flush(date):
+            flush(at: date, into: &outputs)
         }
         return outputs
     }
@@ -165,6 +174,23 @@ public struct SpanAggregator: Sendable {
             break
         }
         open = nil
+    }
+
+    private mutating func flush(at date: Date, into outputs: inout [Output]) {
+        switch open {
+        case let .activity(sample) where sample.timestamp < date:
+            closeOpenSpan(at: date, into: &outputs)
+            var rest = sample
+            rest.timestamp = date
+            open = .activity(rest)
+        case let .idle(since) where since < date:
+            closeOpenSpan(at: date, into: &outputs)
+            open = .idle(since: date)
+        default:
+            return
+        }
+        // Later inputs are clamped to `date`, so the rest never overlaps what was written.
+        lastTime = max(lastTime ?? date, date)
     }
 
     private mutating func endSession(at time: Date, into outputs: inout [Output]) {
