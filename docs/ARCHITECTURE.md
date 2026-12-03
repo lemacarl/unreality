@@ -246,6 +246,7 @@ Contract (unset reads as default, set replaces, remove restores the default and 
 | `settings_contentRetentionDays` | 30 | 1–365 | thumbnails and OCR text of kept screenshots (#26 sets the default of 30 days); `RetentionJob` (#27), on every run, through `CaptureRepository.deleteCaptures(capturedBefore:)`; activity events and closed sessions (#130), presence samples (#33) and hourly summaries (#151) too |
 | `settings_duplicateFrameTolerancePermille` | 5 | 0–50 | `DuplicateFrameDetector` (#24), on every check: thousandths of the screen that may change for a screenshot to be skipped |
 | `settings_aiSummariesEnabled` | false | Bool | `ClaudeAIClient` (#34), before every request: off sends nothing. Shown in the AI tab from #39 |
+| `settings_onboardingCompletedVersion` | 0 (never) | 0–1000 | `OnboardingModel` (#40): the onboarding version the user last finished; onboarding is shown while it is below `OnboardingContent.version` |
 
 The window is a SwiftUI `Settings` scene (`App/Sources/SettingsView.swift`) with tabs General (launch at login; pause shortcut, read-only, and whether it registered; rebinding is not built), Capture (idle threshold; duplicate-screenshot threshold, shown as a percentage), Privacy (retention windows), Exclusions (the blocklist, #42: your apps and sites with add and remove, an app picker that reads the chosen app's bundle ID, and every default by category with a switch that asks before turning it off; refused entries show why and are announced to VoiceOver) and AI (stub; the API key will go to the Keychain, never settings). `AppModel` owns the `SettingsModel` and the `BlocklistSettingsModel`, which it creates first so the stored blocklist is in the `PrivacyFilter` before anything reads it.
 
@@ -257,6 +258,13 @@ A click in the menu-bar popover does not make an `LSUIElement` app active, so a 
 3. When the window closes (`NSWindow.willCloseNotification`), restore the accessory policy. So a Dock icon and app menu show only while settings are open.
 
 The window is recognised by SwiftUI's identifier for the `Settings` scene window (`com_apple_SwiftUI_Settings_window`), which is not public API: if it changes, the window still opens and is activated, but is not ordered front explicitly, the Dock icon stays until quit, and the log line "No settings window found" appears in Console. The ordering is unit-tested with the fake; that the window really ends up in front with focus is a manual check on macOS 14 and 26 (CONTRIBUTING, "Manual checks"), not yet confirmed on real clicks.
+
+## Onboarding
+First-run onboarding (#40), `Sources/UnrealityCore/Onboarding/`. Pure core; the window that shows it is in the app.
+
+- **`OnboardingContent`** holds the pages as plain text: welcome, apps/windows/websites, screenshots and screen text, camera presence, AI summaries, and the user's controls. Each page lists the `OnboardingSignal`s it explains (app and window titles, browser URLs, idle time, screenshots, screen text, camera presence, AI summaries); a test fails if a signal has no page, or one is explained twice, and the retention and idle figures in the text are checked against the settings' defaults. The text describes shipped behaviour and must change with it (and with docs/PRIVACY.md). `version` (now 1) is raised only when people who finished an earlier version should see it again.
+- **`OnboardingModel`** (`@MainActor`, `@Observable`) steps through the pages (`next()`, `back()`, clamped), and `finish()`, only on the last page, stores the version in `settings_onboardingCompletedVersion` and calls the `onFinish(_:)` handlers once. `isComplete` is true when the stored version is at least the current one; a missing or wrong-typed value reads as never finished. To see onboarding again: `defaults delete com.lemacarl.unreality settings_onboardingCompletedVersion`.
+- Tests: `OnboardingTests` (content coverage and defaults, navigation, finishing, persistence, versions).
 
 ## Launch at login
 Launch at login (#56, ADR 0001: `SMAppService`). Protocol, fake and model in UnrealityCore (`LoginItem.swift`), the real service in UnrealityPlatform:
