@@ -98,14 +98,15 @@ struct RunnerRig {
     let statuses = Locked<[HourlySummaryRunStatus]>([])
     let runner: HourlySummaryRunner
 
-    init(client: any AIClient, enabled: Bool = true) throws {
+    init(client: any AIClient, enabled: Bool = true, scheduler: (any Scheduler)? = nil) throws {
         fixtures = try SummaryFixtures()
         summaries = fixtures.database.hourlySummaryRepository()
         settings.setValue(enabled, for: AppSettings.aiSummariesEnabled)
         let (rules, zone, flushes, statuses) = (rules, zone, flushes, statuses)
         runner = HourlySummaryRunner(
             client: client, activity: fixtures.activity, captures: fixtures.captures, summaries: summaries,
-            settings: settings, clock: time, scheduler: time, timeZone: { zone.value }, rules: { rules.value },
+            settings: settings, clock: time, scheduler: scheduler ?? time, timeZone: { zone.value },
+            rules: { rules.value },
             flushActivity: { flushes.append($0) }, onStatus: { statuses.append($0) }
         )
     }
@@ -123,5 +124,27 @@ struct RunnerRig {
 
     func records() throws -> [DateInterval: HourlySummaryRecord.State] {
         Dictionary(uniqueKeysWithValues: try summaries.records(in: Self.everything).map { ($0.hour, $0.state) })
+    }
+}
+
+/// A scheduler whose actions run only when the test says, even after they
+/// were cancelled: like a `DispatchScheduler` timer already firing.
+final class ManualScheduler: Scheduler, @unchecked Sendable {
+    private let lock = NSLock()
+    private var scheduled: [@Sendable () -> Void] = []
+
+    var count: Int { lock.withLock { scheduled.count } }
+
+    func schedule(
+        after delay: Duration, repeating interval: Duration?, _ action: @escaping @Sendable () -> Void
+    ) -> ScheduledWork {
+        lock.withLock { scheduled.append(action) }
+        return ScheduledWork {}
+    }
+
+    /// Runs the `index`th action scheduled so far.
+    func fire(_ index: Int) {
+        let action = lock.withLock { scheduled[index] }
+        action()
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import UnrealityCore
 
-@Suite("Hourly summary runner scheduling and cancellation (#151)")
+@Suite("Hourly summary runner scheduling and cancellation (#151)", .timeLimit(.minutes(1)))
 struct HourlySummaryRunnerControlTests {
     private typealias Rig = RunnerRig
 
