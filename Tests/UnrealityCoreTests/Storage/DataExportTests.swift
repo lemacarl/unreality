@@ -71,7 +71,7 @@ struct DataExportTests {
         #expect(root["version"] as? Int == 1)
         #expect(root["exportedAt"] as? String == "2027-01-15T09:00:00.500Z")
         let tables = try #require(root["tables"] as? [String: [[String: Any]]])
-        #expect(Set(tables.keys) == Set(try manager.dataTableNames()))
+        #expect(Set(tables.keys) == Set(try manager.exportedTableNames()))
         #expect(result == DataExportResult(tables: tables.count, rows: 9))
 
         let events = try #require(tables["events"])
@@ -137,7 +137,7 @@ struct DataExportTests {
 
         let result = try manager.exportData(as: .csv, to: destination, exportedAt: exportedAt)
 
-        let names = try manager.dataTableNames()
+        let names = try manager.exportedTableNames()
         #expect(result == DataExportResult(tables: names.count, rows: 9))
         #expect(try TestCaptures.mode(destination) == 0o700)
         let written = try files.contentsOfDirectory(atPath: destination.path(percentEncoded: false)).sorted()
@@ -201,7 +201,7 @@ struct DataExportTests {
 
         let result = try manager.exportData(as: .json, to: directory.appending(path: "e.json"), exportedAt: start)
 
-        #expect(result == DataExportResult(tables: try manager.dataTableNames().count, rows: 0))
+        #expect(result == DataExportResult(tables: try manager.exportedTableNames().count, rows: 0))
     }
 }
 

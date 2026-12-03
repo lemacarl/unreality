@@ -14,6 +14,7 @@ enum Migrations {
         migrator.registerMigration("v3_presence", migrate: createPresence)
         migrator.registerMigration("v4_summaries", migrate: createSummaries)
         migrator.registerMigration("v5_daily_summaries", migrate: createDailySummaries)
+        migrator.registerMigration("v6_projects", migrate: createProjects)
         return migrator
     }
 
@@ -107,6 +108,28 @@ enum Migrations {
             table.column("gap_reason", .text)
             table.column("attempts", .integer).notNull().defaults(to: 0)
             table.check(sql: "day_end > day_start")
+        }
+    }
+
+    /// Projects and their grouping rules (#37): user-written configuration,
+    /// kept by delete-all (`tablesKeptByDeleteAll`) like the settings, with
+    /// their `sqlite_sequence` counters, so a deleted project's id is never
+    /// reused (a stale rule list cannot attach to a new project). Rules are
+    /// in one global order (`position`), since the first matching rule wins
+    /// across projects.
+    private static func createProjects(_ database: Database) throws {
+        try database.create(table: "projects") { table in
+            table.autoIncrementedPrimaryKey("id")
+            table.column("name", .text).notNull()
+        }
+        try database.create(table: "project_rules") { table in
+            table.primaryKey("id", .integer)
+            table.column("project_id", .integer).notNull().indexed()
+                .references("projects", onDelete: .cascade)
+            table.column("position", .integer).notNull().unique()
+            table.column("app", .text)
+            table.column("site", .text)
+            table.column("title_contains", .text)
         }
     }
 }

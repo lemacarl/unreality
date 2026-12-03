@@ -22,9 +22,10 @@ public struct DataExportResult: Sendable, Equatable {
 
 /// Export (#162): writes everything Unreality stored to a file the user chose.
 extension DatabaseManager {
-    /// Writes every table delete-all empties (``tablesKeptByDeleteAll`` is
-    /// left out, so a table added by a later migration is exported without
-    /// a code change) to `destination`, read in one snapshot, so the export
+    /// Writes every table delete-all empties (so a table added by a later
+    /// migration is exported without a code change) and the user's projects
+    /// and rules (``configurationTables``; only `grdb_migrations` is left
+    /// out) to `destination`, read in one snapshot, so the export
     /// is consistent while capture keeps writing. Every row is written as
     /// stored, including individual presence checks, except that columns
     /// declared `BLOB` (thumbnails) are left out: images are never exported,
@@ -131,12 +132,21 @@ extension DatabaseManager {
 
     /// The tables to export, with the columns written, in name order.
     static func exportTables(_ database: Database) throws -> [ExportTable] {
-        try dataTables(database).map { name in
+        try exportedTables(database).map { name in
             let columns = try database.columns(in: name)
                 .filter { ExportColumn.Kind($0.type) != .blob }
                 .map { ExportColumn(name: $0.name, kind: .init($0.type)) }
             return ExportTable(name: name, columns: columns)
         }
+    }
+}
+
+extension DatabaseManager {
+    /// Names of the tables exported, in name order: ``dataTables(_:)`` and
+    /// the ``configurationTables`` that exist.
+    static func exportedTables(_ database: Database) throws -> [String] {
+        let configuration = try configurationTables.filter { try database.tableExists($0) }
+        return (try dataTables(database) + configuration).sorted()
     }
 }
 

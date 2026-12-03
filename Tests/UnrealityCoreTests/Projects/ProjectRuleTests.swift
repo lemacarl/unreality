@@ -78,7 +78,7 @@ struct ProjectRuleTests {
         #expect(bucket("example.com:8080", "https://example.com/") == .project(1))
     }
 
-    @Test("title text: without case or diacritics, the way a file path is matched")
+    @Test("title text: without case or diacritics, as editors show file and project names")
     func titles() {
         let rules = ProjectRuleSet([ProjectRule(projectID: 1, titleContains: "unreality")])
         let vscode = "com.microsoft.VSCode"
