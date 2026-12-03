@@ -190,6 +190,18 @@ Control (`HourlySummaryRunner+Control.swift`), with a `Scheduler`:
 
 Tests: `HourlySummaryRunnerTests`, `HourlySummaryRunnerControlTests` and `HourlySummaryRunnerStopTests` (`FiringScheduler` fires cancelled ticks; FakeAIClient and a gated client whose calls wait until released or cancelled, `FakeTime` as clock and scheduler, in-memory database; waits use `Task.sleep`, never `DispatchQueue.global`).
 
+## Daily summaries (#36)
+Pure logic in UnrealityCore (`Summaries/`), tested against stored hourly records; nothing calls the real API in tests. Not stored or run in the app yet (follow-up issue).
+
+| Type | Role |
+|---|---|
+| `DailySummaryInput` | Built from the `HourlySummaryRecord`s of `recordRange(for: day)` (the day and the hour before it) at `now`, for a local day from `day(containing:timeZone:)` (`Calendar.dateInterval(of: .day)`: 23 or 25 hours across a daylight saving change, also where the change happens at midnight). Lists the summarised hours **starting** in the day (trimmed text, oldest first) and counts hours with no activity and hours without a summary (no summary, unreadable, empty text; a pending row older than `HourlySummaryRunner.lookback` is unknown, like a missing row, and not counted). `waitingHours`: local hours of the day within the lookback that no final record overlaps (the runner's overlap rule, so a pending row superseded by a final row of another zone's hour does not wait). `isReady` once `day.end + delayAfterHour` has passed and none is waiting. Keeps the `TimeZone`. Nothing is read from the activity or capture tables. Redacted `description`/`dump` (also for each `Hour`) |
+| `DailySummaryPrompt` | Builds the day's single `AIRequest`, or `nil` unless ready and non-empty: fixed system prompt (unlisted hours are unknown, not idle), one user turn with the date and UTC offset, the counts and one `HH:MM–HH:MM: text` line per summarised hour (with `(UTC±hh:mm)` when its offset differs from the day's) inside `<hourly_summaries>` tags. Each hour's text goes through `HourlySummaryPrompt.clean(_:maxLength:)` (one line, angle brackets replaced) and is cut to 1,500 Unicode scalars; at most 30,000 per day, further hours counted as not listed. `maxTokens` 4,000 with `effort: .low`. Deterministic for fixture tests |
+
+Hours with no record at all and outside the lookback (summaries off, the app not running, or left behind by a pause, a missing key or a deferral) are simply not listed. The hourly summaries were checked against the privacy rules of their own time; the rollup sends them as stored (see docs/PRIVACY.md, "Daily summaries").
+
+Tests: `DailySummaryInputTests` (counting, readiness at the day's end, missing and pending hours, superseded and stale rows, local days across daylight saving changes including Santiago's midnight change, reading back through `HourlySummaryRepository`), `DailySummaryPromptTests` (exact prompt fixture, time zones, UTC offsets after a change, injection, per-hour and per-day bounds), with `DailySummaryFixtures`.
+
 ## Repository layout
 | Path | Contents |
 |---|---|
