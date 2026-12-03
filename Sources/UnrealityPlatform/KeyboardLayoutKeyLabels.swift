@@ -24,7 +24,7 @@ public final class KeyboardLayoutKeyLabels: KeyLabelProvider {
             }
             return UCKeyTranslate(
                 layout, UInt16(keyCode), UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
-                OptionBits(kUCKeyTranslateNoDeadKeysBit), &deadKeyState, characters.count, &length, &characters
+                OptionBits(1 << kUCKeyTranslateNoDeadKeysBit), &deadKeyState, characters.count, &length, &characters
             )
         }
         guard status == noErr, length > 0 else { return nil }

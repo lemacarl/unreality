@@ -17,6 +17,7 @@ struct PauseShortcutSection: View {
             Label(check.status.message(for: check.hotkey), systemImage: check.status.symbolName)
                 .foregroundStyle(check.status.needsAttention ? Color.orange : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(check.status.message(for: check.hotkey, spoken: true))
             if check.status == .testing {
                 Button("Cancel Test") { check.cancelTest() }
             } else if check.status.isTestable {
@@ -34,8 +35,8 @@ struct PauseShortcutSection: View {
                 .foregroundStyle(.secondary)
         }
         .onChange(of: check.status) { _, status in
-            guard status == .verified || status == .notReceived else { return }
-            AccessibilityNotification.Announcement(status.message(for: check.hotkey)).post()
+            guard [.testing, .verified, .notReceived].contains(status) else { return }
+            AccessibilityNotification.Announcement(status.message(for: check.hotkey, spoken: true)).post()
         }
         .onDisappear { check.cancelTest() }
     }
@@ -60,14 +61,16 @@ extension PauseHotkeyStatus {
     }
 
     /// Settings text for the shortcut's state.
-    func message(for hotkey: Hotkey) -> String {
+    /// - Parameter spoken: names the keys in words for VoiceOver.
+    func message(for hotkey: Hotkey, spoken: Bool = false) -> String {
+        let keys = spoken ? hotkey.spokenDescription : hotkey.displayString
         let fallback = "Use the menu-bar icon to pause and resume."
         switch self {
         case .inactive: return "Not registered yet."
         case let .unsupported(reason): return "This shortcut cannot work: \(reason.explanation). \(fallback)"
         case .unavailable: return "macOS refused this shortcut. \(fallback)"
         case .untested: return "Not tested yet. Another app may use the same keys."
-        case .testing: return "Press \(hotkey.displayString) now. This press will not pause capture."
+        case .testing: return "Press \(keys) now. This press will not pause or resume capture."
         case .verified: return "Works: the test press reached \(AppIdentity.displayName)."
         case .verifiedEarlier: return "Worked when last tested. Test again if pressing it stops pausing capture."
         case .notReceived:
@@ -82,7 +85,7 @@ extension PauseHotkeyStatus {
         switch self {
         case .verified, .verifiedEarlier, .testing, .inactive: return "Shortcut: \(shortcut)"
         case .untested: return "Shortcut \(shortcut) is not tested. Test it in Settings."
-        case .notReceived: return "Shortcut \(shortcut) did not arrive in its test."
+        case .notReceived: return "Shortcut \(shortcut) did not arrive in its test. Try again in Settings."
         case .unavailable, .unsupported: return "Shortcut \(shortcut) could not be registered."
         }
     }

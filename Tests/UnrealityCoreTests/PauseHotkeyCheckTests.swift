@@ -70,7 +70,8 @@ struct PauseHotkeyCheckTests {
         time.advance(by: .seconds(1))
         #expect(check.status == .notReceived)
         #expect(check.status.needsAttention)
-        // A late press pauses capture as normal.
+        // A press after the late window pauses capture as normal.
+        time.advance(by: PauseHotkeyCheck.lateWindow)
         registrar.press(.defaultPause)
         #expect(store.isPaused)
         #expect(check.status == .notReceived)
