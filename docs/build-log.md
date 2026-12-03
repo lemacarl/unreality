@@ -267,3 +267,10 @@
   - **Waiting on the owner:** privacy decision D1 (decision card in the project thread, mirrored on #50): withhold hourly summaries written before a later exclusion from the day request (recommended), send them as stored, or skip the day.
   - **Follow-ups:** #179 (store and schedule daily summaries: table, retention, delete-all, run inside the hourly loop, lookback, D1, `now` from the clock), cross-link on #39.
 
+- **2026-12-03:** #190 and #191 merged: first-run onboarding (#40).
+  - **What it does:** at first launch (and once on existing installs) a welcome window explains each signal on six pages: apps, window titles and URLs, idle time, screenshots and screen text, camera presence (not used yet), AI summaries (off by default), and the user's controls. Capture starts only when the user presses "Start Capture"; until then the popover offers "Continue Setup…" and hides the capture controls. Completion is stored as a version (`settings_onboardingCompletedVersion`), so a later version that explains something new is shown again.
+  - **Upkeep meanwhile:** `CaptureMaintenance` repairs crash-left sessions, removes untracked raw files and runs retention every 15 minutes while onboarding is pending, so expired data is still deleted; it records nothing.
+  - **What review caught:** onboarding text that overstated privacy (raw screenshots "deleted within 24 hours", exclusions without their limits, Safari private windows and Chrome incognito windows behind others being captured, URL paths kept, the icon not showing every state, bank defaults); retention gated behind onboarding; a capture start racing delete-all; Dock-icon handoff between the onboarding and settings windows; a session repair that could run after capture opened a session.
+  - **CI:** one lint failure (`CaptureServices.init` over 50 lines), fixed by a factory.
+  - **Manual check:** #194 (linked from #105).
+  - **Follow-ups:** #193 (stale Capture-tab footers); raise `OnboardingContent.version` when the camera is wired in (#31/#32) and when AI summaries can be switched on (#39).
