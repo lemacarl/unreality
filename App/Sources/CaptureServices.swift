@@ -273,6 +273,7 @@ extension CaptureServices: DataDeletionParticipant {
         guard resumesAfterDeletion, isStarted else { return }
         resumesAfterDeletion = false
         await runtime.start()
+        guard isStarted else { return } // stopped (quit) meanwhile
         summariesStarted = true
         summaries.start()
     }

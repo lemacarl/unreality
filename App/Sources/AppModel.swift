@@ -140,7 +140,7 @@ final class SummaryStatusModel {
         case nil, .off: nil
         case .idle: "Hourly summaries are up to date."
         case .summarizing: "Summarising the last hours…"
-        case .missingAPIKey: "No Claude API key is stored, so no summaries are made."
+        case .missingAPIKey: "No Claude API key is stored, or the Keychain could not be read, so no summaries are made."
         case let .paused(error):
             "Summaries are paused: \(error). They start again when the API key or the AI settings change."
         case let .retrying(error): "The last summary failed (\(error)); it is tried again next hour."
