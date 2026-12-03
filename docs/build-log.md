@@ -165,3 +165,12 @@
 **Waiting on the owner:** the "Exclusions tab (#42)" manual check in CONTRIBUTING (`needs-manual-test` on #146; added to #105). Whoever merges #143 second must keep `BlocklistSettingsModel` first in `AppModel.init`.
 
 **Follow-ups filed:** #150 (unreadable stored value, more tests, localisation of category names); delete-all note on #43.
+
+## 2026-12-03 — Capture runs in the app (#108)
+**Merged:** #134 (real screenshot pixels for OCR, encoding and dedupe, #110/#111), #135 (capture timeout, at most two outstanding requests), #136 (independent lock signals, #119), #138 (Accessibility loss restarts the activity source, so a browser in front fails closed), #137 (OCR secrets filter, #109), #139 (`CaptureRuntime`: launch order, fan-out, duplicate-frame skipping, retention reports, #112/#99) and #143 (`CaptureServices` in the app on one database, #78). All squash, after independent code, functional and privacy/security reviews (two or three rounds each). Retention runs at launch, every 15 minutes and on wake; permission prompts appear only from the popover buttons; logs name steps only.
+
+**What review caught:** a trust loss followed by a re-grant (and a grant followed by a revoke) between two checks went unnoticed (#138, three rounds); OTP punctuation, prefixed and quoted assignments, PEM bodies and bare URL paths escaped redaction (#137); a frame the recorder dropped stayed the dedupe reference, and the idle end at stop was lost (#139); quitting did not wait for the last activity write, and PRIVACY.md still said activity and retention were not running (#143).
+
+**Waiting on the owner:** manual checks in #147 (capture with the app's own grants, gating, retention, quit; linked from #105). Browsers are not captured until Automation can be granted from the app (#142).
+
+**Follow-ups filed:** #142 (Automation button), #147 (manual checks, absorbs #99), #154 (popover status and recovery), #155 (test gaps), #156 (OCR redaction gaps), #157 (capture correctness); carry-forward on #43 (wait for pending writes before delete-all).
