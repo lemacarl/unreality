@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import UnrealityCore
+@testable import UnrealityCore
 
 /// Recorded data for the hourly summary tests, stored the only way the app
 /// can store it: through the privacy rules, into an in-memory database.
@@ -19,7 +19,8 @@ struct SummaryFixtures {
     init() throws {
         database = try DatabaseManager.inMemory()
         activity = database.activityRepository()
-        captures = try database.captureRepository()
+        // Full-size images are never stored here (`fullSize: nil`), so the folder stays empty.
+        captures = try database.captureRepository(rawDirectory: TestCaptures.temporaryDirectory())
     }
 
     static func at(_ minute: Double) -> Date { hourStart.addingTimeInterval(minute * 60) }
