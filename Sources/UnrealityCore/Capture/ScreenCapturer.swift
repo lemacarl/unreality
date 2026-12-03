@@ -8,6 +8,18 @@ public enum ScreenCapturePermission: String, Sendable, Equatable, CaseIterable {
     case notGranted
 }
 
+/// Screen Recording as the app shows it (#29). macOS 15 and later ask about
+/// once a month whether an app may keep recording the screen, so a grant can
+/// go away while Unreality runs; that is told apart from never having it.
+public enum ScreenRecordingAccess: String, Sendable, Equatable, CaseIterable {
+    case granted
+    /// Not granted, and not granted at any point since launch.
+    case notGranted
+    /// Granted earlier since launch, and now off: screenshots are paused
+    /// until it is turned back on.
+    case lost
+}
+
 /// Why a capture failed. Carries no image data or window names, so it is
 /// safe to log.
 public enum ScreenCaptureError: Error, Sendable, Equatable {
