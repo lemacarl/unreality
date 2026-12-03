@@ -86,6 +86,9 @@ jobs:
       - name: Self-test the CI guards
         run: scripts/ci/selftest.sh
 
+      - name: Self-test the performance scripts
+        run: scripts/perf/selftest.sh
+
       - name: Generate Xcode project
         run: xcodegen generate
 
