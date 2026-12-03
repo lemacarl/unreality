@@ -122,7 +122,6 @@ extension AppModel {
 /// recorded, even when screenshots are not, except that an excluded app or
 /// site in front keeps the plain eye (and the running label) on the status
 /// item, so onlookers and other apps do not learn it.
-
 extension CaptureIndicator {
     /// Status-item accessibility label: as ``title``, but an excluded app or
     /// site in front reads as running, like the icon.
