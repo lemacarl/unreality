@@ -59,7 +59,10 @@ struct SummaryGuardrailTests {
             try $0.event("com.apple.Notes", title: "Plan", from: 10, to: 12)
         }
         #expect(client.requests.count == 1)
-        guard case .summarized = enough else { return Issue.record("expected a summary, got \(enough)") }
+        guard case .summarized = enough else {
+            Issue.record("expected a summary, got \(enough)")
+            return
+        }
     }
 
     // MARK: Fabricated replies
@@ -84,7 +87,10 @@ struct SummaryGuardrailTests {
         let text = "Worked on HourlySummarizer.swift in Xcode for about 30 minutes, read about typed throws on "
             + "developer.apple.com, then used Terminal."
         let (outcome, _) = try await summarize([Self.reply(text)])
-        guard case let .summarized(summary) = outcome else { return Issue.record("expected a summary, got \(outcome)") }
+        guard case let .summarized(summary) = outcome else {
+            Issue.record("expected a summary, got \(outcome)")
+            return
+        }
         #expect(summary.text == text)
     }
 
