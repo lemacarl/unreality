@@ -64,7 +64,7 @@ struct HourlySummaryRepositoryTests {
             records[0].state, .unreadable, .unreadable, .unreadable
         ])
         #expect(records.first == Self.summary(0))
-        #expect(records.allSatisfy(\.isFinal))
+        #expect(records.allSatisfy { $0.isFinal })
     }
 
     @Test("an unreadable record, or a summary of another hour, is refused")
