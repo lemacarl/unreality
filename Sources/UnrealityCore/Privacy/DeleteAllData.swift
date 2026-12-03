@@ -65,7 +65,7 @@ public final class DeleteAllDataModel {
         state = .deleting
         for participant in participants { await participant.stopForDeletion() }
         let erase = erase
-        let result = await Task.detached(priority: .userInitiated) { Result { try erase() } }.value
+        let result = await BlockingWork.run(qos: .userInitiated) { Result { try erase() } }
         for participant in participants.reversed() { await participant.resumeAfterDeletion() }
         switch result {
         case .success:
