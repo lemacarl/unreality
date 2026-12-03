@@ -122,6 +122,11 @@ struct SummaryGuardrailTests {
         }
         let (padded, _) = try await summarize([Self.reply("Worked 45 minutes on the report in Notes.")], store: store)
         #expect(padded == .noSummary(.ungrounded(.tooManyMinutes)))
+        let padding = ["Spent the last 45 minutes on the report in Notes.", "Finished the report in 45 minutes."]
+        for padded in padding {
+            let (outcome, _) = try await summarize([Self.reply(padded)], store: store)
+            #expect(outcome == .noSummary(.ungrounded(.tooManyMinutes)), "\(padded)")
+        }
         let (idle, _) = try await summarize(
             [Self.reply("Opened the report in Notes, then was idle for 57 minutes.")], store: store
         )
@@ -135,10 +140,11 @@ struct SummaryGuardrailTests {
 
     @Test("honest names pass: reversed bundle IDs, parent domains, units and times")
     func honestNames() {
-        let sent = "us.zoom.xos | md.obsidian | url: https://developer.apple.com/x | title: Last 24 hours, PR #42"
+        let sent = "us.zoom.xos | md.obsidian | com.apple.Terminal | url: https://developer.apple.com/x | title: Last 24 hours, PR #42"
         for text in [
             "Joined a call in zoom.us.", "Wrote notes in obsidian.md.", "Read apple.com docs.",
-            "Downloaded 2.5GB at 10.30am.", "Checked the last 24 hours of metrics.", "Reviewed PR #42."
+            "Downloaded 2.5GB at 10.30am.", "Checked the last 24 hours of metrics.", "Reviewed PR #42.",
+            "Opened Terminal.app."
         ] {
             #expect(SummaryGrounding.problem(in: text, sent: sent, limit: Self.hourLimit) == nil, "\(text)")
         }
@@ -152,7 +158,7 @@ struct SummaryGuardrailTests {
         }
     }
 
-    private static let hourLimit = SummaryGrounding.DurationLimit(activeMinutes: 27, idleMinutes: 10)
+    private static let hourLimit = SummaryGrounding.DurationLimit(activeMinutes: 27, idleMinutes: 40)
 
     @Test("dotted names: sites and files count; abbreviations, numbers and versions do not")
     func dottedNames() {
@@ -174,9 +180,10 @@ struct SummaryGuardrailTests {
         #expect(check("for 32 min") == nil)
         #expect(check("for 33 min") == .tooManyMinutes)
         #expect(check("for 1.5 hours") == .tooManyMinutes)
-        #expect(check("idle for 11 minutes") == nil)
+        #expect(check("idle for 41 minutes") == nil)
         #expect(check("at 10:30 for 5 mins") == nil)
-        #expect(check("over the past 2 hours") == nil)
+        #expect(check("in the next 2 hours") == nil)
+        #expect(check("over the past 2 hours") == .tooManyMinutes)
         #expect(SummaryGrounding.problem(in: "for 2h", sent: "", limit: nil) == nil)
     }
 }

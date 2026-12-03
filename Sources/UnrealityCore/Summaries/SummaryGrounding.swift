@@ -10,11 +10,13 @@ import Foundation
 ///   or `Package.swift`) or a `#123` ticket number that the sent data does
 ///   not contain. A name counts as sent when it equals a dotted name in the
 ///   data, is a domain that a sent host ends with (`apple.com` for
-///   `developer.apple.com`), or is a bundle ID read backwards (`zoom.us` for
-///   `us.zoom.xos`);
+///   `developer.apple.com`), is the start of a sent bundle ID read backwards
+///   (`zoom.us` for `us.zoom.xos`, but also `apple.com` for any
+///   `com.apple.*` app), or is `<name>.app` for a sent bundle ID ending in
+///   that name;
 /// - a duration in digits longer than the limit (``DurationLimit``).
 ///   Durations quoted from the data ("last 24 hours" in a title) and ones
-///   after "last", "past", "next", "in" or "every" are not claims.
+///   after "next" or "every" are not claims.
 ///
 /// A reply that fails is final for that text (``HourlySummaryGap/ungrounded(_:)``):
 /// sending the same data again would cost another call for the same risk.
@@ -78,6 +80,12 @@ public enum SummaryGrounding {
 
     private static func isKnown(_ name: String, in known: Set<String>) -> Bool {
         if known.contains(name) { return true }
+        // "Terminal.app" for a sent com.apple.Terminal.
+        let app = String(name.dropLast(4))
+        if name.hasSuffix(".app"), !app.isEmpty, app.firstIndex(of: ".") == nil,
+           known.contains(where: { $0.split(separator: ".").last.map(String.init) == app }) {
+            return true
+        }
         let reversed = name.split(separator: ".").reversed().joined(separator: ".")
         return known.contains { $0.hasSuffix("." + name) || $0 == reversed || $0.hasPrefix(reversed + ".") }
     }
@@ -95,8 +103,8 @@ public enum SummaryGrounding {
     }
 
     /// Every duration stated as a claim in digits, in minutes ("90 minutes",
-    /// "1.5 hours", "2 h"); not one quoted from `sent` or after "last",
-    /// "past", "next", "in" or "every".
+    /// "1.5 hours", "2 h"); not one quoted from `sent` or after "next" or
+    /// "every".
     static func claimedMinutes(in text: String, sent: String = "") -> [Double] {
         let quoted = sent.lowercased()
         let range = NSRange(text.startIndex..., in: text)
@@ -122,7 +130,7 @@ public enum SummaryGrounding {
     private static let dottedName = regex(#"[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+"#)
     private static let ticket = regex(#"#\d+\b"#)
     private static let duration = regex(
-        #"(?i)(\b(?:last|past|next|in|every)\s+)?((\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|h)\b)"#
+        #"(?i)(\b(?:next|every)\s+)?((\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|h)\b)"#
     )
 
     private static func regex(_ pattern: String) -> NSRegularExpression {
