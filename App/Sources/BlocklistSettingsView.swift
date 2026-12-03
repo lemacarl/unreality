@@ -9,15 +9,47 @@ import UnrealityCore
 /// at once and saves it.
 struct BlocklistSettingsTab: View {
     let model: BlocklistSettingsModel
+    /// The default waiting for confirmation before it is switched off. The
+    /// dialog hangs off the `Form`, not a lazily created row, so it appears
+    /// wherever the list is scrolled.
+    @State private var pendingOff: PendingDefault?
 
     var body: some View {
         Form {
             UserEntriesSection(model: model, kind: .app)
             UserEntriesSection(model: model, kind: .site)
-            DefaultExclusionsSections(model: model)
+            DefaultExclusionsSections(model: model) { pendingOff = $0 }
         }
         .formStyle(.grouped)
+        .frame(minHeight: 420, idealHeight: 560, maxHeight: 640)
+        .confirmationDialog(
+            "Stop excluding this default?",
+            isPresented: Binding(get: { pendingOff != nil }, set: { if !$0 { pendingOff = nil } }),
+            presenting: pendingOff
+        ) { pending in
+            Button("Stop Excluding", role: .destructive) {
+                if pending.kind == .app {
+                    model.setDefaultApp(pending.entry, excluded: false)
+                } else {
+                    model.setDefaultSite(pending.entry, excluded: false)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { pending in
+            Text(
+                pending.kind == .app
+                    ? "Window titles, screenshots and time in \(pending.entry) will be recorded."
+                    : "Page titles, addresses, screenshots and time on \(pending.entry) will be recorded."
+            )
+        }
     }
+}
+
+/// A default the user asked to switch off.
+struct PendingDefault: Identifiable {
+    let entry: String
+    let kind: BlocklistEntryKind
+    var id: String { entry }
 }
 
 enum BlocklistEntryKind {
@@ -41,6 +73,7 @@ private struct UserEntriesSection: View {
     let kind: BlocklistEntryKind
     @State private var text = ""
     @State private var message: String?
+    @State private var messageIsProblem = false
 
     private var entries: [String] { kind == .app ? model.blocklist.apps : model.blocklist.sites }
 
@@ -64,7 +97,7 @@ private struct UserEntriesSection: View {
                 }
             }
             if let message {
-                Label(message, systemImage: "exclamationmark.triangle")
+                Label(message, systemImage: messageIsProblem ? "exclamationmark.triangle" : "info.circle")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -82,41 +115,44 @@ private struct UserEntriesSection: View {
         panel.prompt = "Exclude"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard let bundleID = Bundle(url: url)?.bundleIdentifier else {
-            show("That app has no bundle ID, so it cannot be excluded.")
+            show("That app has no bundle ID, so it cannot be excluded.", isProblem: true)
             return
         }
-        show(model.addApp(bundleID, isChosenApp: true), typed: bundleID)
+        show(model.addApp(bundleID, isChosenApp: true), clearsField: false)
     }
 
     private func add() {
         let typed = text
-        show(kind == .app ? model.addApp(typed) : model.addSite(typed), typed: typed)
+        show(kind == .app ? model.addApp(typed) : model.addSite(typed))
     }
 
     private func remove(_ entry: String) {
         if kind == .app { model.removeApp(entry) } else { model.removeSite(entry) }
         message = nil
+        announce("Removed \(entry).")
     }
 
-    private func show(_ result: Result<BlocklistAddition, BlocklistEntryProblem>, typed: String) {
+    private func show(
+        _ result: Result<BlocklistAddition, BlocklistEntryProblem>, clearsField: Bool = true
+    ) {
         switch result {
         case let .success(addition):
-            text = ""
-            let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-            var notes: [String] = []
-            if addition.entry != trimmed { notes.append("Added as \(addition.entry).") }
+            if clearsField { text = "" }
+            let isDefault = (kind == .app ? DefaultExclusions.allBundleIDPatterns : DefaultExclusions.allDomains)
+                .contains(addition.entry)
+            var notes = [isDefault ? "Switched the default \(addition.entry) back on." : "Added \(addition.entry)."]
             if let broader = addition.alsoCoveredBy {
                 notes.append("\(broader) already excludes it; it stays excluded if \(broader) is switched off.")
             }
-            message = notes.isEmpty ? nil : notes.joined(separator: " ")
-            if let message { announce(message) }
+            show(notes.joined(separator: " "), isProblem: false)
         case let .failure(problem):
-            show(problem.message(for: kind))
+            show(problem.message(for: kind), isProblem: true)
         }
     }
 
-    private func show(_ text: String) {
+    private func show(_ text: String, isProblem: Bool) {
         message = text
+        messageIsProblem = isProblem
         announce(text)
     }
 
@@ -139,7 +175,7 @@ private struct EntryRow: View {
             VStack(alignment: .leading) {
                 EntryLabel(entry: entry, kind: kind)
                 if !isValid {
-                    Label("Not a valid entry, so it is ignored. Remove it and add it again.",
+                    Label("Not a valid entry, so it is ignored. Remove it, then add a corrected entry.",
                           systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -179,16 +215,10 @@ private struct EntryLabel: View {
 }
 
 /// The default exclusions by category, each with a switch. Switching one off
-/// asks first, because activity there is then recorded.
+/// asks first (`requestOff`), because activity there is then recorded.
 private struct DefaultExclusionsSections: View {
     let model: BlocklistSettingsModel
-    @State private var pendingOff: PendingDefault?
-
-    struct PendingDefault: Identifiable {
-        let entry: String
-        let kind: BlocklistEntryKind
-        var id: String { entry }
-    }
+    let requestOff: (PendingDefault) -> Void
 
     var body: some View {
         ForEach(DefaultExclusions.categories) { category in
@@ -207,47 +237,26 @@ private struct DefaultExclusionsSections: View {
             )
                 .foregroundStyle(.secondary)
         }
-        .confirmationDialog(
-            "Stop excluding \(pendingOff?.entry ?? "")?",
-            isPresented: Binding(get: { pendingOff != nil }, set: { if !$0 { pendingOff = nil } }),
-            presenting: pendingOff
-        ) { pending in
-            Button("Stop Excluding", role: .destructive) {
-                setDefault(pending.entry, kind: pending.kind, excluded: false)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { pending in
-            Text(
-                pending.kind == .app
-                    ? "Window titles, screenshots and time in this app will be recorded."
-                    : "Page titles, addresses, screenshots and time on this site will be recorded."
-            )
-        }
     }
 
     private func toggle(_ entry: String, kind: BlocklistEntryKind) -> some View {
         let isOn = kind == .app ? model.isDefaultAppEnabled(entry) : model.isDefaultSiteEnabled(entry)
+        let spokenName = kind == .app ? EntryLabel.appName(for: entry) ?? entry : entry
         return Toggle(isOn: Binding(
             get: { isOn },
             set: { excluded in
-                if excluded {
-                    setDefault(entry, kind: kind, excluded: true)
+                if !excluded {
+                    requestOff(PendingDefault(entry: entry, kind: kind))
+                } else if kind == .app {
+                    model.setDefaultApp(entry, excluded: true)
                 } else {
-                    pendingOff = PendingDefault(entry: entry, kind: kind)
+                    model.setDefaultSite(entry, excluded: true)
                 }
             }
         )) {
             EntryLabel(entry: entry, kind: kind)
         }
-        .accessibilityLabel("Exclude \(entry)")
-    }
-
-    private func setDefault(_ entry: String, kind: BlocklistEntryKind, excluded: Bool) {
-        if kind == .app {
-            model.setDefaultApp(entry, excluded: excluded)
-        } else {
-            model.setDefaultSite(entry, excluded: excluded)
-        }
+        .accessibilityLabel("Exclude \(spokenName)")
     }
 }
 
