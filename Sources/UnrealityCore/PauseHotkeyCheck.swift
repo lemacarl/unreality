@@ -51,6 +51,10 @@ public enum PauseHotkeyStatus: Sendable, Equatable {
 public final class PauseHotkeyCheck {
     /// How long ``beginTest()`` waits for the press.
     public static let testWindow: Duration = .seconds(10)
+    /// After a test times out, a press within this time still proves the
+    /// shortcut works. It is consumed only while capture is paused, so a
+    /// late test press can pause capture but never resume it.
+    public static let lateWindow: Duration = .seconds(3)
 
     public private(set) var status: PauseHotkeyStatus = .inactive
     @ObservationIgnored private let controller: PauseHotkeyController
@@ -60,6 +64,7 @@ public final class PauseHotkeyCheck {
     @ObservationIgnored private var testID = 0
     /// The status before the test under way, restored by ``cancelTest()``.
     @ObservationIgnored private var statusBeforeTest: PauseHotkeyStatus = .inactive
+    @ObservationIgnored private var isLateWindowOpen = false
 
     public init(controller: PauseHotkeyController, settings: SettingsModel, scheduler: any Scheduler) {
         self.controller = controller
@@ -97,16 +102,22 @@ public final class PauseHotkeyCheck {
     /// Does nothing unless the shortcut is registered.
     public func beginTest() {
         guard controller.isActive else { return }
-        timeout?.cancel()
-        testID += 1
+        finishTest()
         let id = testID
         if status != .testing { statusBeforeTest = status }
         status = .testing
-        timeout = scheduler.schedule(after: Self.testWindow, repeating: nil) { [weak self] in
+        timeout = schedule(after: Self.testWindow) { $0.testTimedOut(id) }
+    }
+
+    /// Runs `body` on the main actor after `delay`, unless `self` is gone.
+    private func schedule(
+        after delay: Duration, _ body: @escaping @MainActor @Sendable (PauseHotkeyCheck) -> Void
+    ) -> ScheduledWork {
+        scheduler.schedule(after: delay, repeating: nil) { [weak self] in
             if Thread.isMainThread {
-                MainActor.assumeIsolated { self?.testTimedOut(id) }
+                MainActor.assumeIsolated { self.map(body) }
             } else {
-                Task { @MainActor in self?.testTimedOut(id) }
+                Task { @MainActor in self.map(body) }
             }
         }
     }
@@ -132,11 +143,20 @@ public final class PauseHotkeyCheck {
     }
 
     private func consumeTestPress() -> Bool {
-        guard status == .testing else { return false }
+        if status == .testing {
+            markVerified()
+            return true
+        }
+        guard isLateWindowOpen, status == .notReceived else { return false }
+        // The press did arrive, just late: never let it resume capture.
+        markVerified()
+        return controller.isCapturePaused
+    }
+
+    private func markVerified() {
         finishTest()
         settings[AppSettings.pauseHotkeyVerifiedID] = Self.storedID(for: hotkey)
         status = .verified
-        return true
     }
 
     private func testTimedOut(_ id: Int) {
@@ -145,11 +165,18 @@ public final class PauseHotkeyCheck {
         // Forget an earlier success: the combination stopped working.
         settings.reset(AppSettings.pauseHotkeyVerifiedID)
         status = .notReceived
+        isLateWindowOpen = true
+        let lateID = testID
+        timeout = schedule(after: Self.lateWindow) { check in
+            guard check.testID == lateID else { return }
+            check.isLateWindowOpen = false
+        }
     }
 
     private func finishTest() {
         timeout?.cancel()
         timeout = nil
+        isLateWindowOpen = false
         testID += 1
     }
 }

@@ -112,6 +112,9 @@ public final class PauseHotkeyController {
     private let store: CaptureStateStore
     private let registrar: any HotkeyRegistrar
 
+    /// Whether capture is paused now (read by ``PauseHotkeyCheck``).
+    public var isCapturePaused: Bool { store.isPaused }
+
     public init(store: CaptureStateStore, registrar: any HotkeyRegistrar, hotkey: Hotkey = .defaultPause) {
         self.store = store
         self.registrar = registrar

@@ -13,7 +13,8 @@ final class AppModel {
     let captureState = CaptureStateStore()
     /// User settings, persisted in UserDefaults (non-secret values only).
     let settings: SettingsModel
-    let pauseHotkeyController: PauseHotkeyController
+    /// The global pause shortcut and whether it is known to work (#59).
+    let pauseShortcut: PauseHotkeyCheck
     /// Launch at login. macOS (`SMAppService`) holds the state; it is never
     /// registered without the user turning it on in Settings.
     let launchAtLogin: LaunchAtLoginModel
@@ -40,8 +41,6 @@ final class AppModel {
     let onboarding: OnboardingModel
     /// Shows the onboarding window at launch and from the status popover.
     let onboardingWindow: OnboardingWindowController
-    /// True when the system refused to register the pause hotkey.
-    private(set) var isPauseHotkeyUnavailable = false
     @ObservationIgnored private let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "app")
 
     /// - Parameter pauseHotkey: override the default pause shortcut here.
@@ -49,6 +48,7 @@ final class AppModel {
     init(
         pauseHotkey: Hotkey = .defaultPause,
         hotkeys: any HotkeyRegistrar = CarbonHotkeyRegistrar(),
+        keyLabels: any KeyLabelProvider = KeyboardLayoutKeyLabels(),
         settingsStore: any SettingsStore = UserDefaultsSettingsStore(),
         blocklistStore: any BlocklistStore = UserDefaultsBlocklistStore(),
         loginItems: any LoginItemService = SMAppServiceLoginItemService(),
@@ -91,7 +91,11 @@ final class AppModel {
         let settingsWindow = SettingsWindowPresenter(activation: activation)
         let onboardingWindow = OnboardingWindowController(model: onboarding)
         self.onboardingWindow = onboardingWindow
-        activation.onSettingsWindowClose = { [weak settingsWindow, weak onboardingWindow] in
+        let pauseShortcut = Self.pauseShortcut(pauseHotkey, keyLabels, hotkeys, captureState, settings)
+        self.pauseShortcut = pauseShortcut
+        activation.onSettingsWindowClose = { [weak settingsWindow, weak onboardingWindow, weak pauseShortcut] in
+            // SwiftUI may keep the settings view alive, so its onDisappear alone cannot end a test (#59).
+            pauseShortcut?.cancelTest()
             settingsWindow?.windowDidClose()
             // The onboarding window may still be open, or waiting to restore the policy.
             onboardingWindow?.settingsWindowDidClose()
@@ -102,7 +106,16 @@ final class AppModel {
         let controls = (try? database.get()).map { Self.dataControls($0, capture: capture, timeline: timeline) }
         dataDeletion = controls?.deletion
         dataExport = controls?.export
-        pauseHotkeyController = PauseHotkeyController(store: captureState, registrar: hotkeys, hotkey: pauseHotkey)
+    }
+
+    /// The pause shortcut, labelled from the keyboard layout at launch (#59).
+    private static func pauseShortcut(
+        _ hotkey: Hotkey, _ labels: any KeyLabelProvider, _ hotkeys: any HotkeyRegistrar,
+        _ state: CaptureStateStore, _ settings: SettingsModel
+    ) -> PauseHotkeyCheck {
+        let controller = PauseHotkeyController(store: state, registrar: hotkeys, hotkey: hotkey.labelled(by: labels))
+        let scheduler = DispatchScheduler(queue: .main)
+        return PauseHotkeyCheck(controller: controller, settings: settings, scheduler: scheduler)
     }
 
     /// Delete-all (#43) and export (#162) on the app's database, never
@@ -140,11 +153,12 @@ final class AppModel {
             }
             onboardingWindow.show()
         }
-        do {
-            try pauseHotkeyController.activate()
-        } catch {
-            isPauseHotkeyUnavailable = true
-            logger.error("Pause hotkey registration failed: \(String(describing: error), privacy: .public)")
+        pauseShortcut.activate()
+        if case .unavailable = pauseShortcut.status {
+            logger.error("Pause hotkey registration was refused")
+        } else if case let .unsupported(reason) = pauseShortcut.status {
+            let reasonText = String(describing: reason)
+            logger.error("Pause hotkey is unsupported: \(reasonText, privacy: .public)")
         }
     }
 
