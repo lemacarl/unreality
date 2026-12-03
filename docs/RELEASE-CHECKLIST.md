@@ -1,50 +1,60 @@
 # Release checklist (#48)
 
-The final end-to-end session before a release: one sitting on a Mac that installs the release DMG like a new user would and walks every feature from first launch to delete-all. The detailed component checks live in CONTRIBUTING.md ("Manual checks") and their own issues. This checklist checks that the pieces work together in the shipped build. Copy it into the release's manual-test issue (for v0.1.0, #48) and tick it there.
+The final end-to-end session before a release: one sitting on a Mac where you install the release DMG as a new user would and go through every feature, from first launch to delete-all. The detailed component checks are in CONTRIBUTING.md ("Manual checks") and in their own issues. This checklist checks that the pieces work together in the shipped build. Copy it into the release's manual-test issue (for v0.1.0, #48) and tick it there.
 
 **Privacy (public repo):** post only pass or fail, counts, `sw_vers` output and Console message names. Never post window titles, URLs, screen text, screenshots of your screen, exported files or keys.
 
 **Before you start**
-- [ ] Every PR for the release is merged, `ci` is green on `main`, and the CHANGELOG has the version's section.
-- [ ] The component manual checks are done or have a recorded decision: #105 (M1 and M2), #147 (capture), #167 (browser Automation), #184 (export and indicator), #194 (onboarding), #72 (private windows), #45 (performance budget), #46 (signed release).
-- [ ] Use a Mac (or a new macOS user account) that has never run Unreality, on the oldest supported macOS (14) and on the current one, with Wi-Fi on. Record `sw_vers` for each.
+- [ ] Every PR for the release is merged, `ci` is green on `main`, and the CHANGELOG has a section for the version.
+- [ ] Every open issue labelled `needs-manual-test` (`gh issue list --label needs-manual-test`), and every merged PR with that label that has no recorded result, is done or has a recorded decision. That includes the open window-ordering bugs (#66, #88).
+- [ ] Use a Mac, or a new macOS user account, that has never run Unreality. Test on the oldest supported macOS (14) and on the current one, with Wi-Fi on (Gatekeeper checks the notarisation ticket online on first launch). Record `sw_vers` for each.
+- [ ] Install a firewall that logs connections per app, such as LuLu or Little Snitch, and keep it running for the whole session.
 
 ## 1. Install
-- [ ] Download the DMG from the draft release. `shasum -a 256` matches its `.sha256` file.
-- [ ] Open the DMG: no Gatekeeper warning. `spctl --assess --type open --context context:primary-signature -v Unreality-X.Y.Z.dmg` says "accepted, source=Notarized Developer ID".
-- [ ] Drag Unreality to Applications and open it. Expect no "unidentified developer" or "damaged" alert. `codesign -dv --verbose=4 /Applications/Unreality.app` shows the hardened runtime and the Developer ID authority.
-- [ ] About Unreality or `defaults read /Applications/Unreality.app/Contents/Info.plist CFBundleShortVersionString` shows the release version.
+- [ ] Download the DMG and its `.sha256` from the draft release. `shasum -a 256 -c Unreality-X.Y.Z.dmg.sha256` passes.
+- [ ] `spctl --assess --type open --context context:primary-signature -v Unreality-X.Y.Z.dmg` says "accepted" and "source=Notarized Developer ID".
+- [ ] Open the DMG, drag Unreality to Applications and open it. There is no "unidentified developer" or "damaged" alert.
+- [ ] `codesign -dv --verbose=4 /Applications/Unreality.app` shows the hardened runtime (`flags=…runtime`) and `Authority=Developer ID Application`.
+- [ ] `defaults read /Applications/Unreality.app/Contents/Info.plist CFBundleShortVersionString` prints the release version.
 
 ## 2. First run and permissions
-- [ ] The onboarding window opens. Nothing is recorded until "Start Capture" (the data folder holds no activity rows: Timeline shows nothing for today).
-- [ ] Close onboarding before the end: the popover says capture is stopped and offers "Continue Setup…". Relaunch: onboarding opens again. Finish it.
-- [ ] Settings > Permissions lists Screen Recording, Accessibility, Automation and Camera with their state. Each "Allow…" button shows the macOS prompt only when pressed. Grant Screen Recording and Accessibility.
-- [ ] Settings > Privacy > Browser sites: every browser is off. Turn on one Chromium browser and allow Automation from the popover. Safari asks for the private-window confirmation first.
+- [ ] The onboarding window opens. Until "Start Capture" is pressed, Timeline shows nothing for today.
+- [ ] Close onboarding before the last page. The popover says "Not recording" and offers "Continue Setup…". Relaunch: onboarding opens again. Finish it.
+- [ ] Settings > Permissions lists Screen Recording, Accessibility, Automation and Camera with their state. Each "Allow…" button shows the macOS prompt only when pressed. Camera reads "Not used in this version", and macOS never asks for the camera during the session.
+- [ ] Grant Screen Recording and Accessibility.
+- [ ] Settings > Privacy > Browser sites: every browser is off. Turn on one Chromium browser and allow Automation from the popover. Turning Safari on asks for the private-window confirmation first.
+- [ ] `ls -ld ~/Library/Application\ Support/com.lemacarl.unreality ~/Library/Application\ Support/com.lemacarl.unreality/RawCaptures.noindex` shows `drwx------` on both.
 
 ## 3. Capture and privacy rules
-- [ ] Work for 15 minutes across an editor, a browser with sites on, a messaging app and a password manager. The menu-bar icon shows recording.
-- [ ] Timeline shows today's sessions with apps and, for the browser that is on, sites. A browser that is off shows only its name and time.
-- [ ] Excluded defaults hold: the messaging app, the password manager and a banking site appear nowhere in the timeline, and the popover says "Not recording" while they are in front.
-- [ ] Add your own app and site exclusions in Settings > Exclusions and confirm they apply at once.
-- [ ] Pause with the shortcut (Settings > General > "Test Shortcut" first). The icon shows paused, and nothing is recorded until you resume.
-- [ ] Lock the screen, go idle past the threshold, and switch on Low Power Mode: the popover shows screenshots waiting, and the timeline shows idle time.
-- [ ] Switch Screen Recording off in System Settings while running: "Screenshots paused" appears. Switch it on again: capture resumes without a relaunch (or after "Check Again…").
+- [ ] For 15 minutes, work across an editor, the browser that is on, a browser that is off, Messages (or another default messaging app), Mail, Passwords or 1Password, and a default banking site such as `paypal.com`. The menu-bar icon shows recording.
+- [ ] While Messages, Mail, the password manager or the banking site is in front, the popover says "Not recording".
+- [ ] Type a made-up test card number (for example `4111 1111 1111 1111`) and a line such as `verification code 123456` into a plain text editor, and keep them on screen for a minute.
+- [ ] Add your own app exclusion and site exclusion in Settings > Exclusions. With that app in front, the popover shows "Not recording" within 30 seconds.
+- [ ] Timeline shows today's sessions with the apps used. It shows no excluded app.
+- [ ] Settings > General > "Test Shortcut", then pause with the shortcut. The icon shows paused, and the timeline gains nothing until you resume.
+- [ ] Go idle past the idle threshold, then switch on Low Power Mode. The popover shows "Screenshots waiting" for each, with its reason. Lock the screen for a minute and unlock.
+- [ ] Put the Mac to sleep for a few minutes and wake it. Capture resumes without a relaunch.
+- [ ] Switch Screen Recording off in System Settings while Unreality runs: "Screenshots paused" appears. Switch it on again: capture resumes, or resumes after "Check Again…".
 
 ## 4. Data controls
-- [ ] Settings > Privacy > Export as JSON and as CSV: the files open, hold today's activity and no images, and are owner-only (`ls -l`).
-- [ ] Lower the content retention to 1 day and relaunch: older test data (if any) is gone. Restore it to 30 days.
-- [ ] Delete All Data: the confirmation names what is kept. Afterwards the timeline is empty, settings and exclusions are kept, and capture resumes.
+- [ ] Settings > Privacy > "Export as JSON…" and "Export as CSV…". The files open, contain no images, and are owner-only (`ls -l`). In the JSON export, count without posting any values:
+  - [ ] sites appear only for the browser that is on, never for the browser that is off;
+  - [ ] no row has the bundle ID of an excluded app or the domain of an excluded site (`grep -c` on each bundle ID and domain gives 0);
+  - [ ] the test card number and code appear only as `[card]` and `[code]` (`grep -c 4111` gives 0).
+- [ ] Set Settings > Privacy raw screenshot retention to 1 hour. After the next retention run (within 15 minutes, or at relaunch), `find ~/Library/Application\ Support/com.lemacarl.unreality/RawCaptures.noindex -type f -mmin +75 | wc -l` prints 0. Set it back to 24 hours.
+- [ ] Delete All Data. The confirmation says your settings and exclusions are kept. Afterwards the timeline is empty, the settings and exclusions are unchanged, and capture resumes.
+- [ ] The firewall shows no connection attempt from Unreality during sections 2 to 4.
 
 ## 5. AI summaries (once #39 ships)
-- [ ] Summaries are off and no key is stored. A firewall such as Little Snitch or LuLu shows no connection from Unreality during sections 2 to 4.
-- [ ] Turn summaries on with a test API key, and read what the switch says about the last 24 hours. After the next hour ends, a summary appears. The firewall shows connections only to `api.anthropic.com`.
-- [ ] Turn summaries off and delete the key: no further connections.
+- [ ] Summaries are off and no key is stored.
+- [ ] Turn summaries on with a test API key and read what the switch says about the last 24 hours. After the next hour ends, a summary appears. The firewall shows connections only to `api.anthropic.com`.
+- [ ] Turn summaries off and delete the key. No further connections appear.
 
 ## 6. Resources and quit
-- [ ] Run `scripts/perf/measure.sh 30` during section 3 (docs/PERFORMANCE.md): within the budget.
-- [ ] Launch at login works after a log out and back in.
-- [ ] Quit from the popover. The process exits within a few seconds, and on the next launch the last session ends where you quit.
+- [ ] Performance budget (docs/PERFORMANCE.md) for this build: results are recorded on #45 or in this issue. The measurement script needs a repository checkout and `python3` (Command Line Tools), so run it on a development Mac, not the clean one.
+- [ ] Turn on "Open Unreality at login", then log out and back in: Unreality starts. Turn it off again.
+- [ ] Quit from the popover. The process exits within a few seconds. On the next launch, Timeline shows the last session ending when you quit.
 
 ## Sign-off
-- [ ] Every box above is ticked, or the issue has a comment with the step, what happened and `sw_vers`, and a follow-up issue or a recorded decision to ship anyway.
+- [ ] Every box above is ticked. For any that is not, the issue has a comment with the step, what happened and `sw_vers`, and either a follow-up issue or a recorded decision to ship anyway.
 - [ ] The owner publishes the draft release.
