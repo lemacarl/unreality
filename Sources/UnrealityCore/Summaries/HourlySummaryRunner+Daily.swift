@@ -20,9 +20,21 @@ extension HourlySummaryRunner {
         return days
     }
 
+    /// Whether a stored day covers more than half of `day`. After a time
+    /// zone change a stored day overlaps two of the new zone's days; it
+    /// stands for the one it covers most, so the other is still rolled up
+    /// (hours of it the stored day had can be sent again; a shift of exactly
+    /// 12 hours rolls up both).
+    static func coversMost(_ stored: DateInterval, _ day: DateInterval) -> Bool {
+        guard stored.start != day.start else { return true }
+        let shared = min(stored.end, day.end).timeIntervalSince(max(stored.start, day.start))
+        return shared > day.duration / 2
+    }
+
     /// Rolls up each of the previous ``dayLookback`` local days that no
-    /// final day record overlaps, oldest first. Called only after an hourly
-    /// pass ended ``HourlySummaryRunStatus/idle``. A day is sent once every
+    /// final day record covers for the most part (``coversMost(_:_:)``),
+    /// oldest first. Called only after an hourly pass that went through
+    /// every hour. A day is sent once every
     /// hour of it the hourly run may still try is final
     /// (``DailySummaryInput/isReady``); until then nothing is stored for it.
     ///
@@ -43,7 +55,7 @@ extension HourlySummaryRunner {
         ))
         let summarizer = DailySummarizer(client: client, summaries: summaries, timeZone: zone)
         for day in days {
-            let overlapping = stored.filter { Self.overlaps($0.day, day) }
+            let overlapping = stored.filter { Self.coversMost($0.day, day) }
             if overlapping.contains(where: \.isFinal) { continue }
             guard !Task.isCancelled else { return .idle }
             guard settings.value(for: AppSettings.aiSummariesEnabled) else { return .off }

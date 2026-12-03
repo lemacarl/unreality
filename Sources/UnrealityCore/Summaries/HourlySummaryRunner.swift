@@ -50,8 +50,9 @@ public enum HourlySummaryRunStatus: Sendable, Equatable {
 ///   3 HTTP requests (client retries), unless the user stops, switches off
 ///   or resumes, which end a call without counting it.
 /// - The time zone is read at the start of every run; hours are local hours.
-/// - A run whose hours all ended final then rolls up the previous local
-///   days (#179, ``rollUpDays(in:)``) into the ``DailySummaryRepository``,
+/// - A run that went through every hour without ending early then rolls up
+///   the previous local days (#179, ``rollUpDays(in:)``) that are ready
+///   (``DailySummaryInput/isReady``) into the ``DailySummaryRepository``,
 ///   with the same switch, stop, pause and attempt rules.
 ///
 /// Runs never overlap, and after ``stop()`` none starts until ``start()``.
@@ -170,9 +171,13 @@ public final class HourlySummaryRunner: @unchecked Sendable {
             let stored = try summaries.records(in: DateInterval(
                 start: oldest.start.addingTimeInterval(-3600), end: newest.end
             ))
-            let status = try await summarizeHours(hours, stored: stored, with: summarizer)
-            // Days only once every hour this run could try ended final.
-            guard status == .idle else { return onStatus(status) }
+            // Days only after a pass that went through every hour: not
+            // after one that ended early (a deferral, a give-up, a stale
+            // account error, a stop), so a run sends one request on a
+            // counted failure.
+            if let status = try await summarizeHours(hours, stored: stored, with: summarizer) {
+                return onStatus(status)
+            }
             onStatus(try await rollUpDays(in: zone))
         } catch {
             onStatus(.storageFailed)
@@ -180,10 +185,11 @@ public final class HourlySummaryRunner: @unchecked Sendable {
     }
 
     /// Summarises each of `hours` that no final record in `stored`
-    /// overlaps. Returns the status that ends the run.
+    /// overlaps. Returns the status that ends the run early, or `nil` once
+    /// every hour was gone through.
     private func summarizeHours(
         _ hours: [DateInterval], stored: [HourlySummaryRecord], with summarizer: HourlySummarizer
-    ) async throws -> HourlySummaryRunStatus {
+    ) async throws -> HourlySummaryRunStatus? {
         for hour in hours {
             let overlapping = stored.filter { Self.overlaps($0.hour, hour) }
             if overlapping.contains(where: \.isFinal) { continue }
@@ -195,7 +201,7 @@ public final class HourlySummaryRunner: @unchecked Sendable {
             }.max() ?? 0
             if let status = try await summarize(hour, after: tries, with: summarizer) { return status }
         }
-        return .idle
+        return nil
     }
 
     /// Whether a stored record covers part of `hour`. Matching by overlap,
