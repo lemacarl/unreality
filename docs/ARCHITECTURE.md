@@ -154,7 +154,7 @@ Protocol and value types in UnrealityCore (`AI/AIClient.swift`), the real client
 - Tests run against a host-keyed stub `URLProtocol` (`StubURLProtocol` in the platform tests, which can also issue a real redirect to a second stub host), never the real API, and need no key. A real-key check comes with the key settings UI (#39).
 
 ## Hourly summaries (#35)
-Pure logic in UnrealityCore (`Summaries/`), tested against `FakeAIClient` and in-memory storage; nothing calls the real API in tests. Not wired into the app yet (storage of summaries and the hourly run follow).
+Pure logic in UnrealityCore (`Summaries/`), tested against `FakeAIClient` and in-memory storage; nothing calls the real API in tests. Not wired into the app yet (storage of summaries and the hourly run: #151).
 
 | Type | Role |
 |---|---|
@@ -163,7 +163,7 @@ Pure logic in UnrealityCore (`Summaries/`), tested against `FakeAIClient` and in
 | `HourlySummarizer` | Reads the hour (synchronous repository calls: run it off the main actor), builds the input and request, calls the `AIClient` once and maps the result to `HourlySummaryOutcome` |
 | `HourlySummaryOutcome` | `.summarized(HourlySummary)` for an `endTurn` reply with non-empty (trimmed) text; `.noActivity` when nothing was sent; `.noSummary(.refused / .incomplete / .rejected(error))`, final for that hour's text (a `maxTokens` stop, empty text or any other stop reason is `.incomplete`, never a summary; `.invalidRequest`, `.badRequest` and `.requestTooLarge` are `.rejected`); `.deferred(error)` for everything worth a later run (summaries off, no key, account errors, `isRetryable` errors, `.cancelled`). Storage errors are thrown |
 
-The summarizer does not store or schedule anything and keeps no state. The hourly runner that comes next must not overlap calls (one `complete` can take about 30 minutes), stores "no summary" for `.noSummary`, and retries `.deferred` hours no sooner than its next run.
+The summarizer does not store or schedule anything and keeps no state. The hourly runner (#151) must not overlap calls (one `complete` can take about 30 minutes), stores "no summary" for `.noSummary`, and retries `.deferred` hours no sooner than its next run.
 
 ## Repository layout
 | Path | Contents |
