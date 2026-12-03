@@ -44,7 +44,8 @@ public enum BlocklistEntryValidation {
     public static func site(_ text: String) -> Result<String, BlocklistEntryProblem> {
         let entry = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !entry.isEmpty else { return .failure(.empty) }
-        guard entry.count <= UserBlocklist.maxEntryLength else { return .failure(.tooLong) }
+        // A pasted URL can be long while its host is short; the stored host is checked below.
+        guard entry.count <= maxPastedURLLength else { return .failure(.tooLong) }
         guard let domain = Blocklist(domains: [entry]).domains.first else { return .failure(.invalidSite) }
         guard domain.count <= UserBlocklist.maxEntryLength else { return .failure(.tooLong) }
         return .success(domain)
@@ -72,6 +73,9 @@ public enum BlocklistEntryValidation {
         if case .success = site(entry) { return true }
         return false
     }
+
+    /// Longest text accepted as a site before its host is taken.
+    static let maxPastedURLLength = 2048
 
     private static func isBundleIDCharacter(_ scalar: Unicode.Scalar) -> Bool {
         guard scalar.isASCII else { return false }

@@ -48,6 +48,8 @@ struct BlocklistEntryValidationTests {
         }
         let long = String(repeating: "a", count: UserBlocklist.maxEntryLength) + ".com"
         #expect(BlocklistEntryValidation.site(long) == .failure(.tooLong))
+        let pasted = "https://chase.com/statement?" + String(repeating: "x", count: 500)
+        #expect(BlocklistEntryValidation.site(pasted) == .success("chase.com"))
     }
 
     @Test("an accepted entry is one Blocklist applies")
