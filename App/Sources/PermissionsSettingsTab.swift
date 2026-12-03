@@ -54,6 +54,12 @@ private struct PermissionSection: View {
             ForEach(row.actions, id: \.self) { action in
                 actionButton(action)
             }
+            if row.permission == .screenRecording, !row.status.isSatisfied {
+                // macOS may keep reporting the old refusal until asked again (#29).
+                let retry = row.actions.contains(.checkAgain) ? "Check Again" : "Allow Screen Recording"
+                caption("After switching \(AppIdentity.displayName) on there, you can choose Later if macOS offers "
+                    + "to quit it. If screenshots do not resume, click \(retry) or quit and reopen it.")
+            }
         }
     }
 
