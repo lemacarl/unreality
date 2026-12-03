@@ -57,8 +57,10 @@ struct DataWipeTests {
         #expect(result.filesDeleted == 1)
         #expect(result.rowsDeleted == 6) // session, event, raw capture, capture, presence, later table
         let tables = try manager.dataTableNames()
-        #expect(Set(["events", "sessions", "captures", "raw_captures", "presence_samples", "later_summaries"])
-            .isSubset(of: Set(tables)))
+        let expected: Set = [
+            "events", "sessions", "captures", "raw_captures", "presence_samples", "hourly_summaries", "later_summaries"
+        ]
+        #expect(expected.isSubset(of: Set(tables)))
         #expect(!tables.contains("grdb_migrations"))
         for table in tables { #expect(try manager.rowCount(of: table) == 0, "\(table) not emptied") }
         #expect(try manager.rowCount(of: "sqlite_sequence") == 0, "row counters reset")
