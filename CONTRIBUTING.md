@@ -78,7 +78,8 @@ Steps, in order; any failure fails `ci`:
 5. `swift build` and `swift test`.
 6. Core import backstop (core and core tests): `scripts/ci/check-core-imports.py` asks the compiler (`-scan-dependencies` for direct imports, `-emit-loaded-module-trace` for loaded modules) what `UnrealityCore` imports in debug and release conditions, and fails on anything a probe importing only the allow-list (read from `core_no_os_imports`) does not. Unlike the regex it sees through comments and `#if`, and it catches modules such as IOKit that Foundation already loads transitively, or raw `SQLite3`/`GRDBSQLite` next to GRDB. The same direct-import check runs over `Tests/UnrealityCoreTests` against the `core_tests_no_os_imports` allow-list (so a comment-hidden or `#if`-guarded import, or GRDB, in a core test fails too); `UnrealityCore` comes from SwiftPM's built modules and `Testing` from the macOS platform's developer frameworks. The loaded-module check is core-only, because Swift Testing itself loads far more than Foundation. Package modules (GRDB, and `UnrealityCore` for the tests) are resolved from SwiftPM's build output, so it runs after `swift build`. Its compiler flags mirror SwiftPM's by hand: if `Package.swift` gives `UnrealityCore` `swiftSettings`, mirror them in the script.
 7. Guard self-test: `scripts/ci/selftest.sh` proves the guards (including the tool-versions loader) still catch injected violations (also after `swift build`, for GRDB).
-8. `xcodegen generate` and `xcodebuild build` of the `Unreality` scheme.
+8. Performance scripts: `scripts/perf/selftest.sh` checks `scripts/perf/measure.sh` and its summary against a fixture (#45).
+9. `xcodegen generate` and `xcodebuild build` of the `Unreality` scheme.
 
 Every step is a plain shell command; run the scripts locally the same way before pushing (with the pinned tools on `PATH`).
 
