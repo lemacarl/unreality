@@ -72,8 +72,11 @@ jobs:
       - name: Build packages
         run: swift build
 
+      # The watchdog fails the step after 4 minutes without output and
+      # prints the test processes' thread stacks, so a hang shows where it is
+      # stuck instead of running into the job timeout (#225).
       - name: Unit tests
-        run: swift test
+        run: scripts/ci/swift-test-watchdog.sh
 
       - name: Check UnrealityCore and UnrealityCoreTests imports (compiler backstop)
         run: python3 scripts/ci/check-core-imports.py
@@ -82,6 +85,9 @@ jobs:
       # `swift build` (the core-import cases need the built GRDB module).
       - name: Self-test the CI guards
         run: scripts/ci/selftest.sh
+
+      - name: Self-test the performance scripts
+        run: scripts/perf/selftest.sh
 
       - name: Generate Xcode project
         run: xcodegen generate
