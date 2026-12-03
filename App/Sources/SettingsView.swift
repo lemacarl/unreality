@@ -106,7 +106,7 @@ private struct CaptureSettingsTab: View {
             } footer: {
                 Text(
                     "Time without keyboard, mouse or trackpad input before you count as idle. "
-                        + "Idle time is recorded without an app or window. Applies from the next check."
+                        + "Idle time is recorded without an app or window. Changes apply within a few seconds."
                 )
                     .foregroundStyle(.secondary)
             }

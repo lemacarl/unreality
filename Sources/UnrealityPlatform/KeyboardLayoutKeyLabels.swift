@@ -2,8 +2,9 @@ import Carbon.HIToolbox
 import Foundation
 import UnrealityCore
 
-/// `KeyLabelProvider` reading the current keyboard layout with
-/// `UCKeyTranslate` (#59). It translates one key code with no modifiers and
+/// `KeyLabelProvider` reading the current ASCII-capable keyboard layout
+/// (the one macOS shows shortcuts with, so QWERTZ, AZERTY and Dvorak, but
+/// not Cyrillic or Greek letters) with `UCKeyTranslate` (#59). It translates one key code with no modifiers and
 /// reads no keystrokes; it needs no permission.
 @MainActor
 public final class KeyboardLayoutKeyLabels: KeyLabelProvider {
@@ -11,7 +12,7 @@ public final class KeyboardLayoutKeyLabels: KeyLabelProvider {
 
     public func label(forKeyCode keyCode: UInt32) -> String? {
         guard keyCode <= UInt32(UInt16.max),
-              let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
               let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
         else { return nil }
         let layoutData = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
@@ -24,18 +25,20 @@ public final class KeyboardLayoutKeyLabels: KeyLabelProvider {
             }
             return UCKeyTranslate(
                 layout, UInt16(keyCode), UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
-                OptionBits(1 << kUCKeyTranslateNoDeadKeysBit), &deadKeyState, characters.count, &length, &characters
+                OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKeyState, characters.count, &length, &characters
             )
         }
         guard status == noErr, length > 0 else { return nil }
         return Self.printable(String(utf16CodeUnits: characters, count: length))
     }
 
-    /// `text` uppercased, or `nil` when it is empty or holds whitespace or
-    /// control characters (Return, Tab, function keys).
+    /// `text` uppercased (unless that changes its length, as "ß" to "SS"
+    /// would), or `nil` when it is empty or holds whitespace or control
+    /// characters (Return, Tab, function keys).
     static func printable(_ text: String) -> String? {
         let invisible = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
         guard !text.isEmpty, !text.unicodeScalars.contains(where: { invisible.contains($0) }) else { return nil }
-        return text.uppercased()
+        let upper = text.uppercased()
+        return upper.count == text.count ? upper : text
     }
 }

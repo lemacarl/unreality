@@ -9,21 +9,32 @@ struct PauseShortcutSection: View {
 
     var body: some View {
         Section {
+            // Lifecycle modifiers sit on this one stable row: on a Section
+            // in a grouped Form they would run once per row, and a row that
+            // swaps (Test / Cancel) would cancel the test it just started.
             LabeledContent("Pause or resume capture") {
                 Text(check.hotkey.displayString)
                     .font(.body.monospaced())
                     .accessibilityLabel(check.hotkey.spokenDescription)
             }
+            .onChange(of: check.status) { _, status in
+                guard [.testing, .verified, .notReceived].contains(status) else { return }
+                AccessibilityNotification.Announcement(status.message(for: check.hotkey, spoken: true)).post()
+            }
+            .onDisappear { check.cancelTest() }
             Label(check.status.message(for: check.hotkey), systemImage: check.status.symbolName)
                 .foregroundStyle(check.status.needsAttention ? Color.orange : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(check.status.message(for: check.hotkey, spoken: true))
-            if check.status == .testing {
-                Button("Cancel Test") { check.cancelTest() }
-            } else if check.status.isTestable {
-                Button("Test Shortcut") { check.beginTest() }
-                    .accessibilityHint("Then press the shortcut within 10 seconds. That press does not pause capture.")
+            // One stable row whose title changes, so no row appears or goes.
+            Button(check.status == .testing ? "Cancel Test" : "Test Shortcut") {
+                if check.status == .testing { check.cancelTest() } else { check.beginTest() }
             }
+            .disabled(check.status != .testing && !check.status.isTestable)
+            .accessibilityHint(
+                "Then press the shortcut within \(PauseHotkeyStatus.testSeconds) seconds. "
+                    + "That press does not pause or resume capture."
+            )
         } header: {
             Text("Keyboard shortcut")
         } footer: {
@@ -34,15 +45,13 @@ struct PauseShortcutSection: View {
             )
                 .foregroundStyle(.secondary)
         }
-        .onChange(of: check.status) { _, status in
-            guard [.testing, .verified, .notReceived].contains(status) else { return }
-            AccessibilityNotification.Announcement(status.message(for: check.hotkey, spoken: true)).post()
-        }
-        .onDisappear { check.cancelTest() }
     }
 }
 
 extension PauseHotkeyStatus {
+    /// ``PauseHotkeyCheck/testWindow`` in whole seconds, for display.
+    @MainActor static var testSeconds: Int64 { PauseHotkeyCheck.testWindow.components.seconds }
+
     /// A test can start once the shortcut is registered.
     var isTestable: Bool {
         switch self {
@@ -62,6 +71,7 @@ extension PauseHotkeyStatus {
 
     /// Settings text for the shortcut's state.
     /// - Parameter spoken: names the keys in words for VoiceOver.
+    @MainActor
     func message(for hotkey: Hotkey, spoken: Bool = false) -> String {
         let keys = spoken ? hotkey.spokenDescription : hotkey.displayString
         let fallback = "Use the menu-bar icon to pause and resume."
@@ -74,8 +84,8 @@ extension PauseHotkeyStatus {
         case .verified: return "Works: the test press reached \(AppIdentity.displayName)."
         case .verifiedEarlier: return "Worked when last tested. Test again if pressing it stops pausing capture."
         case .notReceived:
-            return "No press arrived within 10 seconds. If you pressed it, another app or a macOS shortcut "
-                + "probably uses these keys. \(fallback)"
+            return "No press arrived within \(Self.testSeconds) seconds. If you pressed it, another app or a "
+                + "macOS shortcut probably uses these keys. \(fallback)"
         }
     }
 

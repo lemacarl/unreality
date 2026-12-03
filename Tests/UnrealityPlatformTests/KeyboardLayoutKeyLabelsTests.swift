@@ -8,7 +8,7 @@ struct KeyboardLayoutKeyLabelsTests {
     @Test("printable text is uppercased; whitespace and control characters are not labels")
     func printable() {
         #expect(KeyboardLayoutKeyLabels.printable("p") == "P")
-        #expect(KeyboardLayoutKeyLabels.printable("ß") == "SS")
+        #expect(KeyboardLayoutKeyLabels.printable("ß") == "ß")
         #expect(KeyboardLayoutKeyLabels.printable("") == nil)
         #expect(KeyboardLayoutKeyLabels.printable(" ") == nil)
         #expect(KeyboardLayoutKeyLabels.printable("\r") == nil)
