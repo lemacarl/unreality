@@ -23,9 +23,16 @@ public enum ProjectBucket: Sendable, Hashable {
 ///   not `github.com/lemacarl/unreality-site`). Domains use the ``Blocklist``
 ///   canonical form; the path is compared without case. A rule with a site
 ///   matches only activity with a URL.
-/// - `titleContains`: text the window title must contain, ignoring case and
-///   diacritics. Editors show the file or folder in the title, so this is
-///   how a file path is matched.
+/// - `titleContains`: text the window title must contain, ignoring case,
+///   diacritics and spaces around the text. Editors show the file and project or folder name in the
+///   title (rarely the full path), so this is how a project's files are
+///   matched; pair it with `app`, since a short name also matches browser
+///   tabs and mail subjects.
+///
+/// Only what is stored can match: a browser whose site reading is off keeps
+/// no URL or title, and with host-only URLs a site rule with a path no
+/// longer matches new activity. `localhost` and other single-label hosts
+/// are not valid sites, and ports are ignored.
 public struct ProjectRule: Sendable, Equatable {
     public var projectID: ProjectID
     public var app: String?
@@ -116,7 +123,11 @@ private struct SitePattern: Sendable {
 
     init?(_ entry: String) {
         var text = entry
-        if let scheme = text.range(of: "://") { text = String(text[scheme.upperBound...]) }
+        // Only a real scheme is removed: in `a.com/x?next=https://b.com` the
+        // `://` belongs to the query, which is cut off below.
+        if let scheme = text.range(of: "://"), Self.isScheme(text[..<scheme.lowerBound]) {
+            text = String(text[scheme.upperBound...])
+        }
         if let end = text.firstIndex(where: { "?#".contains($0) }) { text = String(text[..<end]) }
         var path = ""
         if let slash = text.firstIndex(of: "/") {
@@ -129,6 +140,15 @@ private struct SitePattern: Sendable {
         path = (path.removingPercentEncoding ?? path).lowercased()
         while path.hasSuffix("/") { path.removeLast() }
         self.path = path
+    }
+
+    private static let letters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    private static let schemeCharacters = letters.union(CharacterSet(charactersIn: "0123456789+.-"))
+
+    /// RFC 3986: an ASCII letter, then letters, digits, `+`, `.` or `-`.
+    private static func isScheme(_ text: Substring) -> Bool {
+        guard let first = text.unicodeScalars.first, letters.contains(first) else { return false }
+        return text.unicodeScalars.allSatisfy(schemeCharacters.contains)
     }
 
     func matches(_ url: String) -> Bool {

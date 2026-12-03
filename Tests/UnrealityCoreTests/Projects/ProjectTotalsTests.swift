@@ -42,6 +42,10 @@ struct ProjectTotalsTests {
             Self.event("com.apple.Notes", from: 60, to: 90),
             Self.event("com.apple.Notes", from: -30, to: 0)
         ]
+        let spanning = [Self.event("com.apple.dt.Xcode", from: -5, to: 65)]
+        #expect(ProjectTotals.compute(events: spanning, rules: Self.rules, in: Self.hour) == [
+            ProjectTime(bucket: .project(1), seconds: 3600)
+        ])
         #expect(ProjectTotals.compute(events: events, rules: Self.rules, in: Self.hour) == [
             ProjectTime(bucket: .project(1), seconds: 5 * 60),
             ProjectTime(bucket: .unassigned, seconds: 2 * 60)
