@@ -43,9 +43,16 @@ final class CaptureServices {
     private var summariesStarted = false
     /// Capture was running when delete-all stopped it.
     private var resumesAfterDeletion = false
+    /// Maintenance was running when delete-all stopped it.
+    private var resumesMaintenance = false
     /// The launch's `runtime.start()`, awaited by delete-all so capture cannot
     /// start while it deletes.
     private var startTask: Task<Void, Never>?
+    /// Retention while capture waits for onboarding (#40).
+    private let maintenance: CaptureMaintenance
+    /// Delete-all is between `stopForDeletion()` and `resumeAfterDeletion()`;
+    /// a `start()` then leaves the runtime to the resume.
+    private var isDeleting = false
 
     init(
         database: DatabaseManager, captureState: CaptureStateStore, filter: PrivacyFilter,
@@ -102,6 +109,17 @@ final class CaptureServices {
         self.capturer = capturer
         self.trust = trust
         self.summaries = summaries
+        maintenance = CaptureMaintenance(
+            makeJob: { Self.retentionJob(database: database, captures: captures, settings: settings) { _ in } },
+            removeUntrackedFiles: { _ = try? captures.removeUntrackedRawFiles() }
+        )
+    }
+
+    /// Runs retention while capture waits for onboarding (#40). `start()`
+    /// stops it before capture's own launch steps.
+    func startMaintenance() {
+        guard !isStarted else { return }
+        maintenance.start()
     }
 
     /// Starts capture (launch steps first) and the wake and activation hooks.
@@ -123,7 +141,14 @@ final class CaptureServices {
         activity = ProcessInfo.processInfo.beginActivity(
             options: .userInitiatedAllowingIdleSystemSleep, reason: "Periodic screenshots and activity tracking"
         )
+        // Delete-all under way: its resume starts the runtime.
+        if isDeleting {
+            resumesAfterDeletion = true
+            return
+        }
         startTask = Task {
+            await maintenance.stopAndWait()
+            guard isStarted else { return }
             await runtime.start()
             for step in runtime.launchFailures {
                 logger.error("Capture launch step failed: \(step.rawValue, privacy: .public)")
@@ -139,6 +164,7 @@ final class CaptureServices {
     /// quitting right after does not lose it.
     func stop() {
         isStarted = false
+        maintenance.stop()
         summariesStarted = false
         summaries.stop()
         runtime.stop()
@@ -270,7 +296,10 @@ final class CaptureServices {
 /// anything is deleted.
 extension CaptureServices: DataDeletionParticipant {
     func stopForDeletion() async {
+        isDeleting = true
         resumesAfterDeletion = isStarted
+        resumesMaintenance = maintenance.isRunning
+        await maintenance.stopAndWait()
         await startTask?.value
         // Before capture: a run flushes activity through the runtime, and a
         // call in flight must not store its reply after the delete.
@@ -286,6 +315,9 @@ extension CaptureServices: DataDeletionParticipant {
     }
 
     func resumeAfterDeletion() async {
+        isDeleting = false
+        if resumesMaintenance, !isStarted { maintenance.start() }
+        resumesMaintenance = false
         guard resumesAfterDeletion, isStarted else { return }
         resumesAfterDeletion = false
         await runtime.start()

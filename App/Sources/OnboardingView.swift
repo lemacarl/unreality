@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UnrealityCore
+import UnrealityPlatform
 
 /// First-run onboarding (#40): one page of `OnboardingContent` at a time,
 /// with Back and Continue, and "Start Capture" on the last page. All logic
@@ -21,19 +22,20 @@ struct OnboardingView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(page.summary)
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(page.points, id: \.self) { point in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("•").accessibilityHidden(true)
-                        Text(point).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(page.points, id: \.self) { point in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("•").accessibilityHidden(true)
+                            Text(point).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer(minLength: 0)
             HStack {
                 if !model.isFirstPage {
                     Button("Back") { model.back() }
-                        .keyboardShortcut(.cancelAction)
                 }
                 Spacer()
                 if model.isLastPage {
@@ -50,26 +52,36 @@ struct OnboardingView: View {
             }
         }
         .padding(24)
-        .frame(width: 480, height: 400, alignment: .topLeading)
+        .frame(width: 480, height: 440, alignment: .topLeading)
         .id(page.id)
+        .onChange(of: model.index) {
+            // Tell VoiceOver the page changed.
+            NSAccessibility.post(
+                element: NSApplication.shared, notification: .announcementRequested,
+                userInfo: [.announcement: "\(model.progressDescription): \(model.currentPage.title)"]
+            )
+        }
     }
 }
 
 /// Shows `OnboardingView` in its own window, in front of other apps, and
 /// closes it once the user finished. A menu-bar-only (`LSUIElement`) app
 /// becomes a regular app while the window is open, as for settings (#66).
+/// Only one of the two windows promotes the app (the other finds it regular
+/// already), so the accessory policy is restored only once neither is open:
+/// this controller checks for a visible settings window when it closes, and
+/// `AppModel` calls ``settingsWindowDidClose()`` after the settings
+/// presenter's own restore.
 @MainActor
 final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let model: OnboardingModel
-    /// The settings window presenter; the accessory policy is restored on
-    /// close only if settings did not promote the app meanwhile.
-    private let settingsWindow: SettingsWindowPresenter
     private var window: NSWindow?
     private var didPromoteToRegular = false
+    /// Closed while settings was open: restore the policy when settings closes.
+    private var restoresAfterSettings = false
 
-    init(model: OnboardingModel, settingsWindow: SettingsWindowPresenter) {
+    init(model: OnboardingModel) {
         self.model = model
-        self.settingsWindow = settingsWindow
     }
 
     /// Opens (or re-focuses) the window; does nothing once onboarding is
@@ -103,8 +115,29 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window = nil
         guard didPromoteToRegular else { return }
         didPromoteToRegular = false
-        if !settingsWindow.didPromoteToRegular {
+        let settingsOpen = NSApplication.shared.windows.contains {
+            $0.isVisible && AppKitAppActivation.isSwiftUISettingsWindow($0)
+        }
+        if settingsOpen {
+            restoresAfterSettings = true
+        } else {
             NSApplication.shared.setActivationPolicy(.accessory)
+        }
+    }
+
+    /// After the settings window closed (and its presenter restored the
+    /// policy if it had promoted the app): keep the app regular while this
+    /// window is open, or restore the accessory policy this window left.
+    func settingsWindowDidClose() {
+        let app = NSApplication.shared
+        if window != nil {
+            if app.activationPolicy() == .accessory {
+                app.setActivationPolicy(.regular)
+                didPromoteToRegular = true
+            }
+        } else if restoresAfterSettings {
+            restoresAfterSettings = false
+            app.setActivationPolicy(.accessory)
         }
     }
 }

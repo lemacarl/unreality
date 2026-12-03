@@ -45,17 +45,20 @@ struct StatusPopover: View {
                     .accessibilityHint("Opens the welcome overview")
             }
 
-            CaptureStatusView(capture: model.capture)
+            // Capture controls apply only once capture can start (#40).
+            if model.onboarding.isComplete {
+                CaptureStatusView(capture: model.capture)
 
-            Button {
-                store.toggle()
-            } label: {
-                Label(store.state.toggleActionTitle, systemImage: store.isPaused ? "play.fill" : "pause.fill")
-                    .frame(maxWidth: .infinity)
+                Button {
+                    store.toggle()
+                } label: {
+                    Label(store.state.toggleActionTitle, systemImage: store.isPaused ? "play.fill" : "pause.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.large)
+                .accessibilityLabel(store.state.toggleActionTitle)
+                .accessibilityValue(indicator.title)
             }
-            .controlSize(.large)
-            .accessibilityLabel(store.state.toggleActionTitle)
-            .accessibilityValue(indicator.title)
 
             Text(hotkeyCaption)
                 .font(.caption)

@@ -36,6 +36,7 @@ final class AppModel {
     let summaryStatus: SummaryStatusModel
     /// First-run onboarding (#40). Capture starts only once it is complete.
     let onboarding: OnboardingModel
+    /// Shows the onboarding window at launch and from the status popover.
     let onboardingWindow: OnboardingWindowController
     /// True when the system refused to register the pause hotkey.
     private(set) var isPauseHotkeyUnavailable = false
@@ -86,9 +87,14 @@ final class AppModel {
         }
         launchAtLogin = LaunchAtLoginModel(service: loginItems)
         let settingsWindow = SettingsWindowPresenter(activation: activation)
-        activation.onSettingsWindowClose = { [weak settingsWindow] in settingsWindow?.windowDidClose() }
+        let onboardingWindow = OnboardingWindowController(model: onboarding)
+        self.onboardingWindow = onboardingWindow
+        activation.onSettingsWindowClose = { [weak settingsWindow, weak onboardingWindow] in
+            settingsWindow?.windowDidClose()
+            // The onboarding window may still be open, or waiting to restore the policy.
+            onboardingWindow?.settingsWindowDidClose()
+        }
         self.settingsWindow = settingsWindow
-        onboardingWindow = OnboardingWindowController(model: onboarding, settingsWindow: settingsWindow)
         let timeline = TimelineModel(reader: timelineReader, clock: SystemClock(), privacyFilter: privacyFilter)
         self.timeline = timeline
         if case let .success(manager) = database {
@@ -111,6 +117,8 @@ final class AppModel {
         if onboarding.isComplete {
             capture?.start()
         } else {
+            // Retention keeps deleting expired data meanwhile; nothing is recorded.
+            capture?.startMaintenance()
             onboarding.onFinish { [weak self] in self?.capture?.start() }
             onboardingWindow.show()
         }
