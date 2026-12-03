@@ -29,7 +29,8 @@ extension DatabaseManager {
     /// retention run deletes it). When a truncation is blocked because
     /// another connection holds a read, throws ``StorageError/wipePending``
     /// (and skips `VACUUM`): everything is deleted and zeroed, but old page
-    /// images may stay in `-wal` until a later `finishPendingWipe()`.
+    /// images may stay in `-wal` until a later `finishPendingWipe()`. A file
+    /// error wins over `wipePending`, as in `deleteRawCaptures`.
     ///
     /// IDs start again at 1 afterwards (the counters are reset), so an ID
     /// held in memory from before the delete may name a new row.

@@ -175,6 +175,8 @@ public final class CaptureRuntime {
     /// under way are stored or deleted again and a retention run under way
     /// has finished. The activity writer is the caller's to wait for (the
     /// open span is handed to it by the coordinator's stop boundary).
+    /// Launch steps still running from a ``start()`` are not awaited; they
+    /// only close sessions or delete untracked files.
     public func stopAndWaitForWrites() async {
         stop()
         await recorder.waitForPending()
