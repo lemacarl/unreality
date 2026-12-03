@@ -198,3 +198,22 @@
 **Waiting on the owner:** manual checks in #167 (signed build, real browsers; linked from #105).
 
 **Follow-ups filed:** none. Deferred minor items are on the PR: a suspending-fake test for the one-prompt guard, `.unknown` states not shown, buttons shown while Accessibility is off, main-thread permission checks per browser, and the Settings URL on each macOS version (in #167). Two test files are near the 400-line limit and should be split before they grow.
+
+## 2026-12-03 — Delete all data (#43)
+**Merged:** #161 (storage: `DatabaseManager.deleteAllData()` empties every ordinary and virtual table except `grdb_migrations`, so presence checks and hourly summaries (#151) are covered without table-specific code, resets `sqlite_sequence` and `sqlite_stat*`, deletes every capture file, truncates the log, compacts and truncates again; `RetentionJob.stopAndWait()`, `CaptureRuntime.stopAndWaitForWrites()`, SQLite temp files kept in memory) and #163 (Settings > Privacy > Delete All Data… with a confirmation; `DeleteAllDataModel` and the `DataDeletionParticipant` hook; capture stops and its writes finish first, capture resumes afterwards, the timeline reloads). Both squash-merged after independent code, functional and privacy/security reviews, one round each. Settings and exclusions are kept on purpose.
+
+**What review caught:**
+- PRIVACY.md implied APFS local snapshots skip the full-size screenshots; they are volume-wide (privacy, blocking).
+- Deleting from FTS shadow tables would corrupt a future index; `sqlite_stat4` could hold sampled keys.
+- The sentinel test could not show that zeroing alone is enough without `VACUUM`.
+- Capture could start in the middle of a delete run right after launch.
+- A session close waiting for a retry could end a new session once IDs restart.
+- The cleanup-pending message promised "within 15 minutes".
+- The confirmation dialog did not name backups and snapshots.
+- Status changes were not announced to VoiceOver.
+- The message shown when the database could not be opened said there was nothing to delete.
+
+**Waiting on the owner:** manual check for delete-all (CONTRIBUTING, `needs-manual-test` on #163; add to #105).
+
+**Follow-ups filed:** #162 (export and capture-indicator polish, split from #43), #166 (decide whether to exclude the database from Time Machine); carry-forwards on #151 and #132 (join delete-all as a `DataDeletionParticipant` when wired).
+
