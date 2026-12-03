@@ -217,3 +217,36 @@
 
 **Follow-ups filed:** #162 (export and capture-indicator polish, split from #43), #166 (decide whether to exclude the database from Time Machine); carry-forwards on #151 and #132 (join delete-all as a `DataDeletionParticipant` when wired).
 
+## 2026-12-03 — Hourly summaries stored and run every hour (#151)
+**Merged** (squash, each after independent code, functional and privacy/security reviews):
+- #164: storage. Migration `v4_summaries`, `HourlySummaryRepository`, rows a newer build wrote come back as final `.unreadable`, and retention by hour start.
+- #165: open activity spans flushed at hour boundaries (`SpanAggregator.flush`, `ActivityPipeline.flush(through:)`).
+- #168: `HourlySummaryRunner.runOnce()`. Each completed local hour of the last 24 is summarised once. Attempts are capped at 3, and account errors pause the runner. Stored hours are matched by overlap, so a time zone change never resends an hour. Two review rounds.
+- #171: scheduling. The runner runs 30 s after every local hour and runs never overlap. `stop()` blocks every run until `start()`. A rule change cancels and rebuilds the call, at most twice per hour per run. The `resume()` pause race is closed. Two review rounds.
+- #172: app wiring in `CaptureServices`. It uses the live `PrivacyFilter` rules and waits for the flush to be written before it reads an hour. It catches up a minute after wake, stops for delete-all before capture stops, and shows a status line in Settings > AI.
+
+**What review caught:**
+- Changing to a time zone with a :30 or :45 offset would resend hours already final and reset their attempt counts (privacy, blocking).
+- The account pause could not be lifted the way the status text said.
+- A tick already firing, or `resume()`, could start a run after `stop()`, including during a delete-all erase (privacy, blocking).
+- Rule-change rebuilds were uncapped, so each edit could cost one more billed request (privacy, blocking).
+- An account error from the old key's call re-paused the runner after `resume()`.
+- A reply arriving after summaries were switched off was still stored.
+- A failure on every hour sent one request per hour per run.
+- A regression test that would have passed without the fix.
+- PRIVACY.md did not say that switching summaries on sends activity recorded before the switch (blocking).
+- A catch-up run right at wake would spend an attempt offline.
+
+**CI caught:** SwiftLint complexity, function body and parameter limits; a test type name clash; a test that raced the new `resume()` run.
+
+**Waiting on the owner:**
+- Manual check "Hourly summaries (#151)" in CONTRIBUTING (`needs-manual-test` on #172; add to #105).
+- Decide on #39 whether switching summaries on should send the previous 24 h (disclose next to the switch) or start the lookback at switch-on.
+
+**Follow-ups:** carry-forwards on #39 (call `start()`/`stop()` through `CaptureServices` on the switch, `resume()` on key save, URL-redaction setting through `filter.rules`) and on #151:
+- retention margin when the clock moves back
+- a failed flush storing `.noActivity`
+- 429, 529 and offline errors counting toward the cap
+- an immediate rerun after a deferral
+- a deterministic test for the hand-off after `stop()`/`start()`
+
