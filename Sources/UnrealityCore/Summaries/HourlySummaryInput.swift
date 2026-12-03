@@ -60,6 +60,13 @@ public struct HourlySummaryInput: Sendable, Equatable, CustomStringConvertible, 
     /// Whether there is nothing to summarise (idle time alone is not sent).
     public var isEmpty: Bool { activities.isEmpty && screens.isEmpty }
 
+    /// Seconds of app and web time kept for the hour.
+    public var activeSeconds: TimeInterval { activities.reduce(0) { $0 + $1.duration } }
+
+    /// Whole minutes recorded in the hour (app, web and idle), rounded up:
+    /// the most a summary may claim (``SummaryGrounding``).
+    public var recordedMinutes: Int { Int(((activeSeconds + idleSeconds) / 60).rounded(.up)) }
+
     /// - Parameters:
     ///   - events: the stored events overlapping `hour`
     ///     (``ActivityRepository/events(overlapping:)``).

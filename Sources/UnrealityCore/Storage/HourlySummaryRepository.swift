@@ -12,6 +12,12 @@ public enum HourlySummaryGapReason: String, Sendable, Equatable, CaseIterable {
     case rejected
     /// Deferred too many times; the hourly run gave up on it (#151).
     case gaveUp
+    /// Too little recorded to summarise; nothing was sent
+    /// (``HourlySummaryGap/insufficientData``, #38).
+    case insufficientData
+    /// The reply named or claimed more than was sent
+    /// (``HourlySummaryGap/ungrounded(_:)``, #38). Which check failed is not kept.
+    case ungrounded
 
     /// The reason to store for `gap`. The error of a rejection is not kept.
     public init(_ gap: HourlySummaryGap) {
@@ -19,6 +25,8 @@ public enum HourlySummaryGapReason: String, Sendable, Equatable, CaseIterable {
         case .refused: self = .refused
         case .incomplete: self = .incomplete
         case .rejected: self = .rejected
+        case .insufficientData: self = .insufficientData
+        case .ungrounded: self = .ungrounded
         }
     }
 }
