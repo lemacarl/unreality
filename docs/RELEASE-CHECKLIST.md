@@ -6,7 +6,7 @@ The final end-to-end session before a release: one sitting on a Mac where you in
 
 **Before you start**
 - [ ] Every PR for the release is merged, `ci` is green on `main`, and the CHANGELOG has a section for the version.
-- [ ] Every open issue labelled `needs-manual-test` (`gh issue list --label needs-manual-test`), and every merged PR with that label that has no recorded result, is done or has a recorded decision. That includes the open window-ordering bugs (#66, #88).
+- [ ] Every open issue labelled `needs-manual-test` (`gh issue list --label needs-manual-test`), and every merged PR with that label that has no recorded result (`gh pr list --state merged --label needs-manual-test`), is done or has a recorded decision. That includes the open window-ordering bugs (#66, #88).
 - [ ] Use a Mac, or a new macOS user account, that has never run Unreality. Test on the oldest supported macOS (14) and on the current one, with Wi-Fi on (Gatekeeper checks the notarisation ticket online on first launch). Record `sw_vers` for each.
 - [ ] Install a firewall that logs connections per app, such as LuLu or Little Snitch, and keep it running for the whole session.
 
@@ -26,23 +26,27 @@ The final end-to-end session before a release: one sitting on a Mac where you in
 - [ ] `ls -ld ~/Library/Application\ Support/com.lemacarl.unreality ~/Library/Application\ Support/com.lemacarl.unreality/RawCaptures.noindex` shows `drwx------` on both.
 
 ## 3. Capture and privacy rules
-- [ ] For 15 minutes, work across an editor, the browser that is on, a browser that is off, Messages (or another default messaging app), Mail, Passwords or 1Password, and a default banking site such as `paypal.com`. The menu-bar icon shows recording.
-- [ ] While Messages, Mail, the password manager or the banking site is in front, the popover says "Not recording".
+- [ ] For 15 minutes, work across an editor, the browser that is on, a browser that is off, Messages (or another default messaging app), Mail, a default password manager (Passwords on macOS 15 and later, Keychain Access on macOS 14, or 1Password), and a default banking site such as `paypal.com` **in the browser that is on**. The menu-bar icon shows recording.
+- [ ] While Messages, Mail, the password manager or the banking site is in front, the popover says "Not recording". (In the browser that is off, the popover says "Screenshots waiting" instead; that is expected.)
 - [ ] Type a made-up test card number (for example `4111 1111 1111 1111`) and a line such as `verification code 123456` into a plain text editor, and keep them on screen for a minute.
-- [ ] Add your own app exclusion and site exclusion in Settings > Exclusions. With that app in front, the popover shows "Not recording" within 30 seconds.
+- [ ] Add your own app exclusion and site exclusion in Settings > Exclusions, for an app and a site you have **not** used since install (exclusions are not retroactive, so earlier rows stay in the export). With that app in front, and with that site open in the browser that is on, the popover shows "Not recording" within 30 seconds.
 - [ ] Timeline shows today's sessions with the apps used. It shows no excluded app.
 - [ ] Settings > General > "Test Shortcut", then pause with the shortcut. The icon shows paused, and the timeline gains nothing until you resume.
-- [ ] Go idle past the idle threshold, then switch on Low Power Mode. The popover shows "Screenshots waiting" for each, with its reason. Lock the screen for a minute and unlock.
+- [ ] Set Settings > Capture "Idle after" to 1 minute. Stay idle for 2 minutes, then open the popover at once (opening it is input, and the reason clears at the next tick): it shows "Screenshots waiting" with the idle reason. Set it back to 5 minutes.
+- [ ] Switch on Low Power Mode: within 30 seconds the popover shows "Screenshots waiting" with the Low Power reason. Switch Low Power Mode off again.
+- [ ] Lock the screen for a minute and unlock. Before the next tick, the popover shows that the last screenshot was skipped because the screen was locked or asleep.
 - [ ] Put the Mac to sleep for a few minutes and wake it. Capture resumes without a relaunch.
 - [ ] Switch Screen Recording off in System Settings while Unreality runs: "Screenshots paused" appears. Switch it on again: capture resumes, or resumes after "Check Again…".
 
 ## 4. Data controls
-- [ ] Settings > Privacy > "Export as JSON…" and "Export as CSV…". The files open, contain no images, and are owner-only (`ls -l`). In the JSON export, count without posting any values:
-  - [ ] sites appear only for the browser that is on, never for the browser that is off;
-  - [ ] no row has the bundle ID of an excluded app or the domain of an excluded site (`grep -c` on each bundle ID and domain gives 0);
-  - [ ] the test card number and code appear only as `[card]` and `[code]` (`grep -c 4111` gives 0).
-- [ ] Set Settings > Privacy raw screenshot retention to 1 hour. After the next retention run (within 15 minutes, or at relaunch), `find ~/Library/Application\ Support/com.lemacarl.unreality/RawCaptures.noindex -type f -mmin +75 | wc -l` prints 0. Set it back to 24 hours.
-- [ ] Delete All Data. The confirmation says your settings and exclusions are kept. Afterwards the timeline is empty, the settings and exclusions are unchanged, and capture resumes.
+- [ ] Settings > Privacy > "Export as JSON…" and "Export as CSV…". The files open, contain no images, and are owner-only (`ls -l`). The JSON export is one line, so count matches with `grep -o … | wc -l` on stored fields only (screen text and titles can mention anything). Post only the counts:
+  - [ ] the browser that is on has URLs: `grep -o '"app_bundle_id":"<on-browser ID>"[^}]*"url":"' export.json | wc -l` is above 0;
+  - [ ] the browser that is off has none: the same command with its bundle ID prints 0;
+  - [ ] no stored URL is on the banking site, and your own excluded site: `grep -o '"url":"[^"]*paypal\.com' export.json | wc -l` prints 0 (likewise for your site);
+  - [ ] no excluded app was stored: `grep -o '"app_bundle_id":"com\.apple\.MobileSMS"' export.json | wc -l` prints 0, likewise for Mail (`com.apple.mail`), the password manager and your own excluded app;
+  - [ ] the test card number and code were redacted: `grep -o -E '4111[ -]?1111' export.json | wc -l` prints 0, and `grep -o '\[card\]' export.json | wc -l` and `grep -o '\[code\]' export.json | wc -l` are both above 0.
+- [ ] Raw screenshot retention, about 80 minutes after "Start Capture" (do sections 5 and 6 meanwhile): once `find ~/Library/Application\ Support/com.lemacarl.unreality/RawCaptures.noindex -type f -mmin +80 | wc -l` prints more than 0, set Settings > Privacy "Keep raw screenshots for" to 1 hour, then quit and reopen Unreality (retention runs at launch). The same `find` with `-mmin +75` now prints 0. Set it back to 24 hours.
+- [ ] Delete All Data. The confirmation says your settings and exclusions are kept. Afterwards the timeline shows nothing from before the delete, the settings and exclusions are unchanged, and capture continues.
 - [ ] The firewall shows no connection attempt from Unreality during sections 2 to 4.
 
 ## 5. AI summaries (once #39 ships)
@@ -52,7 +56,7 @@ The final end-to-end session before a release: one sitting on a Mac where you in
 
 ## 6. Resources and quit
 - [ ] Performance budget (docs/PERFORMANCE.md) for this build: results are recorded on #45 or in this issue. The measurement script needs a repository checkout and `python3` (Command Line Tools), so run it on a development Mac, not the clean one.
-- [ ] Turn on "Open Unreality at login", then log out and back in: Unreality starts. Turn it off again.
+- [ ] Settings > General: "Open Unreality at login" is off. Turn it on, log out and back in: Unreality starts. Turn it off again.
 - [ ] Quit from the popover. The process exits within a few seconds. On the next launch, Timeline shows the last session ending when you quit.
 
 ## Sign-off
