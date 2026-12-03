@@ -19,7 +19,7 @@ struct SettingsView: View {
                 .tabItem { Label("Privacy", systemImage: "hand.raised") }
             BlocklistSettingsTab(model: model.blocklist)
                 .tabItem { Label("Exclusions", systemImage: "nosign") }
-            AISettingsTab()
+            AISettingsTab(summaryStatus: model.summaryStatus)
                 .tabItem { Label("AI", systemImage: "sparkles") }
         }
         .frame(width: 480)
@@ -197,14 +197,19 @@ private struct PrivacySettingsTab: View {
 }
 
 private struct AISettingsTab: View {
+    let summaryStatus: SummaryStatusModel
+
     var body: some View {
         Form {
             Section("Summaries") {
                 Text(
-                    "AI summaries and the Claude API key arrive in a later milestone. "
-                        + "The key will be stored in the Keychain, never in settings."
+                    "The switch for AI summaries and the Claude API key arrive in a later milestone (#39). "
+                        + "The key will be stored in the Keychain, never in settings. Until then nothing is sent."
                 )
                     .foregroundStyle(.secondary)
+                if let message = summaryStatus.message {
+                    Text(message)
+                }
             }
         }
         .formStyle(.grouped)

@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// Something that writes recorded data and must be stopped before
-/// delete-all (#43): capture (activity, screenshots, retention), and once
-/// wired, presence checks (#33) and hourly summaries (#151).
+/// delete-all (#43): capture (activity, screenshots, retention, and the
+/// hourly summary run, #151), and once wired, presence checks (#33).
 @MainActor
 public protocol DataDeletionParticipant: AnyObject {
     /// Stops writing and waits until every write under way has finished,

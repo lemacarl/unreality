@@ -185,6 +185,13 @@ public final class CaptureRuntime {
         }
     }
 
+    /// Stores the open activity span up to `date` and keeps it open (#151):
+    /// the hourly summary run calls it with the hour's start before reading
+    /// that hour. The write is queued on the activity writer.
+    public func flushActivity(through date: Date) {
+        pipeline.flush(through: date)
+    }
+
     /// Runs retention now, off the main actor (after waking from sleep).
     public func runRetentionNow() {
         guard isRunning, let job = retention else { return }
