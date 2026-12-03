@@ -119,9 +119,9 @@ public enum SummaryGrounding {
     }
 
     // `NSRegularExpression` is immutable and safe to share once created.
-    nonisolated(unsafe) private static let dottedName = regex(#"[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+"#)
-    nonisolated(unsafe) private static let ticket = regex(#"#\d+\b"#)
-    nonisolated(unsafe) private static let duration = regex(
+    private static let dottedName = regex(#"[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+"#)
+    private static let ticket = regex(#"#\d+\b"#)
+    private static let duration = regex(
         #"(?i)(\b(?:last|past|next|in|every)\s+)?((\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|h)\b)"#
     )
 

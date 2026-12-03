@@ -38,7 +38,7 @@ struct SummaryGuardrailTests {
             case .shortSpansAfterIdle:
                 try fixtures.idle(from: 0, to: 49)
                 try fixtures.event("com.apple.Safari", title: "News", url: "https://news.example/", from: 50, to: 50.5)
-                try fixtures.event("com.apple.Mail", title: "Inbox", from: 51, to: 52)
+                try fixtures.event("com.apple.Terminal", title: "zsh", from: 51, to: 52)
             }
         }
     }
@@ -84,7 +84,7 @@ struct SummaryGuardrailTests {
 
     @Test("a reply naming only what was sent is stored")
     func groundedReply() async throws {
-        let text = "Worked on HourlySummarizer.swift in Xcode for about 30 minutes, read about typed throws on "
+        let text = "Worked on HourlySummarizer.swift in Xcode for about 20 minutes, read about typed throws on "
             + "developer.apple.com, then used Terminal."
         let (outcome, _) = try await summarize([Self.reply(text)])
         guard case let .summarized(summary) = outcome else {
