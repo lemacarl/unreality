@@ -79,8 +79,7 @@ jobs:
           swift build --build-tests
           for i in 1 2 3 4 5 6 7 8; do
             echo "=== iteration $i"
-            scripts/ci/swift-test-watchdog.sh --skip-build > "$RUNNER_TEMP/it.log" 2>&1
-            status=$?
+            status=0; scripts/ci/swift-test-watchdog.sh --skip-build > "$RUNNER_TEMP/it.log" 2>&1 || status=$?
             if [ $status -ne 0 ]; then cat "$RUNNER_TEMP/it.log"; exit $status; fi
             tail -3 "$RUNNER_TEMP/it.log"
           done
