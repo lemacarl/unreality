@@ -160,16 +160,22 @@ struct AVFoundationFaceDetectorTests {
     }
 
     @Test("Vision finds no face in a blank frame")
-    func blankFrame() throws {
-        var buffer: CVPixelBuffer?
-        let status = CVPixelBufferCreate(kCFAllocatorDefault, 320, 240, kCVPixelFormatType_32BGRA, nil, &buffer)
-        let frame = try #require(status == kCVReturnSuccess ? buffer : nil)
-        CVPixelBufferLockBaseAddress(frame, [])
-        if let base = CVPixelBufferGetBaseAddress(frame) {
-            memset(base, 0x80, CVPixelBufferGetDataSize(frame))
+    func blankFrame() async throws {
+        // Vision blocks the calling thread and can wait on the cooperative
+        // pool itself, so it runs on a thread of its own, as in the app
+        // (the camera's frame queue). On the pool it deadlocked CI (#225).
+        let result = await BlockingWork.run { () -> Result<Bool, FaceDetectionError>? in
+            var buffer: CVPixelBuffer?
+            let status = CVPixelBufferCreate(kCFAllocatorDefault, 320, 240, kCVPixelFormatType_32BGRA, nil, &buffer)
+            guard status == kCVReturnSuccess, let frame = buffer else { return nil }
+            CVPixelBufferLockBaseAddress(frame, [])
+            if let base = CVPixelBufferGetBaseAddress(frame) {
+                memset(base, 0x80, CVPixelBufferGetDataSize(frame))
+            }
+            CVPixelBufferUnlockBaseAddress(frame, [])
+            return AVFoundationFaceDetector.containsFace(in: frame)
         }
-        CVPixelBufferUnlockBaseAddress(frame, [])
-        #expect(try AVFoundationFaceDetector.containsFace(in: frame).get() == false)
+        #expect(try #require(result, "a pixel buffer was created").get() == false)
     }
 
     @Test("the real probe answers a cancelled check without opening a camera")

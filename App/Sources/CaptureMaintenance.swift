@@ -29,7 +29,7 @@ final class CaptureMaintenance {
         let job = makeJob()
         self.job = job
         let launchCleanup = launchCleanup
-        let cleanup = Task.detached(priority: .utility) { launchCleanup() }
+        let cleanup = Task { await BlockingWork.run { launchCleanup() } }
         self.cleanup = cleanup
         Task {
             await cleanup.value
@@ -48,7 +48,7 @@ final class CaptureMaintenance {
         }
         guard let job else { return }
         self.job = nil
-        await Task.detached(priority: .userInitiated) { job.stopAndWait() }.value
+        await BlockingWork.run(qos: .userInitiated) { job.stopAndWait() }
     }
 
     /// Stops the job without waiting (quit).

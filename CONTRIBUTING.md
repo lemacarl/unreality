@@ -76,13 +76,15 @@ Steps, in order; any failure fails `ci`:
 2. SwiftLint escape hatches: `scripts/ci/check-lint-escape-hatches.sh` (see Lint rules).
 3. Bundle ID: `scripts/ci/check-bundle-id.sh` checks that `AppIdentity.bundleIdentifier` matches `PRODUCT_BUNDLE_IDENTIFIER` in `project.yml` (and, after the app build, the built `Info.plist`).
 4. `swiftlint lint --strict`.
-5. `swift build` and `swift test`.
+5. `swift build` and `swift test`, run through `scripts/ci/swift-test-watchdog.sh`: when the tests print nothing for 4 minutes (`UNREALITY_TEST_STALL_SECONDS`, default 240; the clock also covers building the test targets; the tests themselves take about 6 seconds) it prints every test process's thread stacks with `sample`, stops them and fails the step, instead of waiting for the 30-minute job timeout (#225).
 6. Core import backstop (core and core tests): `scripts/ci/check-core-imports.py` asks the compiler (`-scan-dependencies` for direct imports, `-emit-loaded-module-trace` for loaded modules) what `UnrealityCore` imports in debug and release conditions, and fails on anything a probe importing only the allow-list (read from `core_no_os_imports`) does not. Unlike the regex it sees through comments and `#if`, and it catches modules such as IOKit that Foundation already loads transitively, or raw `SQLite3`/`GRDBSQLite` next to GRDB. The same direct-import check runs over `Tests/UnrealityCoreTests` against the `core_tests_no_os_imports` allow-list (so a comment-hidden or `#if`-guarded import, or GRDB, in a core test fails too); `UnrealityCore` comes from SwiftPM's built modules and `Testing` from the macOS platform's developer frameworks. The loaded-module check is core-only, because Swift Testing itself loads far more than Foundation. Package modules (GRDB, and `UnrealityCore` for the tests) are resolved from SwiftPM's build output, so it runs after `swift build`. Its compiler flags mirror SwiftPM's by hand: if `Package.swift` gives `UnrealityCore` `swiftSettings`, mirror them in the script.
 7. Guard self-test: `scripts/ci/selftest.sh` proves the guards (including the tool-versions loader) still catch injected violations (also after `swift build`, for GRDB).
 8. Performance scripts: `scripts/perf/selftest.sh` checks `scripts/perf/measure.sh` and its summary against a fixture (#45).
 9. `xcodegen generate` and `xcodebuild build` of the `Unreality` scheme.
 
 Every step is a plain shell command; run the scripts locally the same way before pushing (with the pinned tools on `PATH`).
+
+Never block a thread of Swift concurrency's cooperative pool on other work, in code or tests: Vision, semaphore and condition waits, run locks, prompts, and new SQLite or file I/O go through `BlockingWork.run` (a dedicated thread), not `Task.detached { blockingCall() }` and not a GCD global queue. (The hourly summary runner's short repository calls and `DispatchScheduler`'s global queue predate this rule: #227.) The pool has one thread per core (three on the CI runner), and Vision's text recognition itself waits on it, so three blocked pool threads deadlocked the whole test run (#225; global queues starved in #131). A test fake may block (to hold a write open, say) only when the code under test calls it through `BlockingWork` or its own dispatch queue.
 
 ## Agents and models
 | Role | Model | Effort | Used for |

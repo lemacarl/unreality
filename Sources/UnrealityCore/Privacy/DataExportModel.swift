@@ -49,9 +49,9 @@ public final class DataExportModel {
         }
         state = .exporting
         let export = export
-        let result = await Task.detached(priority: .userInitiated) {
+        let result = await BlockingWork.run(qos: .userInitiated) {
             Result { try export(format, destination) }
-        }.value
+        }
         switch result {
         case let .success(counts):
             state = .exported(counts)
