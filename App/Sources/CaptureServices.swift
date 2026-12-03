@@ -227,7 +227,7 @@ final class CaptureServices {
     ) -> RetentionJob {
         let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "capture")
         return RetentionJob(
-            captures: captures, presence: database.presenceRepository(),
+            captures: captures, activity: database.activityRepository(), presence: database.presenceRepository(),
             summaries: database.hourlySummaryRepository(), settings: settings, clock: SystemClock(),
             scheduler: DispatchScheduler(),
             onReport: { report in
