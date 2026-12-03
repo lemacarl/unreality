@@ -18,8 +18,8 @@ extension DatabaseManager {
     /// state rather than recorded data must be added here.
     static let tablesKeptByDeleteAll: Set<String> = configurationTables.union(["grdb_migrations"])
 
-    /// Deletes everything Unreality recorded: every row of every table
-    /// (activity, sessions, captures with their thumbnails and text, raw
+    /// Deletes everything Unreality recorded: every row of every table but
+    /// ``tablesKeptByDeleteAll`` (activity, sessions, captures with their thumbnails and text, raw
     /// capture rows, presence checks, and any table a later migration adds)
     /// and every capture file in the raw-capture folder, then truncates the
     /// write-ahead log, compacts the database (`VACUUM`, best effort) and
