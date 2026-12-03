@@ -136,23 +136,23 @@ public enum HourlySummaryPrompt {
         return rounded == 0 && seconds > 0 ? "<1" : String(rounded)
     }
 
-    /// `text` on one line, cut to ``maxFieldLength`` Unicode scalars, with
-    /// control and invisible characters turned into spaces and angle
-    /// brackets (also fullwidth ones) replaced, so recorded text cannot close
-    /// the data tag.
-    public static func clean(_ text: String) -> String {
+    /// `text` on one line, cut to `maxLength` Unicode scalars (default
+    /// ``maxFieldLength``), with control and invisible characters turned
+    /// into spaces and angle brackets (also fullwidth ones) replaced, so
+    /// recorded text cannot close the data tag.
+    public static func clean(_ text: String, maxLength: Int = maxFieldLength) -> String {
         let mapped = text.map { character -> Character in
             if character == "<" || character == "＜" { return "‹" }
             if character == ">" || character == "＞" { return "›" }
             return isInvisible(character) ? " " : character
         }
         let cleaned = String(mapped).trimmingCharacters(in: .whitespaces)
-        guard cleaned.unicodeScalars.count > maxFieldLength else { return cleaned }
+        guard cleaned.unicodeScalars.count > maxLength else { return cleaned }
         var cut = ""
         var size = 0
         for character in cleaned {
             size += character.unicodeScalars.count
-            guard size < maxFieldLength else { break }
+            guard size < maxLength else { break }
             cut.append(character)
         }
         return cut + "…"
@@ -165,7 +165,7 @@ public enum HourlySummaryPrompt {
     }
 
     /// Formats dates in one time zone without locale-dependent formatters.
-    private struct ClockFormat {
+    struct ClockFormat {
         let calendar: Calendar
 
         init(timeZone: TimeZone) {

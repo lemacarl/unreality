@@ -189,6 +189,18 @@ Control (`HourlySummaryRunner+Control.swift`), with a `Scheduler`:
 
 Tests: `HourlySummaryRunnerTests`, `HourlySummaryRunnerControlTests` and `HourlySummaryRunnerStopTests` (`FiringScheduler` fires cancelled ticks; FakeAIClient and a gated client whose calls wait until released or cancelled, `FakeTime` as clock and scheduler, in-memory database; waits use `Task.sleep`, never `DispatchQueue.global`).
 
+## Daily summaries (#36)
+Pure logic in UnrealityCore (`Summaries/`), tested against `FakeAIClient` and an in-memory database; nothing calls the real API in tests. Not stored or run in the app yet (follow-up issue).
+
+| Type | Role |
+|---|---|
+| `DailySummaryInput` | The `HourlySummaryRecord`s of the hours **starting** in one local day (`day(containing:timeZone:)`: midnight to midnight in the given zone, so 23 or 25 hours across a daylight saving change), oldest first: the summarised hours' trimmed text, a count of hours without a summary (no activity, "no summary", unreadable, empty text) and a count of pending hours. Nothing is read from the activity or capture tables. Redacted `description`/`dump` (also for each `Hour`) |
+| `DailySummaryPrompt` | Builds the day's single `AIRequest`: fixed system prompt, one user turn with the date, the two counts and one `HH:MM–HH:MM: text` line per summarised hour inside `<hourly_summaries>` tags. Each hour's text goes through `HourlySummaryPrompt.clean(_:maxLength:)` (one line, angle brackets replaced) and is cut to 1,500 Unicode scalars. `maxTokens` 4,000 with `effort: .low`. Deterministic for fixture tests |
+
+Hours with no record at all (summaries were off, or older than the hourly run's 24-hour window) are simply not listed. The hourly summaries were checked against the privacy rules of their own time; the rollup sends them as stored (see docs/PRIVACY.md, "Daily summaries").
+
+Tests: `DailySummaryPromptTests` (exact prompt fixture, input counting, local days across daylight saving changes, injection and length bounds), with `DailySummaryFixtures` storing hourly records in an in-memory database.
+
 ## Repository layout
 | Path | Contents |
 |---|---|
