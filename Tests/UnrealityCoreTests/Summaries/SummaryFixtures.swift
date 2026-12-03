@@ -26,17 +26,17 @@ struct SummaryFixtures {
 
     /// Stores an app event (a web event when `url` is given) from `from` to
     /// `to` minutes after the hour's start.
-    func event(_ bundleID: String?, title: String?, url: String? = nil, from: Double, to: Double) throws {
+    func event(_ bundleID: String?, title: String?, url: String? = nil, from start: Double, to end: Double) throws {
         let sample = ActivitySample(
-            timestamp: Self.at(from), trigger: .appActivated,
+            timestamp: Self.at(start), trigger: .appActivated,
             app: FrontmostApp(bundleID: bundleID, name: "Display Name", processID: 42), windowTitle: title
         )
-        let event = try #require(Self.storeRules.event(from: sample, until: Self.at(to), url: url, source: "test"))
+        let event = try #require(Self.storeRules.event(from: sample, until: Self.at(end), url: url, source: "test"))
         try activity.insert(event)
     }
 
-    func idle(from: Double, to: Double) throws {
-        try activity.insert(Self.storeRules.idleEvent(from: Self.at(from), until: Self.at(to), source: "test"))
+    func idle(from start: Double, to end: Double) throws {
+        try activity.insert(Self.storeRules.idleEvent(from: Self.at(start), until: Self.at(end), source: "test"))
     }
 
     func capture(_ bundleID: String, at minute: Double, lines: [String]) throws {
