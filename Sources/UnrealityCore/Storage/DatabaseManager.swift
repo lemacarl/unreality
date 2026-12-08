@@ -129,7 +129,7 @@ public final class DatabaseManager: Sendable {
         return GRDBCaptureRepository(writer: writer, folder: folder)
     }
 
-    private static func configuration() -> Configuration {
+    static func configuration() -> Configuration {
         var config = Configuration()
         config.label = AppIdentity.displayName
         // Keep statement arguments (window titles, URLs) out of GRDB error

@@ -75,14 +75,17 @@ struct GRDBProjectRepository: ProjectRepository {
     let writer: any DatabaseWriter
 
     func projects() throws -> [Project] {
-        try writer.read { database in
-            try Row.fetchAll(database, sql: "SELECT id, name FROM projects ORDER BY id")
-                .map { Project(id: $0["id"], name: $0["name"]) }
-                .sorted { lhs, rhs in
-                    let order = lhs.name.localizedStandardCompare(rhs.name)
-                    return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
-                }
-        }
+        try writer.read { database in try Self.projects(database) }
+    }
+
+    /// The query behind ``projects()``, shared with ``ReadOnlySnapshot``.
+    static func projects(_ database: Database) throws -> [Project] {
+        try Row.fetchAll(database, sql: "SELECT id, name FROM projects ORDER BY id")
+            .map { Project(id: $0["id"], name: $0["name"]) }
+            .sorted { lhs, rhs in
+                let order = lhs.name.localizedStandardCompare(rhs.name)
+                return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
+            }
     }
 
     func addProject(named name: String) throws -> Project {
@@ -115,15 +118,18 @@ struct GRDBProjectRepository: ProjectRepository {
     }
 
     func rules() throws -> [ProjectRule] {
-        try writer.read { database in
-            try Row.fetchAll(
-                database, sql: "SELECT project_id, app, site, title_contains FROM project_rules ORDER BY position"
-            ).map { row in
-                ProjectRule(
-                    projectID: row["project_id"], app: row["app"], site: row["site"],
-                    titleContains: row["title_contains"]
-                )
-            }
+        try writer.read { database in try Self.rules(database) }
+    }
+
+    /// The query behind ``rules()``, shared with ``ReadOnlySnapshot``.
+    static func rules(_ database: Database) throws -> [ProjectRule] {
+        try Row.fetchAll(
+            database, sql: "SELECT project_id, app, site, title_contains FROM project_rules ORDER BY position"
+        ).map { row in
+            ProjectRule(
+                projectID: row["project_id"], app: row["app"], site: row["site"],
+                titleContains: row["title_contains"]
+            )
         }
     }
 

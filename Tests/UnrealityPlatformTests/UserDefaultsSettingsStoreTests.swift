@@ -106,6 +106,9 @@ struct UserDefaultsSettingsStoreTests {
         store.setValue(true, for: AppSettings.aiSummariesEnabled)
         store.setValue(1, for: AppSettings.onboardingCompletedVersion)
         store.setValue(1, for: AppSettings.pauseHotkeyVerifiedID)
+        store.setValue(true, for: AppSettings.mcpServerEnabled)
+        store.setValue(true, for: AppSettings.mcpTitlesEnabled)
+        store.setValue(true, for: AppSettings.mcpScreenTextEnabled)
         for browser in KnownBrowser.urlReadable {
             store.setValue(true, for: AppSettings.browserURLsEnabled(browser))
         }

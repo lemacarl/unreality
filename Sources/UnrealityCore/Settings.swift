@@ -172,7 +172,7 @@ public enum AppSettings {
         aiSummariesEnabled.name,
         onboardingCompletedVersion.name,
         pauseHotkeyVerifiedID.name
-    ]).union(browserURLSettingNames)
+    ]).union(browserURLSettingNames).union(mcpSettingNames)
 }
 
 /// Persists user settings (non-secret configuration only).

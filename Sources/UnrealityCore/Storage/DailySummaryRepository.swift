@@ -155,13 +155,16 @@ struct GRDBDailySummaryRepository: DailySummaryRepository {
     }
 
     func records(in interval: DateInterval) throws -> [DailySummaryRecord] {
-        try writer.read { database in
-            try DailySummaryRow
-                .filter(DailySummaryRow.Columns.dayStart >= interval.start
-                    && DailySummaryRow.Columns.dayStart < interval.end)
-                .order(DailySummaryRow.Columns.dayStart)
-                .fetchAll(database)
-                .map(\.record)
-        }
+        try writer.read { database in try Self.records(in: interval, database: database) }
+    }
+
+    /// The query behind ``records(in:)``, shared with ``ReadOnlySnapshot``.
+    static func records(in interval: DateInterval, database: Database) throws -> [DailySummaryRecord] {
+        try DailySummaryRow
+            .filter(DailySummaryRow.Columns.dayStart >= interval.start
+                && DailySummaryRow.Columns.dayStart < interval.end)
+            .order(DailySummaryRow.Columns.dayStart)
+            .fetchAll(database)
+            .map(\.record)
     }
 }

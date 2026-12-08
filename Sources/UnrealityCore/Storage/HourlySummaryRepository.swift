@@ -200,14 +200,17 @@ struct GRDBHourlySummaryRepository: HourlySummaryRepository {
     }
 
     func records(in interval: DateInterval) throws -> [HourlySummaryRecord] {
-        try writer.read { database in
-            try HourlySummaryRow
-                .filter(HourlySummaryRow.Columns.hourStart >= interval.start
-                    && HourlySummaryRow.Columns.hourStart < interval.end)
-                .order(HourlySummaryRow.Columns.hourStart)
-                .fetchAll(database)
-                .map(\.record)
-        }
+        try writer.read { database in try Self.records(in: interval, database: database) }
+    }
+
+    /// The query behind ``records(in:)``, shared with ``ReadOnlySnapshot``.
+    static func records(in interval: DateInterval, database: Database) throws -> [HourlySummaryRecord] {
+        try HourlySummaryRow
+            .filter(HourlySummaryRow.Columns.hourStart >= interval.start
+                && HourlySummaryRow.Columns.hourStart < interval.end)
+            .order(HourlySummaryRow.Columns.hourStart)
+            .fetchAll(database)
+            .map(\.record)
     }
 
     func deleteRecords(hourStartedBefore cutoff: Date) throws -> Int {

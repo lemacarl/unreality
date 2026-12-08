@@ -91,6 +91,13 @@ public struct PrivacyRules: Sendable, Equatable {
         self.urlRedaction = urlRedaction
     }
 
+    /// The rules in force now, read from the stores: the user's effective
+    /// blocklist and the URL setting. Used by the MCP helper on every call
+    /// (#230); the app applies the same list through ``BlocklistSettingsModel``.
+    public static func current(blocklist store: any BlocklistStore) -> PrivacyRules {
+        PrivacyRules(blocklist: store.load().effectiveBlocklist)
+    }
+
     /// Whether `app`'s window titles may be read at all: false for excluded
     /// apps and for apps without a bundle ID (no rule could match them).
     /// `ActivityCoordinator` also refuses Unreality's own process.

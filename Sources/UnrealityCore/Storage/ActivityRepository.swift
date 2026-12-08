@@ -91,12 +91,15 @@ struct GRDBActivityRepository: ActivityRepository {
     }
 
     func events(overlapping interval: DateInterval) throws -> [ActivityEvent] {
-        try writer.read { database in
-            try ActivityEvent
-                .filter(Columns.startedAt < interval.end && Columns.endedAt > interval.start)
-                .order(Columns.startedAt, Columns.id)
-                .fetchAll(database)
-        }
+        try writer.read { database in try Self.events(overlapping: interval, in: database) }
+    }
+
+    /// The query behind ``events(overlapping:)``, shared with ``ReadOnlySnapshot``.
+    static func events(overlapping interval: DateInterval, in database: Database) throws -> [ActivityEvent] {
+        try ActivityEvent
+            .filter(Columns.startedAt < interval.end && Columns.endedAt > interval.start)
+            .order(Columns.startedAt, Columns.id)
+            .fetchAll(database)
     }
 
     func startSession(at date: Date) throws -> ActivitySession {

@@ -141,12 +141,15 @@ struct GRDBCaptureRepository: CaptureRepository {
     }
 
     func captures(in interval: DateInterval) throws -> [StoredCapture] {
-        try writer.read { database in
-            try Self.storedCaptures
-                .filter(Columns.capturedAt >= interval.start && Columns.capturedAt < interval.end)
-                .order(Columns.capturedAt, Columns.id)
-                .fetchAll(database)
-        }
+        try writer.read { database in try Self.captures(in: interval, database: database) }
+    }
+
+    /// The query behind ``captures(in:)``, shared with ``ReadOnlySnapshot``.
+    static func captures(in interval: DateInterval, database: Database) throws -> [StoredCapture] {
+        try storedCaptures
+            .filter(Columns.capturedAt >= interval.start && Columns.capturedAt < interval.end)
+            .order(Columns.capturedAt, Columns.id)
+            .fetchAll(database)
     }
 
     func thumbnail(ofCapture id: Int64) throws -> EncodedImage? {

@@ -127,7 +127,7 @@ public enum HourlySummaryPrompt {
     }
 
     /// OCR lines that are only a redaction marker carry nothing to summarise.
-    private static let markers: Set<String> = [
+    static let markers: Set<String> = [
         OCRRedaction.card, OCRRedaction.code, OCRRedaction.secret, OCRRedaction.longLine
     ]
 

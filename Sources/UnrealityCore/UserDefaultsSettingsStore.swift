@@ -1,10 +1,11 @@
 import Foundation
-import UnrealityCore
 
 /// `SettingsStore` backed by `UserDefaults`, so settings persist across
 /// launches. The app uses `.standard` (the `com.lemacarl.unreality` domain,
-/// `~/Library/Preferences/com.lemacarl.unreality.plist`); tests inject a
-/// throwaway suite.
+/// `~/Library/Preferences/com.lemacarl.unreality.plist`); the MCP helper
+/// (#230) reads the same domain with ``appDomain()``; tests inject a
+/// throwaway suite. In the core (Foundation only) so the helper need not
+/// link `UnrealityPlatform`.
 ///
 /// Holds non-secret configuration only: `SettingValue` admits property-list
 /// primitives, and secrets go to `KeychainSecretStore`.
@@ -15,6 +16,12 @@ public final class UserDefaultsSettingsStore: SettingsStore, @unchecked Sendable
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    /// The app's defaults domain, for another process such as the MCP
+    /// helper; `nil` if the domain cannot be opened.
+    public static func appDomain() -> UserDefaults? {
+        UserDefaults(suiteName: AppIdentity.bundleIdentifier)
     }
 
     public func value<Value>(for key: SettingKey<Value>) -> Value {
