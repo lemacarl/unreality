@@ -19,8 +19,8 @@ struct MCPAccessTests {
         let off = MCPAccess(settings: settings)
         #expect(!off.titles && !off.screenText)
         settings.setValue(true, for: AppSettings.mcpServerEnabled)
-        let on = MCPAccess(settings: settings)
-        #expect(on.serverEnabled && on.titles && on.screenText)
+        let enabled = MCPAccess(settings: settings)
+        #expect(enabled.serverEnabled && enabled.titles && enabled.screenText)
     }
 
     @Test("current rules are the stored effective blocklist")
