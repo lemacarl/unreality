@@ -91,9 +91,11 @@ public struct PrivacyRules: Sendable, Equatable {
         self.urlRedaction = urlRedaction
     }
 
-    /// The rules in force now, read from the stores: the user's effective
-    /// blocklist and the URL setting. Used by the MCP helper on every call
-    /// (#230); the app applies the same list through ``BlocklistSettingsModel``.
+    /// The rules in force now, read from the store: the user's effective
+    /// blocklist, with the default URL redaction (there is no URL setting
+    /// yet; when one is added, read it here). Used by the MCP helper on every
+    /// call (#230); the app applies the same list through
+    /// ``BlocklistSettingsModel``, which must stay equivalent.
     public static func current(blocklist store: any BlocklistStore) -> PrivacyRules {
         PrivacyRules(blocklist: store.load().effectiveBlocklist)
     }

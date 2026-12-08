@@ -126,8 +126,14 @@ public enum HourlySummaryPrompt {
         return lines.isEmpty ? ["none"] : lines
     }
 
+    /// Whether an OCR line is only a redaction marker, compared as the
+    /// prompt compares it (after ``clean(_:)``). Shared with the MCP helper.
+    static func isMarkerOnly(_ line: String) -> Bool {
+        markers.contains(clean(line))
+    }
+
     /// OCR lines that are only a redaction marker carry nothing to summarise.
-    static let markers: Set<String> = [
+    private static let markers: Set<String> = [
         OCRRedaction.card, OCRRedaction.code, OCRRedaction.secret, OCRRedaction.longLine
     ]
 

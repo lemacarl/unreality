@@ -64,7 +64,8 @@ public final class ReadOnlyDatabase: Sendable {
 
     /// Runs `body` on one snapshot, after checking that the applied
     /// migrations are exactly the ones this build knows.
-    /// - Throws: ``ReadOnlyDatabaseError``, or what `body` throws.
+    /// - Throws: only ``ReadOnlyDatabaseError``; any other error, from SQLite,
+    /// decoding or `body`, becomes ``ReadOnlyDatabaseError/unreadable``.
     public func read<T>(_ body: (ReadOnlySnapshot) throws -> T) throws -> T {
         do {
             return try queue.read { database in
@@ -76,7 +77,9 @@ public final class ReadOnlyDatabase: Sendable {
             }
         } catch let error as ReadOnlyDatabaseError {
             throw error
-        } catch is DatabaseError {
+        } catch {
+            // Never pass on another error: GRDB's row decoding errors print
+            // the whole row (titles, URLs, screen text).
             throw ReadOnlyDatabaseError.unreadable
         }
     }

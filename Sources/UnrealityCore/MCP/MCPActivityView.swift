@@ -78,7 +78,7 @@ public struct MCPActivityView: Sendable, Equatable, CustomStringConvertible, Cus
         idleSeconds = input.idleSeconds
         screens = input.screens.compactMap { screen in
             guard urlsAllowed(screen.appBundleID) else { return nil }
-            let lines = screen.lines.filter { !HourlySummaryPrompt.markers.contains($0) }
+            let lines = screen.lines.filter { !HourlySummaryPrompt.isMarkerOnly($0) }
             guard !lines.isEmpty else { return nil }
             return Screen(capturedAt: screen.capturedAt, appBundleID: screen.appBundleID, lines: lines)
         }

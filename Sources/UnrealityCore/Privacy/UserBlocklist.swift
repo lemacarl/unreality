@@ -103,7 +103,7 @@ extension UserBlocklist {
 // MARK: - Store
 
 /// Persists the ``UserBlocklist``. The real implementation is
-/// `UserDefaultsBlocklistStore` in UnrealityPlatform (key ``storageName``);
+/// `UserDefaultsBlocklistStore` in UnrealityCore (key ``storageName``);
 /// tests use ``InMemoryBlocklistStore``.
 public protocol BlocklistStore: Sendable {
     /// The stored blocklist; ``UserBlocklist/empty`` when nothing is stored.

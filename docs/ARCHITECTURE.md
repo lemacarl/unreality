@@ -237,7 +237,7 @@ Considered and not enabled: Swift 6.2's default MainActor isolation (`SWIFT_DEFA
 Revisit the mode if a required Apple framework is unusable under strict concurrency; in UnrealityPlatform prefer a local `@preconcurrency import` over dropping the mode (in UnrealityCore the import allow-list still applies).
 
 ## Settings
-Non-secret user configuration (#13). Protocol and typed values in UnrealityCore (`Settings.swift`), the real store in UnrealityPlatform:
+Non-secret user configuration (#13). Protocol, typed values and the real store in UnrealityCore (`Settings.swift`, `UserDefaultsSettingsStore.swift`; the store moved from UnrealityPlatform for the MCP helper, #230):
 
 | Type | Module | Role |
 |---|---|---|
@@ -246,10 +246,10 @@ Non-secret user configuration (#13). Protocol and typed values in UnrealityCore 
 | `AppSettings` | core | The settings that exist so far (below) and `allNames`. Every name starts with `AppSettings.namespace` (`settings_`; no dot, because KVO and `@AppStorage` treat a dot as a key path), so app settings cannot collide with keys macOS or frameworks write into the same defaults domain (window frames, for example) |
 | `SettingsStore` | core | `value(for:)`, `setValue(_:for:)`, `removeValue(for:)`; `Sendable`, synchronous |
 | `InMemorySettingsStore` | core | Fake for tests and previews (`setRawObject` simulates stale or hand-edited data) |
-| `UserDefaultsSettingsStore` | platform | Real store; the app uses `UserDefaults.standard` (domain `com.lemacarl.unreality`), tests a throwaway suite |
+| `UserDefaultsSettingsStore` | core | Real store; the app uses `UserDefaults.standard` (domain `com.lemacarl.unreality`), tests a throwaway suite |
 | `SettingsModel` | core | `@MainActor @Observable` cache over a store for SwiftUI: `model[key]` reads and writes (sanitised, written through at once), `reset(_:)` restores the default |
 | `UserBlocklist` | core | The user's blocklist changes (#42): added apps (bundle ID patterns) and sites (canonical domains), and switched-off defaults. `effectiveBlocklist` is the defaults still on plus the user's entries. Stored as one dictionary of string arrays, read leniently (wrong types, non-strings, duplicates, entries over 255 characters and switched-off entries that are no longer defaults are dropped; at most 500 per list). Not a `SettingKey`: `SettingValue` stays limited to `Int` and `Bool` |
-| `BlocklistStore` | core | `load()`, `save(_:)`; `InMemoryBlocklistStore` fake. `UserDefaultsBlocklistStore` (platform) keeps it under `settings_blocklist` |
+| `BlocklistStore` | core | `load()`, `save(_:)`; `InMemoryBlocklistStore` fake. `UserDefaultsBlocklistStore` (core) keeps it under `settings_blocklist` |
 | `BlocklistSettingsModel` | core | `@MainActor @Observable` view model for the blocklist settings. Every change is applied to the app's single `PrivacyFilter` (`rules.blocklist`) before it is saved, so it takes effect on the next sample, capture tick or stored event; creating it applies the stored list. Entries go through `BlocklistEntryValidation`, which refuses visibly what `Blocklist` would silently ignore (#94): an app must be a bundle ID (`com.example.app`) or prefix pattern (`com.example.*`); a site is stored in `Blocklist`'s canonical form. An entry already listed is refused, naming it; one a broader entry covers is stored anyway (`BlocklistAddition.alsoCoveredBy` names the broader one); typing a switched-off default switches it back on. An app chosen from disk (`addApp(_:isChosenApp: true)`) is accepted by any bundle ID `Blocklist` reads. `UserBlocklist`'s descriptions show counts only |
 
 Contract (unset reads as default, set replaces, remove restores the default and is idempotent, keys independent, wrong types read as the default) is unit-tested against the fake (`SettingsStoreContractTests`) and against UserDefaults (`UserDefaultsSettingsStoreTests`, including persistence across store instances).
