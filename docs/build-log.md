@@ -350,3 +350,16 @@
   - **What review caught:** an app menu in a menu-bar app; GitHub's `_octo` cookie linking update checks; secrets on the runner during the build; a denylist entitlement check; `Package.resolved` not actually used by xcodebuild; an approval gate overstated; a memory-growth formula reporting two thirds of the real rate; the disk budget missing full-size screenshots; `top` MEM suffixes hiding the K and G units; failed `top` samples recorded as zeros; checklist steps that could not fail.
   - **CI caught:** the unit-test hang (fixed by #226) blocked the last two merges for about two hours.
   - **Owner-only steps:** signing and notary secrets, the tag ruleset, the `release` environment reviewer, immutable releases, the EdDSA key and the first signed test tag are on #50. #45 (measurements), #46 (first signed release) and #48 (the session for v0.1.0) stay open for their manual parts.
+- **2026-12-08:** #231 to #236 merged: local MCP server (#230).
+  - **What it does:** `unreality-mcp`, a command-line helper in `Contents/Helpers`, lets Claude Desktop or Claude Code read stored data over stdio (MCP 2026-07-28, plus 2025-11-25 and 2025-06-18). Five read-only tools: status, summaries, time totals, activity (titles tier) and screen text (screen-text tier). Every call checks the switches, rebuilds the privacy rules, clamps to the content window and opens the database read-only for that call only. Settings > MCP has the switches and the client configuration.
+  - **Decisions (owner):** all three tiers, each behind its own off-by-default switch; summaries returned as stored, like the daily rollup (D1).
+  - **What review caught:**
+    - the helper read settings through a `UserDefaults` suite, so a client config's launch arguments (`-settings_blocklist '{}'`) or `defaults write -g` could clear exclusions or turn tiers on; it now reads the stored domain only (`persistentDomain(forName:)`), refuses arguments and `CFFIXED_USER_HOME`, and CI proves the isolation;
+    - GRDB decoding errors that print whole rows;
+    - invisible default-ignorable characters (variation selectors) in returned text;
+    - an activity result that could pass 200,000 characters;
+    - stdin unbounded for file input;
+    - an import rule that a `swiftlint:disable` could switch off;
+    - a no-network check that nothing proved could fail (now C probes in the self-test).
+  - **CI caught:** short identifier names, cyclomatic complexity of the tool dispatch, and a main-actor test.
+  - **Manual checks:** #237 (Claude Desktop and Claude Code connect, switches apply to the next call, no sockets, quarantined install).

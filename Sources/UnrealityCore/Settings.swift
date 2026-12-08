@@ -251,6 +251,14 @@ public final class SettingsModel {
         }
     }
 
+    /// Reads `key` from the store again, for a value another process may have
+    /// changed (the MCP switches can be set with `defaults write`, #230).
+    public func reload<Value>(_ key: SettingKey<Value>) {
+        let stored = store.value(for: key)
+        guard cache[key.name] as? Value != stored else { return }
+        cache[key.name] = stored
+    }
+
     /// Restores `key`'s default.
     public func reset<Value>(_ key: SettingKey<Value>) {
         store.removeValue(for: key)

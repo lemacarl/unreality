@@ -23,6 +23,8 @@ struct SettingsView: View {
                 .tabItem { Label("Exclusions", systemImage: "nosign") }
             AISettingsTab(summaryStatus: model.summaryStatus)
                 .tabItem { Label("AI", systemImage: "sparkles") }
+            MCPSettingsTab(settings: model.settings)
+                .tabItem { Label("MCP", systemImage: "point.3.connected.trianglepath.dotted") }
         }
         .frame(width: 480)
         .frame(minHeight: 300)
