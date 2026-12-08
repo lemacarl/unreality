@@ -21,7 +21,7 @@ case "${1:-}" in
 esac
 root="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
-names='URLSession|URLRequest|NSURLConnection|NSStream|getStreamsToHost|NSHost|CFSocket|CFStream|NWConnection|NWListener|NWEndpoint|socket\(|bind\(|listen\(|connect\(|accept\(|connectx|sendto\(|getaddrinfo|gethostbyname|import Network'
+names='URLSession|URLRequest|NSURLConnection|NSStream|getStreamsToHost|NSHost|CFSocket|CFStream|NWConnection|NWListener|NWEndpoint|socket\(|bind\(|listen\(|connect\(|accept\(|connectx|sendto\(|getaddrinfo|gethostbyname|import Network|contentsOf: *(URL|url|link|address)'
 status=0
 hits="$(grep -rnE --include='*.swift' "$names" "$root/Sources/UnrealityMCP" "$root/Sources/UnrealityCore")" || status=$?
 [[ $status -le 1 ]] || { echo "::error::grep failed ($status)"; exit 1; }
