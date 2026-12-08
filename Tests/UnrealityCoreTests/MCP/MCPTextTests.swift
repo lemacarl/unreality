@@ -9,6 +9,8 @@ struct MCPTextTests {
         #expect(MCPText.clean("a\nb\r\n\tc\u{2028}d", limit: 100) == "a b c d")
         #expect(MCPText.clean("pay\u{202E}lacitirc\u{200B}\u{E0041}\u{00AD}x", limit: 100) == "paylacitircx")
         #expect(MCPText.clean("  spaced   out  ", limit: 100) == "spaced out")
+        // Variation selectors, the combining grapheme joiner and a Hangul filler can hide text.
+        #expect(MCPText.clean("a\u{FE0F}b\u{E0100}c\u{034F}d\u{3164}e", limit: 100) == "abcde")
     }
 
     @Test("text is cut to the limit with an ellipsis")
