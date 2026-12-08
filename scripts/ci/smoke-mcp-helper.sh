@@ -35,7 +35,7 @@ other="$(printf '%s\n' "$status_call" | "$helper")"
 grep -q 'turned off' <<<"$other" \
     || { echo "::error::a switch outside the app's domain turned the server on: $other"; exit 1; }
 cleanup
-on="$( { printf '%s\n' "$status_call"; defaults write com.lemacarl.unreality settings_mcpServerEnabled -bool YES
+on="$( { printf '%s\n' "$status_call"; sleep 2; defaults write com.lemacarl.unreality settings_mcpServerEnabled -bool YES
          sleep 1; printf '%s\n' "$status_call"; } | "$helper")"
 grep -q 'turned off' <<<"$(sed -n 1p <<<"$on")" \
     || { echo "::error::the server was on before the app's switch: $on"; exit 1; }
