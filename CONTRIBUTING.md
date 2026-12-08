@@ -17,7 +17,7 @@ Build commands are in the [README](README.md#build-and-run). Layout: `Sources/Un
 - Secrets live in the Keychain only.
 
 ## Lint rules
-Two custom SwiftLint rules in `.swiftlint.yml` keep the core free of OS frameworks. They are a regex-based guard; CI backs both with a compiler check and an escape-hatch check (see [CI](#ci)).
+Custom SwiftLint rules in `.swiftlint.yml` keep the core free of OS frameworks, and the MCP helper to Foundation and UnrealityCore. They are a regex-based guard; CI backs the core rules with a compiler check, and all three with an escape-hatch check (see [CI](#ci)).
 
 - `core_no_os_imports`: files in `Sources/UnrealityCore` may import only Foundation, Dispatch, Observation, Synchronization, RegexBuilder and GRDB (storage, ADR 0002).
 - `core_tests_no_os_imports`: files in `Tests/UnrealityCoreTests` may import the same modules plus UnrealityCore and Testing.
@@ -82,7 +82,7 @@ Steps, in order; any failure fails `ci`:
 7. Guard self-test: `scripts/ci/selftest.sh` proves the guards (including the tool-versions loader) still catch injected violations (also after `swift build`, for GRDB).
 8. Performance scripts: `scripts/perf/selftest.sh` checks `scripts/perf/measure.sh` and its summary against a fixture (#45).
 9. `xcodegen generate` and `xcodebuild build` of the `Unreality` scheme.
-10. MCP helper: `scripts/ci/check-mcp-helper.sh --binary` checks that the built `unreality-mcp` links no Network or CFNetwork framework and uses no socket, URLSession or CFSocket symbol, and that its sources name none (ADR 0004).
+10. MCP helper: `scripts/ci/check-mcp-helper.sh --binary` checks that the built `unreality-mcp` links no Network or CFNetwork framework and uses no socket, name-lookup, URLSession, NSStream or CFSocket symbol, and that its sources and the core's name none outside comments (ADR 0004); the self-test checks it against C probes. `scripts/ci/smoke-mcp-helper.sh` then runs it: it must answer `server/discover`, refuse a tool call while the server switch is off, and refuse an argument.
 
 Every step is a plain shell command; run the scripts locally the same way before pushing (with the pinned tools on `PATH`).
 
