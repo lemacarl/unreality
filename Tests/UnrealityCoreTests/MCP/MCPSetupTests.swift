@@ -32,4 +32,15 @@ struct MCPSetupTests {
         #expect(MCPSetup.claudeCodeCommand(helperPath: path) == "claude mcp add --scope user unreality -- '\(path)'")
         #expect(MCPSetup.shellQuoted("it's") == "'it'\\''s'")
     }
+
+    @Test("a settings model shows a value another process wrote once it reloads")
+    func reload() {
+        let store = InMemorySettingsStore()
+        let model = SettingsModel(store: store)
+        model[AppSettings.mcpServerEnabled] = false
+        store.setValue(true, for: AppSettings.mcpServerEnabled)
+        #expect(!model[AppSettings.mcpServerEnabled])
+        model.reload(AppSettings.mcpServerEnabled)
+        #expect(model[AppSettings.mcpServerEnabled])
+    }
 }
