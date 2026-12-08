@@ -1,5 +1,4 @@
 import Foundation
-import UnrealityCore
 
 /// `BlocklistStore` backed by `UserDefaults`: one dictionary of string
 /// arrays under `UserBlocklist.storageName` (`settings_blocklist`). The app

@@ -172,13 +172,14 @@ public enum AppSettings {
         aiSummariesEnabled.name,
         onboardingCompletedVersion.name,
         pauseHotkeyVerifiedID.name
-    ]).union(browserURLSettingNames)
+    ]).union(browserURLSettingNames).union(mcpSettingNames)
 }
 
 /// Persists user settings (non-secret configuration only).
 ///
 /// The real implementation is `UserDefaultsSettingsStore` in
-/// UnrealityPlatform; tests and previews use ``InMemorySettingsStore``.
+/// UnrealityCore (Foundation only, so the MCP helper can use it, #230); tests
+/// and previews use ``InMemorySettingsStore``.
 /// Secrets never go here: use ``SecretStore``.
 ///
 /// Contract, checked by `SettingsStoreContractTests` (fake) and
