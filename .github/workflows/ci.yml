@@ -104,3 +104,13 @@ jobs:
 
       - name: Check bundle ID (built app)
         run: scripts/ci/check-bundle-id.sh --app .build/xcode/Build/Products/Debug/Unreality.app
+
+      # ADR 0004: the embedded MCP helper links no network framework or
+      # socket API. The release script runs the same check on the Release build.
+      - name: Check MCP helper (no network)
+        run: scripts/ci/check-mcp-helper.sh --binary .build/xcode/Build/Products/Debug/Unreality.app/Contents/Helpers/unreality-mcp
+
+      # The built helper answers over stdio; with no settings on this runner
+      # the server is off, so a tool call is refused. Arguments are refused.
+      - name: Smoke-test MCP helper
+        run: scripts/ci/smoke-mcp-helper.sh .build/xcode/Build/Products/Debug/Unreality.app/Contents/Helpers/unreality-mcp

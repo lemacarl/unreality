@@ -1,11 +1,13 @@
 #!/bin/bash
-# Fails on SwiftLint escape hatches that could switch off the UnrealityCore
-# import allow-list (core_no_os_imports / core_tests_no_os_imports):
+# Fails on SwiftLint escape hatches that could switch off the import
+# allow-lists (core_no_os_imports / core_tests_no_os_imports, and
+# mcp_helper_imports for the MCP helper, ADR 0004):
 #   - any nested SwiftLint config (.swiftlint.yml/.yaml other than the root
 #     one), since a child config can disable or narrow rules for its folder;
 #   - a `swiftlint:disable` directive (including :next/:this/:previous)
 #     naming either rule in any Swift file;
-#   - in Sources/UnrealityCore and Tests/UnrealityCoreTests, a disable of
+#   - in Sources/UnrealityCore, Tests/UnrealityCoreTests and
+#     Sources/UnrealityMCP, a disable of
 #     `all` or `custom_rules`, which would switch the rules off too.
 #
 # Usage: scripts/ci/check-lint-escape-hatches.sh [REPO_ROOT]
@@ -51,17 +53,17 @@ report() { # grep output, message
 }
 
 if [[ ${#swift_dirs[@]} -gt 0 ]]; then
-    hits="$(grep -rnEi --include='*.swift' "${directive}${b}(core_no_os_imports|core_tests_no_os_imports)${e}" "${swift_dirs[@]}" || true)"
-    report "$hits" "swiftlint:disable of an UnrealityCore import rule is not allowed."
+    hits="$(grep -rnEi --include='*.swift' "${directive}${b}(core_no_os_imports|core_tests_no_os_imports|mcp_helper_imports)${e}" "${swift_dirs[@]}" || true)"
+    report "$hits" "swiftlint:disable of an import allow-list rule is not allowed."
 fi
 
 core_dirs=()
-for dir in Sources/UnrealityCore Tests/UnrealityCoreTests; do
+for dir in Sources/UnrealityCore Tests/UnrealityCoreTests Sources/UnrealityMCP; do
     [[ -d "$dir" ]] && core_dirs+=("$dir")
 done
 if [[ ${#core_dirs[@]} -gt 0 ]]; then
     hits="$(grep -rnEi --include='*.swift' "${directive}${b}(all|custom_rules)${e}" "${core_dirs[@]}" || true)"
-    report "$hits" "swiftlint:disable all/custom_rules is not allowed in UnrealityCore or its tests (it disables the import rules)."
+    report "$hits" "swiftlint:disable all/custom_rules is not allowed in UnrealityCore, its tests or the MCP helper (it disables the import rules)."
 fi
 
 if [[ "$failures" -gt 0 ]]; then

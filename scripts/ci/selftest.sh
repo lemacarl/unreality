@@ -85,6 +85,33 @@ for dir in "$core" "$tests"; do
     printf 'import struct Foundation.Data\n' >"$dir/ZZProbe.swift"
     expect pass "swiftlint allows import struct Foundation.Data in $dir" lint "$dir/ZZProbe.swift"
 done
+# The MCP helper's import allow-list (ADR 0004).
+fresh
+printf 'import Network\n' >"Sources/UnrealityMCP/ZZProbe.swift"
+expect "fail:(mcp_helper_imports)" "swiftlint flags import Network in the MCP helper" lint "Sources/UnrealityMCP/ZZProbe.swift"
+fresh
+printf 'import UnrealityPlatform\n' >"Sources/UnrealityMCP/ZZProbe.swift"
+expect "fail:(mcp_helper_imports)" "swiftlint flags import UnrealityPlatform in the MCP helper" lint "Sources/UnrealityMCP/ZZProbe.swift"
+fresh
+expect pass "MCP helper sources: no network API names" bash scripts/ci/check-mcp-helper.sh --sources-only .
+printf 'let session = URLSession.shared\n' >"Sources/UnrealityMCP/ZZProbe.swift"
+expect "fail:network API" "MCP helper sources: URLSession is flagged" bash scripts/ci/check-mcp-helper.sh --sources-only .
+# The binary check, on small C probes: a socket call and the Network
+# framework fail; an undefined sqlite3_bind_* symbol does not.
+fresh
+printf '#include <sys/socket.h>\nint main(void) { return socket(2, 1, 0); }\n' >"$work/sock.c"
+clang -o "$work/sock" "$work/sock.c"
+expect "fail:network API symbol" "MCP helper binary: socket() is flagged" \
+    bash scripts/ci/check-mcp-helper.sh --binary "$work/sock" .
+printf 'int main(void) { return 0; }\n' >"$work/plain.c"
+clang -o "$work/netfw" "$work/plain.c" -framework Network
+expect "fail:network framework" "MCP helper binary: the Network framework is flagged" \
+    bash scripts/ci/check-mcp-helper.sh --binary "$work/netfw" .
+printf 'int sqlite3_bind_int(void);\nint main(void) { return sqlite3_bind_int(); }\n' >"$work/bind.c"
+clang -o "$work/bind" "$work/bind.c" -Wl,-undefined,dynamic_lookup
+expect pass "MCP helper binary: sqlite3_bind_* is not a socket bind" \
+    bash scripts/ci/check-mcp-helper.sh --binary "$work/bind" .
+
 # GRDB (ADR 0002) is allowed in the core but not in its tests.
 fresh
 printf 'import GRDB\n' >"$core/ZZProbe.swift"
@@ -154,11 +181,11 @@ printf 'only_rules: []\n' >"Sources/.swiftlint.yaml"
 expect "fail:file=Sources/.swiftlint.yaml::Nested" "escape hatches: nested config above the core" hatches
 fresh
 printf '// swiftlint:disable:next core_no_os_imports\nimport AppKit\n' >"$core/ZZProbe.swift"
-expect "fail:file=$core/ZZProbe.swift,line=1::swiftlint:disable of an UnrealityCore" \
+expect "fail:file=$core/ZZProbe.swift,line=1::swiftlint:disable of an import allow-list" \
     "escape hatches: disable:next core_no_os_imports" hatches
 fresh
 printf '// swiftlint:disable core_tests_no_os_imports\n' >"$tests/ZZProbe.swift"
-expect "fail:file=$tests/ZZProbe.swift,line=1::swiftlint:disable of an UnrealityCore" \
+expect "fail:file=$tests/ZZProbe.swift,line=1::swiftlint:disable of an import allow-list" \
     "escape hatches: disable core_tests_no_os_imports" hatches
 fresh
 printf '// swiftlint:disable all\n' >"$core/ZZProbe.swift"
@@ -168,6 +195,14 @@ fresh
 printf 'import Foundation // swiftlint:disable:this custom_rules\n' >"$tests/ZZProbe.swift"
 expect "fail:file=$tests/ZZProbe.swift,line=1::swiftlint:disable all/custom_rules" \
     "escape hatches: disable custom_rules in core tests" hatches
+fresh
+printf 'import AppKit // swiftlint:disable:this mcp_helper_imports\n' >"Sources/UnrealityMCP/ZZProbe.swift"
+expect "fail:file=Sources/UnrealityMCP/ZZProbe.swift,line=1::swiftlint:disable of an import allow-list" \
+    "escape hatches: disable mcp_helper_imports" hatches
+fresh
+printf '// swiftlint:disable custom_rules\n' >"Sources/UnrealityMCP/ZZProbe.swift"
+expect "fail:file=Sources/UnrealityMCP/ZZProbe.swift,line=1::swiftlint:disable all/custom_rules" \
+    "escape hatches: disable custom_rules in the MCP helper" hatches
 fresh
 printf '// swiftlint:disable:next force_unwrapping\nlet value = Int("1")!\n' >"$core/ZZProbe.swift"
 expect pass "escape hatches: unrelated rule disable allowed" hatches
@@ -179,6 +214,9 @@ expect "fail:Bundle ID drift" "bundle ID: project.yml drift" bundle_id
 fresh
 sed -i '' 's/bundleIdentifier = "com.lemacarl.unreality"/bundleIdentifier = "com.lemacarl.other"/' "$core/AppIdentity.swift"
 expect "fail:Bundle ID drift" "bundle ID: AppIdentity drift" bundle_id
+fresh
+sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER: com.lemacarl.unreality.mcp/PRODUCT_BUNDLE_IDENTIFIER: com.lemacarl.unreality.helper/' project.yml
+expect "fail:Bundle ID drift" "bundle ID: MCP helper drift" bundle_id
 
 # Tool version drift.
 fresh

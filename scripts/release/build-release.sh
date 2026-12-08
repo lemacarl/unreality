@@ -84,9 +84,16 @@ step_sign() {
         hash="$(identity_hash)"
         sign_args=(--sign "$hash" --keychain "$KEYCHAIN" --timestamp)
     fi
-    # Nested code first (none today: GRDB links statically), then the app.
+    # Nested code first, then the app. The MCP helper (ADR 0004) keeps its
+    # own identifier and gets no entitlements.
+    local helper="$app/Contents/Helpers/unreality-mcp" helper_id="com.lemacarl.unreality.mcp"
+    [[ -x "$helper" ]] || fail "the MCP helper is missing from the app"
     while IFS= read -r -d '' nested; do
-        codesign --force "${sign_args[@]}" --options runtime "$nested"
+        if [[ "$nested" == "$helper" ]]; then
+            codesign --force "${sign_args[@]}" --options runtime --identifier "$helper_id" "$nested"
+        else
+            codesign --force "${sign_args[@]}" --options runtime "$nested"
+        fi
     done < <(find "$app/Contents" -depth \( -name '*.framework' -o -name '*.dylib' -o -name '*.xpc' \
         -o -name '*.appex' -o -name '*.app' -o \( -type f -perm -u+x -path '*/Helpers/*' \) \) -print0)
     codesign --force "${sign_args[@]}" --options runtime --entitlements App/Unreality.entitlements "$app"
@@ -100,6 +107,20 @@ step_sign() {
         grep -q "^TeamIdentifier=$TEAM_ID\$" <<<"$details" || fail "app is signed by another team"
         grep -q '^Authority=Developer ID Application: ' <<<"$details" || fail "app is not signed with Developer ID"
     fi
+    local helper_details
+    helper_details="$(codesign --display --verbose=4 "$helper" 2>&1)"
+    grep -q "^Identifier=$helper_id\$" <<<"$helper_details" || fail "MCP helper is not signed as $helper_id"
+    grep -q '^CodeDirectory .*flags=.*runtime' <<<"$helper_details" || fail "MCP helper lacks the hardened runtime"
+    if [[ "${ADHOC:-0}" != 1 ]]; then
+        grep -q "^TeamIdentifier=$TEAM_ID\$" <<<"$helper_details" || fail "MCP helper is signed by another team"
+    fi
+    codesign --display --entitlements - --xml "$helper" 2>/dev/null > "$work/helper-entitlements.plist"
+    python3 - "$work/helper-entitlements.plist" <<'PY' || fail "MCP helper has entitlements; it must have none"
+import plistlib, sys
+data = open(sys.argv[1], "rb").read().strip()
+sys.exit(0 if not data or not plistlib.loads(data) else 1)
+PY
+    scripts/ci/check-mcp-helper.sh --binary "$helper" || fail "MCP helper failed the no-network check"
     codesign --display --entitlements - --xml "$app" 2>/dev/null > "$work/entitlements.plist"
     python3 - "$work/entitlements.plist" "$expected_entitlements" <<'PY' || fail "app entitlements are not exactly the expected set"
 import plistlib, sys
