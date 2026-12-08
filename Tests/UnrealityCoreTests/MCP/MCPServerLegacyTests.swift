@@ -50,6 +50,21 @@ struct MCPServerLegacyTests {
         #expect(result["resultType"] == nil)
     }
 
+    @Test("ping is answered before initialize")
+    func pingFirst() throws {
+        #expect(try MCPLines.parse(server().handle(line: MCPLines.request(1, "ping")))["result"] == .object([:]))
+    }
+
+    @Test("both eras can share one stream")
+    func mixedEras() throws {
+        let server = server()
+        _ = try initialize(server, version: "2025-06-18")
+        let modern = try #require(try MCPLines.parse(server.handle(line: MCPLines.modern(2, "tools/list")))["result"])
+        #expect(modern["resultType"] == .string("complete"))
+        let legacy = try #require(try MCPLines.parse(server.handle(line: MCPLines.request(3, "tools/list")))["result"])
+        #expect(legacy["resultType"] == nil)
+    }
+
     @Test("a request with neither initialize nor a version is refused")
     func noVersion() throws {
         let error = try #require(try MCPLines.parse(server().handle(line: MCPLines.request(1, "tools/list")))["error"])
@@ -66,6 +81,12 @@ struct MCPServerLegacyTests {
         #expect(batch["id"] == .null)
         let badID = #"{"jsonrpc":"2.0","id":{"x":1},"method":"ping"}"#
         #expect(try MCPLines.parse(server.handle(line: badID))["id"] == .null)
+        let nullID = #"{"jsonrpc":"2.0","id":null,"method":"ping"}"#
+        #expect(try MCPLines.parse(server.handle(line: nullID))["error"]?["code"] == .int(-32_600))
+        let fractionalID = #"{"jsonrpc":"2.0","id":1.5,"method":"ping"}"#
+        #expect(try MCPLines.parse(server.handle(line: fractionalID))["error"]?["code"] == .int(-32_600))
+        let oldVersion = #"{"jsonrpc":"1.0","id":1,"method":"ping"}"#
+        #expect(try MCPLines.parse(server.handle(line: oldVersion))["error"]?["code"] == .int(-32_600))
         let huge = String(repeating: " ", count: MCPServer.maxLineBytes + 1)
         #expect(try MCPLines.parse(server.handle(line: huge))["error"]?["code"] == .int(-32_600))
         let noVersion = try MCPLines.parse(server.handle(line: #"{"id":1,"method":"ping"}"#))

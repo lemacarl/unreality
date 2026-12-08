@@ -98,7 +98,10 @@ extension JSONValue {
     public func encodedLine() throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return String(decoding: try encoder.encode(self), as: UTF8.self)
+        guard let line = String(bytes: try encoder.encode(self), encoding: .utf8) else {
+            throw EncodingError.invalidValue(self, .init(codingPath: [], debugDescription: "Not UTF-8"))
+        }
+        return line
     }
 
     /// Decodes one JSON text.

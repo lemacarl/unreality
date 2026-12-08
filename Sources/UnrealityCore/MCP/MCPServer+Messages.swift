@@ -74,7 +74,7 @@ extension MCPServer {
         let text: String
         if let given = output.text {
             text = given
-        } else if let structured = output.structured, let line = try? structured.encodedLine() {
+        } else if let structured = output.structured, let line = try? JSONValue.object(structured).encodedLine() {
             text = line
         } else {
             return Self.error(id: id, .internalError, "Tool result could not be encoded")
@@ -83,7 +83,7 @@ extension MCPServer {
             "content": .array([.object(["type": .string("text"), "text": .string(text)])]),
             "isError": .bool(output.isError)
         ]
-        if let structured = output.structured { result["structuredContent"] = structured }
+        if let structured = output.structured { result["structuredContent"] = .object(structured) }
         return Self.result(id: id, finish(result))
     }
 
@@ -106,8 +106,13 @@ extension MCPServer {
         return .object(["jsonrpc": .string("2.0"), "id": id, "error": .object(error)])
     }
 
+    /// `message` as one line; if it cannot be encoded (a non-finite number,
+    /// say), an internal error that keeps the request's `id`, so the client
+    /// is not left waiting.
     func encode(_ message: JSONValue) -> String {
         if let line = try? message.encodedLine() { return line }
-        return #"{"error":{"code":-32603,"message":"Internal error"},"id":null,"jsonrpc":"2.0"}"#
+        let fallback = Self.error(id: message["id"] ?? .null, .internalError, "Internal error")
+        return (try? fallback.encodedLine())
+            ?? #"{"error":{"code":-32603,"message":"Internal error"},"id":null,"jsonrpc":"2.0"}"#
     }
 }

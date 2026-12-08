@@ -9,12 +9,17 @@ public struct MCPTool: Sendable, Equatable {
     public let name: String
     public let title: String
     public let description: String
-    /// A JSON Schema object (`"type": "object"`) for the arguments.
-    public let inputSchema: JSONValue
-    /// A JSON Schema for ``MCPToolResult/structured``, if the tool returns one.
-    public let outputSchema: JSONValue?
+    /// A JSON Schema with `"type": "object"` at its root, for the arguments.
+    public let inputSchema: [String: JSONValue]
+    /// A JSON Schema with `"type": "object"` at its root for
+    /// ``MCPToolResult/structured``, if the tool returns one; a tool that
+    /// declares one must return structured content on success.
+    public let outputSchema: [String: JSONValue]?
 
-    public init(name: String, title: String, description: String, inputSchema: JSONValue, outputSchema: JSONValue?) {
+    public init(
+        name: String, title: String, description: String,
+        inputSchema: [String: JSONValue], outputSchema: [String: JSONValue]?
+    ) {
         self.name = name
         self.title = title
         self.description = description
@@ -28,7 +33,7 @@ public struct MCPTool: Sendable, Equatable {
             "name": .string(name),
             "title": .string(title),
             "description": .string(description),
-            "inputSchema": inputSchema,
+            "inputSchema": .object(inputSchema),
             "annotations": .object([
                 "title": .string(title),
                 "readOnlyHint": .bool(true),
@@ -37,27 +42,28 @@ public struct MCPTool: Sendable, Equatable {
                 "openWorldHint": .bool(false)
             ])
         ]
-        if let outputSchema { object["outputSchema"] = outputSchema }
+        if let outputSchema { object["outputSchema"] = .object(outputSchema) }
         return .object(object)
     }
 }
 
 /// What a tool call returns: structured data, or a tool error the model can
 /// read (`isError: true`, for example "turned off in Settings"). A tool
-/// error is not a JSON-RPC error.
+/// error is not a JSON-RPC error. Structured content is always a JSON
+/// object, as the 2025 revisions require.
 public struct MCPToolResult: Sendable, Equatable {
-    public let structured: JSONValue?
+    public let structured: [String: JSONValue]?
     /// The text block; when `nil`, the server sends `structured` as JSON text.
     public let text: String?
     public let isError: Bool
 
-    public init(structured: JSONValue?, text: String?, isError: Bool) {
+    public init(structured: [String: JSONValue]?, text: String?, isError: Bool) {
         self.structured = structured
         self.text = text
         self.isError = isError
     }
 
-    public static func success(_ structured: JSONValue) -> MCPToolResult {
+    public static func success(_ structured: [String: JSONValue]) -> MCPToolResult {
         MCPToolResult(structured: structured, text: nil, isError: false)
     }
 

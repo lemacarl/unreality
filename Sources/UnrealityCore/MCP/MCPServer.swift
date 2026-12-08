@@ -31,6 +31,10 @@ public final class MCPServer {
     static let capabilitiesKey = "io.modelcontextprotocol/clientCapabilities"
     static let serverInfoKey = "io.modelcontextprotocol/serverInfo"
 
+    static var supportedData: JSONValue {
+        .object(["supported": .array(supportedVersions.map(JSONValue.string))])
+    }
+
     let serverInfo: JSONValue
     let instructions: String
     let provider: any MCPToolProvider
@@ -85,26 +89,36 @@ public final class MCPServer {
         if method == "initialize" {
             return Self.result(id: id, initialize(params))
         }
+        // The 2025 revisions allow ping before initialize.
+        if method == "ping" {
+            return Self.result(id: id, [:])
+        }
         if legacyVersion != nil {
             return respondLegacy(id: id, method: method, params: params)
         }
         return Self.error(
             id: id, .invalidParams,
-            "Missing \(Self.versionKey) in _meta; call initialize first or name a version",
-            data: .object(["supported": .array(Self.supportedVersions.map(JSONValue.string))])
+            "Missing \(Self.versionKey) in _meta; call initialize first or name a version", data: Self.supportedData
         )
     }
 
     private func respondModern(id: JSONValue, method: String, params: [String: JSONValue],
                                requested: JSONValue) -> JSONValue {
-        guard let version = requested.stringValue, Self.modernVersions.contains(version) else {
-            return Self.error(id: id, .unsupportedProtocolVersion, "Unsupported protocol version", data: .object([
-                "supported": .array(Self.supportedVersions.map(JSONValue.string)),
-                "requested": requested.stringValue.map(JSONValue.string) ?? .null
+        guard let version = requested.stringValue else {
+            return Self.error(id: id, .invalidParams, "\(Self.versionKey) must be a string", data: Self.supportedData)
+        }
+        guard Self.modernVersions.contains(version) else {
+            let message = Self.legacyVersions.contains(version)
+                ? "Protocol version \(version) needs initialize, not per-request _meta"
+                : "Unsupported protocol version"
+            return Self.error(id: id, .unsupportedProtocolVersion, message, data: .object([
+                "supported": .array(Self.supportedVersions.map(JSONValue.string)), "requested": .string(version)
             ]))
         }
         guard params["_meta"]?[Self.capabilitiesKey]?.objectValue != nil else {
-            return Self.error(id: id, .invalidParams, "Missing \(Self.capabilitiesKey) in _meta")
+            return Self.error(
+                id: id, .invalidParams, "Missing \(Self.capabilitiesKey) in _meta", data: Self.supportedData
+            )
         }
         switch method {
         case "server/discover":

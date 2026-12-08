@@ -10,19 +10,20 @@ final class FakeMCPToolProvider: MCPToolProvider {
     let tools = [
         MCPTool(
             name: "echo", title: "Echo", description: "Returns its arguments.",
-            inputSchema: .object(["type": .string("object")]),
-            outputSchema: .object(["type": .string("object")])
+            inputSchema: ["type": .string("object")],
+            outputSchema: ["type": .string("object")]
         ),
         MCPTool(
             name: "off", title: "Off", description: "Always a tool error.",
-            inputSchema: .object(["type": .string("object")]), outputSchema: nil
+            inputSchema: ["type": .string("object")], outputSchema: nil
         )
     ]
 
     func call(tool name: String, arguments: [String: JSONValue]) -> MCPToolResult {
         calls.append((name, arguments))
         if name == "off" { return .failure("Turned off in Settings") }
-        return .success(.object(arguments))
+        if arguments["nan"] != nil { return .success(["value": .double(.nan)]) }
+        return .success(arguments)
     }
 }
 
@@ -142,7 +143,49 @@ struct MCPServerModernTests {
     func removedMethods() throws {
         let server = server()
         #expect(try MCPLines.parse(server.handle(line: MCPLines.modern(7, "ping")))["error"]?["code"] == .int(-32_601))
+        let initialize = MCPLines.modern(8, "initialize", ["protocolVersion": .string("2025-11-25")])
+        #expect(try MCPLines.parse(server.handle(line: initialize))["error"]?["code"] == .int(-32_601))
         #expect(server.legacyVersion == nil)
+    }
+
+    @Test("an older version in _meta gets -32022 saying it needs initialize")
+    func legacyVersionInMeta() throws {
+        let line = MCPLines.request(9, "tools/list", ["_meta": .object([
+            "io.modelcontextprotocol/protocolVersion": .string("2025-11-25"),
+            "io.modelcontextprotocol/clientCapabilities": .object([:])
+        ])])
+        let error = try #require(try MCPLines.parse(server().handle(line: line))["error"])
+        #expect(error["code"] == .int(-32_022))
+        #expect(error["message"]?.stringValue?.contains("initialize") == true)
+        #expect(error["data"]?["requested"] == .string("2025-11-25"))
+    }
+
+    @Test("a non-string version is invalid params with the supported list")
+    func nonStringVersion() throws {
+        let line = MCPLines.request(10, "tools/list", ["_meta": .object([
+            "io.modelcontextprotocol/protocolVersion": .int(2026),
+            "io.modelcontextprotocol/clientCapabilities": .object([:])
+        ])])
+        let error = try #require(try MCPLines.parse(server().handle(line: line))["error"])
+        #expect(error["code"] == .int(-32_602))
+        #expect(error["data"]?["supported"] != nil)
+    }
+
+    @Test("a missing tool name is invalid; null arguments are none")
+    func nameAndNullArguments() throws {
+        let server = server()
+        let noName = MCPLines.modern(11, "tools/call", ["arguments": .object([:])])
+        #expect(try MCPLines.parse(server.handle(line: noName))["error"]?["code"] == .int(-32_602))
+        let nullArguments = MCPLines.modern(12, "tools/call", ["name": .string("echo"), "arguments": .null])
+        #expect(try MCPLines.parse(server.handle(line: nullArguments))["result"]?["structuredContent"] == .object([:]))
+    }
+
+    @Test("a result that cannot be encoded is an internal error that keeps the id")
+    func unencodable() throws {
+        let line = MCPLines.modern(13, "tools/call", ["name": .string("echo"), "arguments": .object(["nan": .null])])
+        let response = try MCPLines.parse(server().handle(line: line))
+        #expect(response["id"] == .int(13))
+        #expect(response["error"]?["code"] == .int(-32_603))
     }
 
     @Test("unknown tools and non-object arguments are invalid params; the provider is not called")
