@@ -72,3 +72,13 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment, string]
     message: "UnrealityCoreTests may only import Foundation, Dispatch, Observation, Synchronization, RegexBuilder, UnrealityCore and Testing; use fakes, not OS frameworks."
     severity: error
+  # ADR 0004: the MCP helper imports only Foundation and UnrealityCore, so it
+  # links no network, capture or Claude client code. CI also checks the built
+  # binary (scripts/ci/check-mcp-helper.sh).
+  mcp_helper_imports:
+    name: "UnrealityMCP may import only Foundation and UnrealityCore"
+    included: "Sources/UnrealityMCP/.*\\.swift"
+    regex: "(?<![\\w.`])import\\s+(?>(?:(?:typealias|struct|class|enum|protocol|let|var|func)\\s+)?)`?(?!(?:Foundation|UnrealityCore)\\b)\\w+"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "The MCP helper may import only Foundation and UnrealityCore (ADR 0004)."
+    severity: error

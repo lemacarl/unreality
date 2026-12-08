@@ -35,6 +35,13 @@ targets:
         product: UnrealityCore
       - package: Unreality
         product: UnrealityPlatform
+      # The MCP helper (#230, ADR 0004), copied to Contents/Helpers/unreality-mcp.
+      - target: UnrealityMCP
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
     settings:
       base:
         # Must match AppIdentity.bundleIdentifier. Keep stable: macOS ties
@@ -69,6 +76,29 @@ targets:
     # Config/Local.xcconfig can override it; target settings in this file
     # would take precedence over the xcconfig. CI passes
     # CODE_SIGNING_ALLOWED=NO. See CONTRIBUTING.md, "Local development".
+    configFiles:
+      Debug: Config/Signing.xcconfig
+      Release: Config/Signing.xcconfig
+
+  # Unreality's local, read-only MCP server (#230, ADR 0004). A command-line
+  # tool embedded in the app; it has the hardened runtime and no entitlements.
+  UnrealityMCP:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/UnrealityMCP
+    dependencies:
+      - package: Unreality
+        product: UnrealityCore
+    settings:
+      base:
+        PRODUCT_NAME: unreality-mcp
+        # The app's identifier plus ".mcp" (scripts/ci/check-bundle-id.sh).
+        PRODUCT_BUNDLE_IDENTIFIER: com.lemacarl.unreality.mcp
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+        ENABLE_HARDENED_RUNTIME: YES
     configFiles:
       Debug: Config/Signing.xcconfig
       Release: Config/Signing.xcconfig

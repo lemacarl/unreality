@@ -32,6 +32,14 @@ let package = Package(
             name: "UnrealityPlatform",
             dependencies: ["UnrealityCore"]
         ),
+        // The local, read-only MCP server (#230, ADR 0004). Xcode builds it
+        // from project.yml's `UnrealityMCP` tool target and embeds it in
+        // Contents/Helpers; this target lets `swift build` compile it. It may
+        // import only Foundation and UnrealityCore (SwiftLint `mcp_helper_imports`).
+        .executableTarget(
+            name: "UnrealityMCP",
+            dependencies: ["UnrealityCore"]
+        ),
         .testTarget(
             name: "UnrealityCoreTests",
             dependencies: ["UnrealityCore"]

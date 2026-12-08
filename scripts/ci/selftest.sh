@@ -85,6 +85,18 @@ for dir in "$core" "$tests"; do
     printf 'import struct Foundation.Data\n' >"$dir/ZZProbe.swift"
     expect pass "swiftlint allows import struct Foundation.Data in $dir" lint "$dir/ZZProbe.swift"
 done
+# The MCP helper's import allow-list (ADR 0004).
+fresh
+printf 'import Network\n' >"Sources/UnrealityMCP/ZZProbe.swift"
+expect "fail:(mcp_helper_imports)" "swiftlint flags import Network in the MCP helper" lint "Sources/UnrealityMCP/ZZProbe.swift"
+fresh
+printf 'import UnrealityPlatform\n' >"Sources/UnrealityMCP/ZZProbe.swift"
+expect "fail:(mcp_helper_imports)" "swiftlint flags import UnrealityPlatform in the MCP helper" lint "Sources/UnrealityMCP/ZZProbe.swift"
+fresh
+expect pass "MCP helper sources: no network API names" bash scripts/ci/check-mcp-helper.sh --sources-only .
+printf 'let session = URLSession.shared\n' >"Sources/UnrealityMCP/ZZProbe.swift"
+expect "fail:network API" "MCP helper sources: URLSession is flagged" bash scripts/ci/check-mcp-helper.sh --sources-only .
+
 # GRDB (ADR 0002) is allowed in the core but not in its tests.
 fresh
 printf 'import GRDB\n' >"$core/ZZProbe.swift"
@@ -179,6 +191,9 @@ expect "fail:Bundle ID drift" "bundle ID: project.yml drift" bundle_id
 fresh
 sed -i '' 's/bundleIdentifier = "com.lemacarl.unreality"/bundleIdentifier = "com.lemacarl.other"/' "$core/AppIdentity.swift"
 expect "fail:Bundle ID drift" "bundle ID: AppIdentity drift" bundle_id
+fresh
+sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER: com.lemacarl.unreality.mcp/PRODUCT_BUNDLE_IDENTIFIER: com.lemacarl.unreality.helper/' project.yml
+expect "fail:Bundle ID drift" "bundle ID: MCP helper drift" bundle_id
 
 # Tool version drift.
 fresh

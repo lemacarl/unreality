@@ -49,6 +49,16 @@ public final class MCPServer {
         self.provider = provider
     }
 
+    /// Handles one item from ``MCPLineReader``: a line, or the error answer
+    /// for a line that was too long or not UTF-8.
+    public func handle(_ item: MCPLineReader.Item) -> String? {
+        switch item {
+        case .line(let line): return handle(line: line)
+        case .tooLong: return encode(Self.error(id: .null, .invalidRequest, "Message too large"))
+        case .notUTF8: return encode(Self.error(id: .null, .parseError, "Parse error"))
+        }
+    }
+
     /// Handles one input line; returns the response line, or `nil` when none
     /// is due (notifications, responses, blank lines).
     public func handle(line: String) -> String? {
