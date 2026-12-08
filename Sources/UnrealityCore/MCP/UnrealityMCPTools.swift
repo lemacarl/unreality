@@ -44,14 +44,8 @@ public final class UnrealityMCPTools: MCPToolProvider {
         case MCPToolCatalog.status:
             return .success(status(access))
         case MCPToolCatalog.summaries:
-            guard Self.isOneOf(arguments["granularity"], ["hour", "day"]) else {
-                return .failure(MCPMessages.badGranularity)
-            }
             return run(arguments, maxDays: 31) { try self.summaries($0, $1, arguments) }
         case MCPToolCatalog.totals:
-            guard Self.isOneOf(arguments["group_by"], ["app", "site", "project"]) else {
-                return .failure(MCPMessages.badGroupBy)
-            }
             return run(arguments, maxDays: 31) { try self.totals($0, $1, arguments) }
         case MCPToolCatalog.activity:
             guard access.titles else { return .failure(MCPMessages.titlesOff) }
@@ -64,10 +58,16 @@ public final class UnrealityMCPTools: MCPToolProvider {
         }
     }
 
-    /// Absent, or one of `allowed`.
-    static func isOneOf(_ value: JSONValue?, _ allowed: [String]) -> Bool {
-        guard let value else { return true }
-        return value.stringValue.map(allowed.contains) ?? false
+    /// An error text when `granularity` or `group_by` is given but not one
+    /// of its values (each is listed only by the tool that takes it).
+    static func choiceProblem(_ arguments: [String: JSONValue]) -> String? {
+        func isOneOf(_ value: JSONValue?, _ allowed: [String]) -> Bool {
+            guard let value else { return true }
+            return value.stringValue.map(allowed.contains) ?? false
+        }
+        if !isOneOf(arguments["granularity"], ["hour", "day"]) { return MCPMessages.badGranularity }
+        if !isOneOf(arguments["group_by"], ["app", "site", "project"]) { return MCPMessages.badGroupBy }
+        return nil
     }
 
     /// Parses and clamps the range, then runs `body` on one snapshot.
@@ -75,6 +75,7 @@ public final class UnrealityMCPTools: MCPToolProvider {
         _ arguments: [String: JSONValue], maxDays: Int,
         _ body: (ReadOnlySnapshot, DateInterval) throws -> [String: JSONValue]
     ) -> MCPToolResult {
+        if let problem = Self.choiceProblem(arguments) { return .failure(problem) }
         let interval: DateInterval
         switch MCPRange.parse(arguments, calendar: calendar, maxDays: maxDays) {
         case .success(let parsed):
