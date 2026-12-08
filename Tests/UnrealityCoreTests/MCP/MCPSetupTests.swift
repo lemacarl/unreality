@@ -34,6 +34,7 @@ struct MCPSetupTests {
     }
 
     @Test("a settings model shows a value another process wrote once it reloads")
+    @MainActor
     func reload() {
         let store = InMemorySettingsStore()
         let model = SettingsModel(store: store)
