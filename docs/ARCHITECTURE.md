@@ -207,6 +207,13 @@ The summarizer does not store or schedule anything and keeps no state. Hours wit
 
 Tests: `DailySummaryInputTests` (counting, readiness at the day's end, missing and pending hours, superseded and stale rows, local days across daylight saving changes including Santiago's midnight change, reading back through `HourlySummaryRepository`), `DailySummaryPromptTests` (exact prompt fixture, time zones, UTC offsets after a change, injection, per-hour and per-day bounds), `DailySummarizerTests` (one request from the stored hours, not ready, no activity, every reply and error mapping, cancellation, the day in the summarizer's zone), with `DailySummaryFixtures`.
 
+## MCP server (#230)
+A local, read-only MCP server for clients such as Claude Desktop and Claude Code ([ADR 0004](decisions/0004-local-mcp-server.md)). So far only the protocol layer exists (`Sources/UnrealityCore/MCP`); the tools, the read-only database access, the `unreality-mcp` helper and the Settings switch come in later PRs.
+
+- **`MCPServer`** (core, pure logic, synchronous) takes one line of JSON-RPC 2.0 and returns at most one line. It is dual-era: `server/discover` and requests whose `_meta` names `io.modelcontextprotocol/protocolVersion` are served statelessly per 2026-07-28 (`resultType`, `serverInfo` in result `_meta`, `ttlMs` and `cacheScope: "private"` on `server/discover` and `tools/list`, `-32022` with the supported list for other versions, `-32602` without `clientCapabilities`); `initialize` selects 2025-11-25 or 2025-06-18 for the rest of the process (an unsupported requested version gets 2025-11-25), with `ping`. Only the `tools` capability is offered. Batches, lines over 1 MiB, parse errors and invalid ids get an error with a `null` id; notifications and responses get no reply. Output is always one line (JSON escapes line breaks).
+- **`MCPTool`** and **`MCPToolProvider`**: the provider lists tools in a fixed order and answers calls synchronously with an `MCPToolResult` (structured content sent also as a JSON text block, or a tool error with `isError: true`, which is a result, not a JSON-RPC error). Every listed tool is annotated read-only, non-destructive, idempotent and closed-world. Unknown tool names and non-object arguments are `-32602` and never reach the provider.
+- **`JSONValue`**: the JSON value type for messages; `encodedLine()` sorts keys.
+
 ## Repository layout
 | Path | Contents |
 |---|---|
