@@ -12,13 +12,16 @@ enum MCPText {
     static let summaryLimit = 4_000
 
     /// `text` with control characters and line or paragraph separators turned
-    /// into spaces, format characters (bidi overrides, zero-width characters,
-    /// Unicode tag characters, soft hyphens) removed, runs of spaces
+    /// into spaces, invisible characters (format characters such as bidi
+    /// overrides, zero-width characters, Unicode tag characters and soft
+    /// hyphens, and every other default-ignorable code point: variation
+    /// selectors, the combining grapheme joiner, Hangul fillers) removed, runs of spaces
     /// collapsed, trimmed, and cut to `limit` Unicode scalars with "…".
     static func clean(_ text: String, limit: Int) -> String {
         var scalars = String.UnicodeScalarView()
         var lastWasSpace = true
         for scalar in text.unicodeScalars {
+            if scalar.properties.isDefaultIgnorableCodePoint { continue }
             switch scalar.properties.generalCategory {
             case .format, .unassigned, .privateUse, .surrogate:
                 continue

@@ -17,6 +17,7 @@ public final class UnrealityMCPTools: MCPToolProvider {
     let clock: any WallClock
     let calendar: Calendar
     let openDatabase: () throws -> ReadOnlyDatabase
+    let formatter = ISO8601DateFormatter()
 
     /// - Parameters:
     ///   - openDatabase: opens the database for one call; the helper passes
@@ -32,6 +33,8 @@ public final class UnrealityMCPTools: MCPToolProvider {
         calendar.timeZone = timeZone
         self.calendar = calendar
         self.openDatabase = openDatabase
+        formatter.timeZone = timeZone
+        formatter.formatOptions = [.withInternetDateTime]
     }
 
     public func call(tool name: String, arguments: [String: JSONValue]) -> MCPToolResult {
@@ -41,8 +44,14 @@ public final class UnrealityMCPTools: MCPToolProvider {
         case MCPToolCatalog.status:
             return .success(status(access))
         case MCPToolCatalog.summaries:
+            guard Self.isOneOf(arguments["granularity"], ["hour", "day"]) else {
+                return .failure(MCPMessages.badGranularity)
+            }
             return run(arguments, maxDays: 31) { try self.summaries($0, $1, arguments) }
         case MCPToolCatalog.totals:
+            guard Self.isOneOf(arguments["group_by"], ["app", "site", "project"]) else {
+                return .failure(MCPMessages.badGroupBy)
+            }
             return run(arguments, maxDays: 31) { try self.totals($0, $1, arguments) }
         case MCPToolCatalog.activity:
             guard access.titles else { return .failure(MCPMessages.titlesOff) }
@@ -53,6 +62,12 @@ public final class UnrealityMCPTools: MCPToolProvider {
         default:
             return .failure(MCPMessages.unknownTool)
         }
+    }
+
+    /// Absent, or one of `allowed`.
+    static func isOneOf(_ value: JSONValue?, _ allowed: [String]) -> Bool {
+        guard let value else { return true }
+        return value.stringValue.map(allowed.contains) ?? false
     }
 
     /// Parses and clamps the range, then runs `body` on one snapshot.
@@ -94,17 +109,13 @@ public final class UnrealityMCPTools: MCPToolProvider {
             "titles_and_addresses": .bool(access.titles),
             "screen_text": .bool(access.screenText),
             "content_window_days": .int(settings.value(for: AppSettings.contentRetentionDays)),
-            "time_zone": .string(calendar.timeZone.identifier),
             "now": .string(format(clock.now()))
         ]
     }
 
-    /// ISO 8601 in the user's time zone, to the second.
+    /// ISO 8601 with the user's UTC offset, to the second.
     func format(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.timeZone = calendar.timeZone
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.string(from: date)
+        formatter.string(from: date)
     }
 }
 
@@ -114,6 +125,8 @@ enum MCPMessages {
     static let titlesOff = "Window titles and site addresses are turned off for MCP in Unreality's Settings."
     static let screenTextOff = "Screen text is turned off for MCP in Unreality's Settings."
     static let unknownTool = "Unknown tool."
+    static let badGranularity = "\"granularity\" must be \"hour\" or \"day\"."
+    static let badGroupBy = "\"group_by\" must be \"app\", \"site\" or \"project\"."
     static let unreadable = "Unreality's data could not be read right now. Try again."
 
     static func message(for error: ReadOnlyDatabaseError) -> String {

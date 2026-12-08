@@ -60,7 +60,8 @@ enum MCPToolCatalog {
             name: totals, title: "Time totals",
             description: """
                 Time spent per app (bundle ID), per website host or per project, plus idle time, \
-                for at most 31 days. Apps and sites excluded in Unreality are left out. \(dataNote)
+                for at most 31 days. By project, time matching no project is in \
+                unassigned_seconds. Apps and sites excluded in Unreality are left out. \(dataNote)
                 """,
             inputSchema: schema(range.merging([
                 "group_by": .object([
