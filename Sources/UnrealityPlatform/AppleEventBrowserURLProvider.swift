@@ -20,12 +20,14 @@ import UnrealityCore
 ///   mid-sequence is never read: `id of window 1`; for the Chrome family
 ///   that window's `mode` (only `normal` continues: an `incognito`, unknown
 ///   or unreadable mode stops with `.privateWindow` or `.failed`); its
-///   `name`, which must equal the focused window's Accessibility title
-///   (otherwise `.windowMismatch`: the title and URL could belong to
-///   different windows, such as an undocked DevTools window); then the URL
-///   of its current tab; then its `name` again, which must still equal the
-///   title (otherwise `.windowMismatch`: the tab changed between the reads,
-///   so the title could belong to another page than the URL). The sequence
+///   `name`, which must match the focused window's Accessibility title
+///   (equal for Safari; for the Chrome family, see
+///   ``nameMatches(_:title:dictionary:appName:)``; otherwise
+///   `.windowMismatch`: the title and URL could belong to different windows,
+///   such as an undocked DevTools window); then the URL of its current tab;
+///   then its `name` again, which must be unchanged (otherwise
+///   `.windowMismatch`: the tab changed between the reads, so the title
+///   could belong to another page than the URL). The sequence
 ///   stops at the first failure.
 /// - Every event is sent with `kAEDoNotPromptForUserConsent`, so even with a
 ///   stale cached grant a read fails (`.automationNotDetermined`) instead
@@ -81,7 +83,7 @@ public final class AppleEventBrowserURLProvider: BrowserURLProvider {
             if let refusal = Self.refusal(for: automationPermission(for: app)) { return .unreadable(refusal) }
             grantedProcessID = pid
         }
-        let reading = read(dictionary, processID: pid, title: focusedWindowTitle)
+        let reading = read(dictionary, processID: pid, title: focusedWindowTitle, appName: app.name)
         if case let .unreadable(reason) = reading, [.automationDenied, .automationNotDetermined].contains(reason) {
             grantedProcessID = nil
         }
@@ -110,7 +112,8 @@ public final class AppleEventBrowserURLProvider: BrowserURLProvider {
 
     private enum Stop: Error { case unavailable(BrowserURLUnavailability) }
 
-    private func read(_ dictionary: Dictionary, processID pid: Int32, title: String) -> BrowserURLReading {
+    private func read(_ dictionary: Dictionary, processID pid: Int32, title: String,
+                      appName: String?) -> BrowserURLReading {
         do throws(Stop) {
             guard let windowID = try get(AppleEventPath(.window(1), .property("ID  ")), pid) else {
                 return .unreadable(.noWindow)
@@ -123,14 +126,15 @@ public final class AppleEventBrowserURLProvider: BrowserURLProvider {
                 default: return .unreadable(.failed) // unknown or missing mode: fail closed
                 }
             }
-            guard case .text(title)? = try get(AppleEventPath(window, .property("pnam")), pid) else {
+            guard case let .text(name)? = try get(AppleEventPath(window, .property("pnam")), pid),
+                  Self.nameMatches(name, title: title, dictionary: dictionary, appName: appName) else {
                 return .unreadable(.windowMismatch)
             }
             let url = AppleEventPath(window, .property(dictionary.activeTab), .property(dictionary.url))
             guard case let .text(value)? = try get(url, pid), !value.isEmpty else { return .unreadable(.noWindow) }
             // The tab may have changed between the name and URL reads: the
             // title would then belong to another page than the URL.
-            guard case .text(title)? = try get(AppleEventPath(window, .property("pnam")), pid) else {
+            guard case .text(name)? = try get(AppleEventPath(window, .property("pnam")), pid) else {
                 return .unreadable(.windowMismatch)
             }
             return .url(value)
@@ -148,6 +152,40 @@ public final class AppleEventBrowserURLProvider: BrowserURLProvider {
             if error.status == AppleEventStatus.timeout { unresponsiveProcessID = pid }
             throw .unavailable(Self.unavailability(for: error))
         }
+    }
+
+    // MARK: Matching
+
+    /// Whether the scripted window `name` belongs to the window whose
+    /// Accessibility title is `title`.
+    ///
+    /// Safari: they must be equal. Chrome family: the Accessibility title
+    /// carries the browser's name after the page title (`Page - Google
+    /// Chrome`, or `Page - Google Chrome - Work` with several profiles), and
+    /// the scripted name of a long page title is shortened with one `…` in
+    /// the middle. So the title, with that suffix removed, must equal the
+    /// name, or begin with the part before the `…` and end with the part
+    /// after it. Without a known app name only the exact match counts.
+    nonisolated static func nameMatches(_ name: String, title: String, dictionary: Dictionary,
+                                        appName: String?) -> Bool {
+        if name == title { return true }
+        guard dictionary == .chromium, !name.isEmpty, let appName, !appName.isEmpty else { return false }
+        guard let page = pageTitle(title, appName: appName) else { return false }
+        if name == page { return true }
+        let halves = name.components(separatedBy: "…")
+        guard halves.count == 2, let head = halves.first, let tail = halves.last,
+              !head.isEmpty || !tail.isEmpty, page.count > head.count + tail.count else { return false }
+        return page.hasPrefix(head) && page.hasSuffix(tail)
+    }
+
+    /// `title` without a trailing ` - <appName>` or ` - <appName> - <profile>`,
+    /// or `nil` if it has neither.
+    nonisolated static func pageTitle(_ title: String, appName: String) -> String? {
+        let suffix = " - " + appName
+        if title.hasSuffix(suffix) { return String(title.dropLast(suffix.count)) }
+        guard let range = title.range(of: suffix + " - ", options: .backwards),
+              range.upperBound < title.endIndex else { return nil }
+        return String(title[..<range.lowerBound])
     }
 
     // MARK: Mapping
