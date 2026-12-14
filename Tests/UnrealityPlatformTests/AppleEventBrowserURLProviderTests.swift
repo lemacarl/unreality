@@ -177,6 +177,16 @@ struct AppleEventBrowserURLProviderTests {
         #expect(client.permissionChecks == 0)
     }
 
+    @Test("Chrome: the title's browser-name suffix matches; the second name must equal the first")
+    func chromeTitleSuffix() {
+        let (provider, client) = provider { chromeAnswers($0) }
+        let suffixed = title + " - Chrome"
+        #expect(provider.activeTabURL(of: chrome, focusedWindowTitle: suffixed) == .url("https://example.com/"))
+        #expect(client.sent == [frontID, chromeMode, chromeName, chromeURL, chromeName])
+        client.laterAnswers[chromeName] = [.success(.text("Example…Domain"))] // also fits, but changed
+        #expect(provider.activeTabURL(of: chrome, focusedWindowTitle: suffixed) == .unreadable(.windowMismatch))
+    }
+
     @Test("without granted permission nothing is sent and nothing prompts", arguments: [
         (AppleEventStatus.wouldRequireConsent, BrowserURLUnavailability.automationNotDetermined),
         (AppleEventStatus.notPermitted, .automationDenied),
